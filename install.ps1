@@ -1,8 +1,15 @@
 #Requires -Version 7.4
 <#
 .SYNOPSIS
-Installs this repo's agent set-up for one or more clients (Claude Code, OpenCode 2, GitHub Copilot CLI, OpenAI Codex CLI).
+Installs this repo's agent set-up on this PC, for one or more clients (Claude Code, OpenCode 2, GitHub Copilot CLI, OpenAI
+Codex CLI), and inside repos (Claude Code), for cloud sessions and fitted to each repo.
 .DESCRIPTION
+What to set up: -Scope Pc (the default), Repo (the default with -Repo) or Both; a console run that names nothing asks.
+Repos: -Repo names their folders, or "all" for every repo this PC installed into before (repos.json next to
+selection.json). Each keeps its choice of parts in .claude/tailor-agents.json; the first time they are proposed from its
+files. The files are written by tools/install-repo.mjs, which never replaces a file the repo changed. -Git says what
+follows: a commit of those files only; a push is offered only in a console.
+This PC:
 Order: toolkit selection (PC-level) -> toolkit (setup.ps1, once for the PC) -> for each client: render its tree from
 core/ and clients/<client>/files (node tools/render.mjs), its programs (the desktop app, then the CLI, from winget,
 unless present), copy the tree into the client's own config dir, merge the
@@ -22,12 +29,28 @@ live files differ, and writes nothing.
 .EXAMPLE
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Clients claude,opencode -DryRun
 .EXAMPLE
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Repo "C:\path\to\repo" -DryRun
+.EXAMPLE
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Repo all
+.EXAMPLE
 pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\install.ps1 -Clients all -Set Pick -Optional python,hyperfine
 #>
 [CmdletBinding(PositionalBinding = $false)]
 param(
     # claude, opencode, copilot, codex or all; comma-separated works too. A menu asks when omitted in a console.
     [string[]]$Clients,
+    # Pc, Repo or Both. Left out: Repo with -Repo, a question in a console that names nothing, else Pc.
+    [ValidateSet('Pc', 'Repo', 'Both')]
+    [string]$Scope,
+    # Folders of Git repos (comma-separated works too), or all: every repo this PC installed into.
+    [string[]]$Repo,
+    # Repos: the technology parts (clients/claude/repo/packs.json). Left out: the repo's saved choice, else proposed.
+    [string[]]$Packs,
+    # Repos: workflow settings as key=value,key=value. Left out: a question for a new repo in a console, else unchanged.
+    [string[]]$Workflow,
+    # Repos: Ask (the default in a console) to commit and push, None (the default elsewhere) or Commit.
+    [ValidateSet('Ask', 'None', 'Commit')]
+    [string]$Git,
     [ValidateSet('All', 'Essentials', 'Pick')]
     [string]$Set,
     [string[]]$Optional,
@@ -62,7 +85,13 @@ $PSNativeCommandUseErrorActionPreference = $true
 $RepoDir = [IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\', '/')
 . (Join-Path $RepoDir 'installer\common.ps1')
 . (Join-Path $RepoDir 'installer\apps.ps1')
-if (Test-PackagedProcess) {
+. (Join-Path $RepoDir 'installer\repos.ps1')
+# any other parameter than a dry run or a repo one says that this PC is meant
+$repoParameters = @('Scope', 'Repo', 'Packs', 'Workflow', 'Git', 'DryRun')
+$isPcNamed = @($PSBoundParameters.Keys | Where-Object { $_ -notin $repoParameters }).Count -gt 0
+$Scope = Resolve-InstallScope $Scope $Repo $isPcNamed
+if ($Scope -eq 'Pc' -and ($Packs -or $Workflow -or $Git)) { throw '-Packs, -Workflow and -Git go with -Repo' }
+if ($Scope -ne 'Repo' -and (Test-PackagedProcess)) {
     throw 'Run install.ps1 from a normal terminal, not from inside a packaged desktop app such as the Claude desktop app (its MSIX container redirects %LOCALAPPDATA%).'
 }
 if ($TreeDir) { $TreeDir = Resolve-ParameterPath $TreeDir }
@@ -78,6 +107,8 @@ $SelectionPath = Join-Path $env:LOCALAPPDATA "$SelectionFolderName\selection.jso
 $ClientsFilePath = Get-ClientsFilePath
 # %TEMP% may be an 8.3 short path (C:\Users\LONGSE~1\...): the staging path is spelled in full.
 $StagingDir = Join-Path (Get-LongPath $env:TEMP) "$SelectionFolderName\install-$Timestamp"
+# The console's output encoding changes from here, so each way out restores it, a refusal included.
+$PreviousOutputEncoding = [Console]::OutputEncoding
 # What the client steps read besides the shared state.
 $script:ClientOptions = [ordered]@{ SkipPlugins = [bool]$SkipPlugins; SkipApp = [bool]$SkipApp; SkipCli = [bool]$SkipCli; Model = $Model; AgentModel = @($AgentModel); CodexAgentModel = @($CodexAgentModel) }
 
@@ -167,6 +198,25 @@ function Write-NewIssue {
     $script:PrintedIssueCount = $Issues.Count
 }
 
+# The repo part of a run; the repos are named (or asked for) before anything is written.
+function Invoke-RepoInstall([string[]]$Folders) {
+    try {
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        Assert-RepoProgram
+        Install-RepoSet $Folders $Packs $Workflow $Git
+    }
+    finally {
+        Write-NewIssue
+        [Console]::OutputEncoding = $PreviousOutputEncoding
+    }
+}
+
+function Exit-OnIssue {
+    if ($Issues.Count -eq 0) { return }
+    Write-Output "$($Issues.Count) issue(s) above: fix what they name and run the same command again; finished parts are skipped"
+    exit 1
+}
+
 function Install-Client([string]$Client) {
     Write-Output "=== $Client -> $ConfigDir$(if ($DryRun) { ' (dry run)' })"
     foreach ($key in @($Counts.Keys)) { $Counts[$key] = 0 }
@@ -216,11 +266,22 @@ function Install-Client([string]$Client) {
     }
 }
 
+$repoFolders = @()
+if ($Scope -ne 'Pc') {
+    Assert-GitChoice $Git
+    if ($Clients -and $Scope -eq 'Repo' -and (@($Clients | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() }) -ne 'claude')) { throw 'a repo gets the Claude Code set-up only: leave -Clients out, or use -Scope Both' }
+    $repoFolders = @(if ($Repo) { Resolve-RepoName $Repo } elseif (Test-InteractiveConsole) { Read-RepoChoice } else { throw "-Scope $Scope needs -Repo in a non-interactive run" })
+    Assert-ScratchRepo $repoFolders
+}
+if ($Scope -eq 'Repo') {
+    Invoke-RepoInstall $repoFolders
+    Exit-OnIssue
+    return
+}
+
 $tempDirs = @()
 # Steps about set-ups in earlier config folders (Save-ClientFolder fills it), printed with this PC's steps.
 $FormerSetupSteps = [System.Collections.Generic.List[string]]::new()
-# The console's output encoding changes from here, so the finally restores it on every way out, a refusal included.
-$PreviousOutputEncoding = [Console]::OutputEncoding
 try {
     # Captured output (a pipe, a log) is read as UTF-8, not the console's code page.
     [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -336,7 +397,12 @@ $toolchainFolders = @((Join-Path $env:LOCALAPPDATA 'mise'), (Join-Path $HOME '.c
 $exclusionFolders = @($tempDirs | Select-Object -Unique) + $toolchainFolders
 Write-Output "- optional antivirus exclusion for $($exclusionFolders -join ', ') (client temp folders with browser-profiles, and toolchain folders)"
 Write-NewIssue
-if ($Issues.Count -gt 0) {
-    Write-Output "$($Issues.Count) issue(s) above: fix what they name and run the same command again; finished parts are skipped"
-    exit 1
+if ($Scope -eq 'Both') {
+    # Node and Git may have come with this run
+    Add-RegistryPathToSession
+    Invoke-RepoInstall $repoFolders
 }
+elseif (-not $DryRun -and (Test-InteractiveConsole) -and 'claude' -in $requestedClients -and @(Read-RepoList).Count -gt 0) {
+    if (Read-YesNo "Update the set-up inside your $(@(Read-RepoList).Count) repo(s) too?") { Invoke-RepoInstall @(Get-RememberedRepo) }
+}
+Exit-OnIssue

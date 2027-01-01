@@ -27,6 +27,11 @@ winget, npm, mise, PowerShell or Claude Code uninstall do not, and come back onl
 running is left alone (close it first). A tool something still needs (Git, Node, mise, PowerShell 7, a tool another
 tool needs) is refused, naming who needs it. At the end every client is checked: its config still reads, names no
 removed file, and its command still starts. -DryRun lists what would go and writes nothing.
+-Repo takes the set-up out of repos instead, and leaves this PC as it is: the files nobody changed, our values in the
+shared settings files and the repo's place in this PC's list. What the repo changed, its project profile and its workflow
+settings stay and are named. -Git Commit commits that; a push is offered only in a console.
+.EXAMPLE
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1 -Repo "C:\path\to\repo" -DryRun
 .EXAMPLE
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1 -Clients codex -Parts setup,backups,temp -DryRun
 .EXAMPLE
@@ -50,6 +55,11 @@ param(
     [switch]$RemoveChanged,
     # The temp part takes your work in the temp folder too (*.reg, net.txt, re\, folders with a .git entry).
     [switch]$RemoveTempWork,
+    # Folders of Git repos (comma-separated works too), or all: every repo this PC installed into. Not with the above.
+    [string[]]$Repo,
+    # Repos: Ask (the default in a console) to commit and push, None (the default elsewhere) or Commit.
+    [ValidateSet('Ask', 'None', 'Commit')]
+    [string]$Git,
     [switch]$DryRun
 )
 Set-StrictMode -Version 3.0
@@ -62,7 +72,10 @@ $RepoDir = [IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\', '/')
 . (Join-Path $RepoDir 'installer\common.ps1')
 . (Join-Path $RepoDir 'installer\apps.ps1')
 . (Join-Path $RepoDir 'installer\remove.ps1')
-if (Test-PackagedProcess) {
+. (Join-Path $RepoDir 'installer\repos.ps1')
+if ($Git -and -not $Repo) { throw '-Git goes with -Repo' }
+if ($Repo -and @($PSBoundParameters.Keys | Where-Object { $_ -notin @('Repo', 'Git', 'DryRun') }).Count -gt 0) { throw '-Repo goes alone: run the removal from this PC as a command of its own' }
+if (-not $Repo -and (Test-PackagedProcess)) {
     throw 'Run uninstall.ps1 from a normal terminal, not from inside the Claude desktop app (its MSIX container redirects %LOCALAPPDATA%).'
 }
 
@@ -822,6 +835,20 @@ function Test-PcHealth($Plans) {
 }
 
 # --- run
+
+if ($Repo) {
+    try {
+        Assert-GitChoice $Git
+        Assert-RepoProgram
+        Uninstall-RepoSet $Repo $Git
+    }
+    finally {
+        Write-NewIssue
+        [Console]::OutputEncoding = $PreviousOutputEncoding
+    }
+    if ($Issues.Count -gt 0) { exit 1 }
+    return
+}
 
 $requestedClients = @(Get-RequestedClient $Clients)
 $requestedParts = Resolve-PartName $Parts

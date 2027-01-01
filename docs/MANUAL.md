@@ -14,7 +14,7 @@ Contents:
 
 ## 1. Before you start
 
-- **Use a normal terminal.** Open Windows Terminal or a PowerShell 7 window. `install.ps1` and `uninstall.ps1` refuse to run inside an agent's desktop app (the Claude desktop app is a packaged app, so anything its shell installs lands in the app's private copy, not on the PC).
+- **Use a normal terminal.** Open Windows Terminal or a PowerShell 7 window. `install.ps1` and `uninstall.ps1` refuse to run inside an agent's desktop app (the Claude desktop app is a packaged app, so anything its shell installs lands in the app's private copy, not on the PC). With `-Repo` both run there too, because they then change only the repo; this PC's list of repos stays as it is.
 - **Close the client you change.** Close every window and terminal of a client before you remove its set-up; a running client is left alone. Installing over a running client works, but restart it afterwards so it loads the new set-up.
 - **Prerequisites** (once per PC): Git, PowerShell 7.4 or later and the GitHub CLI. The installer brings Node itself (the toolkit step runs first).
   ```powershell
@@ -39,6 +39,17 @@ Contents:
 - **Every command below runs from the repo folder.** Add `-DryRun` to any install or uninstall command to see what it would do without changing anything.
 
 ## 2. Install
+
+### What to set up
+
+| You want | Command |
+|---|---|
+| To be asked | `.\install.ps1` in a console: 1 this PC, 2 repos, 3 both |
+| This PC: the set-up works in every project here | `.\install.ps1 -Clients claude` ([Common installs](#common-installs)) |
+| A repo: the set-up is fitted to it and goes along to a cloud session and to other PCs (Claude Code) | `.\install.ps1 -Repo "C:\path\to\repo"` ([Repos](#repos-the-set-up-inside-a-repo)) |
+| Both in one run | `.\install.ps1 -Scope Both -Clients claude -Repo "C:\path\to\repo"` |
+
+The set-up on this PC wins: the hooks a repo carries do nothing here while it is installed.
 
 ### The clients
 
@@ -65,7 +76,7 @@ All four:
 ```powershell
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Clients all
 ```
-Leave out `-Clients` in a console and a menu asks which clients; a run that is not interactive needs it.
+Leave out `-Clients` in a console and a menu asks which clients (after the question this PC, repos or both); a run that is not interactive needs it. After an install for Claude Code a console also offers to update the repos this PC installed into.
 
 Each client touches only its own folders, so you can add another one later with another run.
 
@@ -82,6 +93,8 @@ Each client touches only its own folders, so you can add another one later with 
 
 | Option | What it does |
 |---|---|
+| `-Scope Pc` / `Repo` / `Both` | What to set up. Left out: `Repo` with `-Repo`, else this PC |
+| `-Repo`, `-Packs`, `-Workflow`, `-Git` | The set-up inside a repo: [Repos](#repos-the-set-up-inside-a-repo) |
 | `-Clients <names>` | `claude`, `opencode`, `copilot`, `codex` (comma-separated) or `all` |
 | `-DryRun` | List what would be created, replaced or merged, and which live files differ; write nothing. On a PC without Node yet it lists the toolkit and the client programs, not the files (the toolkit step of the real run brings Node) |
 | `-Set Essentials` | Toolkit: the essential tools only |
@@ -105,9 +118,54 @@ Example without any menu:
 pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\install.ps1 -Clients all -Set Pick -Optional python,hyperfine
 ```
 
+### Repos: the set-up inside a repo
+
+A Claude Code cloud session starts on a fresh Linux machine that sees only the repo, never your PC's `~/.claude`. This puts a fitted copy of the Claude Code set-up into the repo's `.claude` folder; it also works on a PC without the set-up of this repo.
+
+See first what would change:
+```powershell
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Repo "C:\path\to\repo" -DryRun
+```
+Install, or update, one repo (several: comma-separated):
+```powershell
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Repo "C:\path\to\repo"
+```
+Update every repo this PC installed into, for example after `git pull` here:
+```powershell
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Repo all
+```
+Take it out again:
+```powershell
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1 -Repo "C:\path\to\repo"
+```
+
+| Option | What it does |
+|---|---|
+| `-Repo <folders>` / `all` | The repos. `all` is the list in `%LOCALAPPDATA%\TailorAgents\repos.json`, which never leaves this PC; a folder that is gone is named and skipped |
+| `-Packs dotnet,aspnet` | The technology parts; `core` always comes along. Left out: the repo's saved choice; the first time they are proposed from its files, and a console asks you to confirm |
+| `-Workflow test_scope=related,push=auto` | The repo's `/workflow` settings (`.agents/project/workflow.json`). Left out: a console asks for a repo that has none, else nothing changes |
+| `-Git Ask` / `None` / `Commit` | `Ask` (the default in a console) offers a commit of the set-up's files, then a push; `Commit` only commits; `None` (the default elsewhere) prints the command for later |
+| `-DryRun` | Names the counts and the files that would be left alone; writes nothing |
+
+- An update changes what nobody changed, removes what is no longer chosen, and names each file it left alone because the repo changed it or had its own. Of `.claude/settings.json` and `.mcp.json` it touches only the values an install added.
+- The commit holds the set-up's files and nothing else. There is none when other files are staged already, when a shared file also holds changes of yours that are not committed, or when Git ignores `.claude`. A push happens only after a yes in a console, never forced, and first names the other commits it would take along.
+- The choice of parts is `.claude/tailor-agents.json`:
+  ```json
+  { "packs": ["core", "dotnet", "aspnet"], "skills": ["system-design"], "without": ["tdd"], "setup": {} }
+  ```
+  The packs are in `clients/claude/repo/packs.json`: `core`, `dotnet`, `aspnet`, `node`, `web`, `react`, `nextjs`, `client-site`, `python`, `game`, `web-game`, `godot`, `unity`, `planning`. `skills`, `agents`, `guides` and `rules` add single parts, `without` takes names out. `setup` holds `NODE_MAJOR` (pack `node` or `web-game`) and `GODOT_VERSION` (pack `godot`). `client-site` and `planning` are never proposed: no file shows them.
+- `"pushDeploys": true` in that file marks a repo whose push changes a live site: the push question then wants the repo's name instead of a yes.
+- The repo's facts go into `.claude/project-profile.md`. The section `## For every helper` is added to every helper's instructions, `## For tester` only to the tester's, and so on; install again after a change.
+- The hooks run in a cloud session and on a PC without the set-up of this repo; there they copy their scripts into `~/.claude`, never over a file of yours. On a PC that has it they do nothing, and it skips the repo's copy of the rules (`claudeMdExcludes` in the git-ignored `.claude/settings.local.json`).
+- With `push=auto` in the repo's `.agents/project/workflow.json` a cloud session pushes its own working branch without a question. A push to the main branch, a forced one or any other form still asks.
+- `.claude/cloud-setup.sh` installs what the cloud machine lacks: the .NET SDK of `global.json` with Roslynator, another Node version, or Godot. For .NET, add `builds.dotnet.microsoft.com` and `ci.dot.net` to the allowed domains of the cloud environment, and `learn.microsoft.com` for the Microsoft documentation server; for Godot, `downloads.godotengine.org` when GitHub's download is refused. The session start says what is missing.
+- Hooks load only in a session with this one repo. Programs that need Windows or a licence (WPF, the Unity editor) do not run there.
+- `uninstall.ps1 -Repo` removes the installed files nobody changed and the values an install added. Files the repo changed, its project profile and its workflow settings stay and are named. An install from before 2027-01-01 recorded no values: there the values equal to ours go.
+- `tools/install-repo.mjs` does the work and runs on its own too, for example without PowerShell; its first lines name its options.
+
 ## 3. Update or reinstall
 
-After `git pull`, run the same install command again. It is safe over an existing set-up, including one made by hand:
+After `git pull`, run the same install command again (repos: `-Repo all`). It is safe over an existing set-up, including one made by hand:
 
 - Identical files are skipped.
 - A file that would change is first backed up next to itself as `<file>.bak-<timestamp>`, except a file the installer writes whole that still holds what an earlier install put there (nothing of yours is in it); the summary counts both. Of a config file the installer merges into (the list below), at most two backups are kept: the oldest, with your settings from before the first install, and the newest. That kept old copy may hold a password or key for longer than the file itself does. A backup of Codex's `AGENTS.md` whose tailor-agents block you had edited stays too, and the install names it. Of a file the installer writes whole, a backup holding your own edit stays; of `pc-profile.json`, `rules/machine.md`, `selection.json` and `clients.json` only the newest is kept.
@@ -127,6 +185,8 @@ Codex only: where winget gives Codex no `codex` command (no Developer Mode, so n
 Codex only: hooks that are new or changed do not run until you approve them, and Codex says nothing about it. When the installer prints `not trusted yet: the guard hooks ...` or `not confirmed: Codex trust of the guard hooks ...`, start `codex`, run `/hooks` and approve them again (in the app: Settings > Hooks, or "Review hooks" at the message box); until then commands and edits run without the changed guard. A later install that changes nothing does not print `not confirmed` again: if you are not sure that you approved them, look at `/hooks`, which lists the hooks that are new or changed.
 
 ## 4. Remove
+
+A set-up inside a repo: `uninstall.ps1 -Repo`, see [Repos](#repos-the-set-up-inside-a-repo). The rest of this chapter is about this PC.
 
 ### Parts
 
@@ -323,28 +383,6 @@ pwsh -NoProfile -File .\sync.ps1 -Client claude -DryRun
 pwsh -NoProfile -File .\sync.ps1 -Client claude
 ```
 Copies the live native config (Claude `settings.json`, `plugins.json`; OpenCode `opencode.json`, `env.json`; Copilot `settings.json`, `mcp-config.json`; Codex the managed `config.toml` block, without comments the repo file lacks) back into `clients/<client>/files/`, so `git diff` shows what changed. The repo is public: everyone can read a pushed commit, so look at the diff first. Secrets (token-like values and webhook addresses anywhere in the file, settings whose name says so, such as `clientSecret`, and the value after a secret-named argument, header or variable such as `--api-key` inside a command; a `$NAME` or `{env:NAME}` reference stays, and an MCP header or environment entry the repo holds as a reference stays that reference even when this PC has the value itself there) and per-PC keys are left out; install keeps the PC's own values for them and lists the ones a PC lacks. Claude: a secret name another PC recorded in `settings.meta.json` stays there when this PC does not hold the value (sync lists those names); delete it there once no PC needs it. Skills, hooks, scripts and rules are never synced back: edit them in the repo. If the repo file changed since this PC last installed or synced it (you pulled but did not install yet), the sync stops and lists the keys that differ (names only). Each way on drops one side: `install.ps1` first takes the repo's changes, but puts the repo's values back over this PC's changes of those keys, so note yours and set them again before the next sync; `-Force` keeps this PC's values and drops the repo's changes. What this PC last installed or synced is recorded in `%LOCALAPPDATA%\TailorAgents\sync-state.json`. A Claude Code plugin of the repo copy that you chose is taken out by a sync only when that record shows it was installed on this PC and you removed it since; one that never got installed here stays.
-
-### Cloud sessions: the set-up inside a repo
-
-A Claude Code cloud session starts on a fresh Linux machine that sees only the repo, never your PC's `~/.claude`. `tools/install-repo.mjs` puts a fitted copy of the Claude Code set-up into the repo's `.claude` folder:
-
-1. Write `.claude/tailor-agents.json` in the repo, the choice of parts:
-   ```json
-   { "packs": ["core", "dotnet", "aspnet"], "skills": ["system-design"], "without": ["tdd"], "setup": {} }
-   ```
-   The packs are in `clients/claude/repo/packs.json`: `core`, `dotnet`, `aspnet`, `node`, `web`, `react`, `nextjs`, `client-site`, `python`, `game`, `web-game`, `godot`, `unity`, `planning`. `skills`, `agents`, `guides` and `rules` add single parts, `without` takes names out. `setup` holds `NODE_MAJOR` (pack `node` or `web-game`) and `GODOT_VERSION` (pack `godot`).
-2. Optional: write the repo's facts into `.claude/project-profile.md`. The section `## For every helper` is added to every helper's instructions, `## For tester` only to the tester's, and so on.
-3. Run it (`--dry-run` shows the counts and writes nothing), set the repo's workflow, then commit and push:
-   ```powershell
-   node tools/install-repo.mjs "C:\path\to\repo"
-   ```
-
-After a change in this repo, run the same command again with every repo's folder. It updates what nobody changed, removes what is no longer chosen, and names each file it left alone because the repo changed it or had its own.
-
-- The hooks do nothing on a PC: there your own install already runs them. The PC also skips the repo's copy of the rules (`claudeMdExcludes` in the git-ignored `.claude/settings.local.json`).
-- With `push=auto` in the repo's `.agents/project/workflow.json` a cloud session pushes its own working branch without a question. A push to the main branch, a forced one or any other form still asks.
-- `.claude/cloud-setup.sh` installs what the cloud machine lacks: the .NET SDK of `global.json` with Roslynator, another Node version, or Godot. For .NET, add `builds.dotnet.microsoft.com` and `ci.dot.net` to the allowed domains of the cloud environment, and `learn.microsoft.com` for the Microsoft documentation server; for Godot, `downloads.godotengine.org` when GitHub's download is refused. The session start says what is missing.
-- Hooks load only in a session with this one repo. Programs that need Windows or a licence (WPF, the Unity editor) do not run there.
 
 ## 7. Steps only you can do
 

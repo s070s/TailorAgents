@@ -791,15 +791,6 @@ $ClientParts = @('setup', 'backups', 'temp', 'desktop', 'cli')
 # The parts that are not programs or tools: all that -KeepApps removes, and the per-part questions of a console run.
 $SetupParts = @('setup', 'backups', 'temp')
 
-# y or n (empty = n), asked again until it is one of them.
-function Read-YesNo([string]$Question) {
-    for (;;) {
-        $answer = (Read-Host -Prompt "$Question [y/N]").Trim().ToLowerInvariant()
-        if ($answer -in @('', 'n', 'no')) { return $false }
-        if ($answer -in @('y', 'yes')) { return $true }
-    }
-}
-
 # Whether every program and tool stays: -KeepApps, else a question in a console run without -Parts.
 function Test-KeepAll([bool]$KeepApps, $RequestedParts) {
     if ($KeepApps) { return $true }

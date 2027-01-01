@@ -310,6 +310,15 @@ function Test-InteractiveConsole {
     return -not ([Environment]::GetCommandLineArgs() | Where-Object { $_ -match '^-noni' })
 }
 
+# y or n (empty = n), asked again until it is one of them.
+function Read-YesNo([string]$Question) {
+    for (;;) {
+        $answer = (Read-Host -Prompt "$Question [y/N]").Trim().ToLowerInvariant()
+        if ($answer -in @('', 'n', 'no')) { return $false }
+        if ($answer -in @('y', 'yes')) { return $true }
+    }
+}
+
 function Get-FullPath([string]$Path) {
     return [IO.Path]::GetFullPath($Path).TrimEnd('\', '/')
 }
