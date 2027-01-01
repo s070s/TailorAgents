@@ -1,7 +1,0 @@
-#!/bin/sh
-# Rejects AI attribution lines and session links (rule of both repos).
-if grep -Eiq 'co-authored-by:|claude-session|generated with|claude\.ai/code|noreply@anthropic\.com|anthropic' "$1"; then
-  echo "commit-msg: AI attribution or session link found; commit refused" >&2
-  exit 1
-fi
-exit 0

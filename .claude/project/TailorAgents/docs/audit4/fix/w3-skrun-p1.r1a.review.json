@@ -1,6 +1,0 @@
-{ "packet": "w3-skrun-p1", "round": "r1a", "verdict": "ok", "issues": [
- { "task": "OAP-AUD4-W3-SKRUN-05", "severity": "should", "place": "core/skills/flake-triage/SKILL.md:64",
-   "problem": "When some of the 3 reruns alone were red and some green, the test goes to 10 runs on main and on the branch, and 'green on both -> load flake (record)' then clears it, although it was red alone on the branch. That is not a load flake, and the triage in the same file says 'some red -> REAL NONDETERMINISM -> instrument'. The old text called a red rerun that is green on main a regression. The same wording is in worktree-item-pipeline/SKILL.md:37, integrator-protocol.md:19 and the claude client's item-pipeline.js:125.",
-   "proof": "By reading: 'Otherwise' covers mixed reruns, and 'else 10 times each' names that case. A branch bug that shows in 1 of 6 runs gives mixed reruns in about 42 % of cases, and 10 green runs after that in 16 %; main is green, so the text says to record a load flake and merge with a red run alone in hand.",
-   "change": "In the four texts let a red rerun alone count as a red on the branch: 'green on both and in all 3 reruns -> load flake (record)'; with a red rerun and main green in all 10 runs it is a regression." }
-] }

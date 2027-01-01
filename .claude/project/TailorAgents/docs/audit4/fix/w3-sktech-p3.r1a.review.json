@@ -1,6 +1,0 @@
-{ "packet": "w3-sktech-p3", "round": "r1a", "verdict": "ok", "issues": [
- { "task": "OAP-AUD4-W3-SKTECH-11", "severity": "should", "place": "core/skills/tech-guides/full-stack/nextjs.md:70",
-   "problem": "The shortened ownership rule now covers Server Actions only. Before, it applied to every access to a resource, so also to pages and route handlers that load a record by an id from params.",
-   "proof": "Old line: 'Check authorization on the specific resource (ownership), not only that a user is logged in, to prevent IDOR.' New line: 'Check ownership of the specific resource inside the action, not only the login (IDOR, see security)'. The words 'inside the action' are new. No other line of nextjs.md names the ownership check for pages or route handlers; line 78 only says that the Data Access Layer 'authorizes'. security.md:66 still asks for the check 'on every request', so the general rule is not lost, only its scope in this guide.",
-   "change": "Name all places, for example: 'Check ownership of the specific resource in every action, route handler and page that loads it by id, not only the login (IDOR, see [security](../cross-cutting/security.md)).' Keep the start 'Check ownership', which the new test looks for." }
-] }

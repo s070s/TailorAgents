@@ -1,6 +1,0 @@
-{ "packet": "w2-skrest-p3", "round": "r1a", "verdict": "ok", "issues": [
- { "task": "OAP-AUD4-W2-SKREST-17", "severity": "should", "place": "core/skills/visual-safe-deploy/scripts/browser.mjs:155",
-   "problem": "The rerun hint of MISSING CSS names only the hosts blocked in this run and leaves out those already given with --allow-hosts. Both SKILL.md files say to rerun with the --allow-hosts the script prints. When the CSS of an allowed host imports CSS of a second host, following that text drops the first host again and the reruns go back and forth. The run never passes wrongly (exit 1 each time). Same line in the web-quality-audit copy.",
-   "proof": "Trial rev-skrest-p3-r1a-trial (page → CSS on localhost → @import from 127.0.0.2): no option prints 'Rerun with --allow-hosts localhost'; with that it prints 'Rerun with --allow-hosts 127.0.0.2'; with that it prints 'Rerun with --allow-hosts localhost' again, exit 1 each time. Only --allow-hosts localhost,127.0.0.2 reads the page (1.36:1, exit 0).",
-   "change": "Print the full list: let reportBlocked take the hosts already allowed and join them with the missing ones (reportBlocked(blockedFiles, allowHosts) in the three scripts, both browser.mjs copies kept identical)." }
-] }

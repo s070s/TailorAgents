@@ -1,7 +1,0 @@
-{
- "packet": "w2-skrest-p3",
- "round": "r2b",
- "verdict": "ok",
- "issues": [],
- "note": "written by the coordinator: two reviewer runs each returned ok with 0 must and 0 should; they could not write the file because plan mode was on"
-}

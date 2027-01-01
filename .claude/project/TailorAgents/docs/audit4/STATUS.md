@@ -2,7 +2,7 @@
 
 Plan: PLAN.md in this folder. Base 7616908. This run: the owner's chosen model, effort high. Updated 2026-12-27T16:42Z.
 
-Resume in a new session: attach s070s/TailorAgents with push access, read this file, run `bash TailorAgents/docs/audit4/tools/setup.sh` from the .claude/project folder.
+All fix tasks are done; open are only OAP-AUD4-WIN and OAP-AUD4-OWN. The work files named below and in PLAN.md (registry, findings, patches, tools, RESUME.md, baseline.json) were removed on 2027-01-01: git history, commit 2594715d.
 
 ## In flight
 

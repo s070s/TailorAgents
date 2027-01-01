@@ -1,7 +1,0 @@
-{
- "packet": "w1-skills-p1",
- "round": "r5a",
- "verdict": "ok",
- "issues": [],
- "note": "coordinator read commit subject: page-compare reads a page before and after its held script timers run; all three r4a issues are solved in code and text; tests as named in the result file"
-}

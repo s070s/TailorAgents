@@ -2,6 +2,10 @@
 
 New sessions open in the project's own repo and work on the repo `C:\Users\me\Desktop\Dev\TailorAgents` (GitHub `s070s/TailorAgents`, branch `main`; GitHub shows it public on 2026-12-20, notes before called it private). On another PC: clone it there, run `install.ps1` for the clients you use, and adjust `repository_root` only in your head (task files keep this PC's path). Recommended: Opus 5.5, effort high.
 
+## 2027-01-01 12:50: the finished audit files are removed
+- Owner request. Kept for the open tasks OAP-AUD4-WIN and -OWN: `docs/audit4/` PLAN.md, STATUS.md, decisions.md, windows-checks.md, verdict-changes.md, `scripts/adapters.mjs`, and `docs/audit3/baseline.md`.
+- Every other `docs/audit*` file that a note below or a done task names is in git history, commit 2594715d: `git show 2594715d:<path>`.
+
 ## 2027-01-01 04:10: the other three clients get what Claude Code has, desktop apps included
 - Owner request: fix the open defects, every client has everything Claude Code has, and it works in the desktop apps too.
 - Release rule: the shell guard now gets the helper's name in Codex, Copilot and OpenCode too, so only `releaser` pushes, publishes or deploys there. An earlier note below calls it a written rule; that is over.
@@ -51,7 +55,7 @@ New sessions open in the project's own repo and work on the repo `C:\Users\me\De
 - Helper scripts of these releases and the last four helper reports: `docs/audit4/scripts/` (setdone, adapters, smoke, refail, perf2, ours; the shared helper brief win-brief.md).
 - Left on purpose: HKSESS-13 (workflow.mjs would lose its time limit and isolation inside the hook); after `unset GIT_INDEX_FILE` the guard still checks the earlier index; OpenCode still refuses `.env.<stage>.example`.
 - Open tasks: OAP-AUD4-W3-ADAPT-07 (SWFAIL-05, needs a live Codex), OAP-AUD4-W3-TEXT-04 (COPILOT-05, needs a live Copilot), OAP-AUD4-WIN (laptop), OAP-AUD4-OWN (the owner restarts Claude Desktop), OAP-AUD4-REAUDIT (after 2027-01-02 10:00 UTC).
-- Laptop: in its clone `git config user.email "23123850+s070s@users.noreply.github.com"`, pull, install, copy the private adapters back (`docs/audit4/scripts/adapters.mjs`).
+- Laptop: in its clone `git config user.email "23123850+s070s@users.noreply.github.com"`, pull, install, copy the private adapters back: in the private handoffs clone `git worktree add --detach <folder> eafc58b3b`, then here `node .claude/project/TailorAgents/docs/audit4/scripts/adapters.mjs <folder>/TailorAgents/archive/from-public-repo/skills`, then `git worktree remove <folder>` there.
 - Way back: `git worktree add <folder> c92e8be0`, then its `install.ps1`.
 
 ## 2026-12-29 15:55: fifth release: main c92e8be0 pushed, installed on the desktop for Claude Code only

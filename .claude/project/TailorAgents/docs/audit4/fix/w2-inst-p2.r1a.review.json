@@ -1,6 +1,0 @@
-{ "packet": "w2-inst-p2", "round": "r1a", "verdict": "ok", "issues": [
-  { "task": "OAP-AUD4-W2-INST-09", "severity": "should", "place": "uninstall.ps1:499",
-    "problem": "In a dry run with -Parts setup,backups the step says that the old text \"is in\" a file of the backup folder, which a dry run never creates.",
-    "proof": "Read, not run (no pwsh here): Add-RulesBackupStep uses $BackupRoot whenever -BackupsWent is set and the copy did not fail; the caller passes 'backups' -in $plan.chosen also with -DryRun, while Save-BackupCopy copies nothing when $DryRun is set. The new test does its dry run with -Parts setup only, so it does not see this.",
-    "change": "Name the backup folder only in a real run (if ($BackupsWent -and -not $DryRun -and ...)), so a dry run names the .bak file where it is now." }
-] }

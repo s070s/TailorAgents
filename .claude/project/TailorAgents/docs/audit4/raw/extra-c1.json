@@ -1,9 +1,0 @@
-{
- "R4-PB5-V1": {
-  "verdict": "confirmed",
-  "severity": "High",
-  "why": "Found by the fix planner, checked by the coordinator in the hook run logs raw/gp1.log and raw/gp2.log.",
-  "route": "fix-here",
-  "route_why": "guard gets stricter"
- }
-}

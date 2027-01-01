@@ -1,6 +1,0 @@
-{ "packet": "w2-skrun-left", "round": "r1a", "verdict": "ok", "issues": [
- { "task": "OAP-AUD4-W2-SKRUN-11", "severity": "should", "place": "core/skills/parallel-helpers/scripts/worktree.mjs:309",
-   "problem": "The new restore text (and core/skills/parallel-helpers/reference.md:103) tells the agent that git restore <link> brings back a tracked link, but the guard blocks exactly that command in all four clients. The agent follows the script's own advice and is stopped; the text does not say that the user has to agree to or run it.",
-   "proof": "Trial logs/w2sl-r1a-restore.log: pre-bash.js of the claude, opencode, copilot and codex renders ends with exit 2 for 'git -C <wt> restore lnk', 'git restore -- lnk' and 'git -C <wt> checkout -- lnk' (never discard changes you did not make ... else ask). Source: core/hooks/cc/pre-bash.js:3176.",
-   "change": "Say in both places that it is a step for the user, for example: \"the user can bring back a tracked one with git restore <link> (the guard stops an agent there); a node_modules link has to be made again\". Do not change the guard." }
-] }

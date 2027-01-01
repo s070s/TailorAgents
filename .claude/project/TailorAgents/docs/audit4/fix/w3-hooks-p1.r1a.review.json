@@ -1,6 +1,0 @@
-{ "packet": "w3-hooks-p1", "round": "r1a", "verdict": "ok", "issues": [
- { "task": "OAP-AUD4-W3-HOOKS-04", "severity": "should", "place": "core/hooks/cc/post-edit-write.js:11",
-   "problem": "With a prettier that does not know --ignore-unknown (before 2.3), the newly added extensions give a new false failure: .mts (and .cts) with 1.19.1 and 2.0.5, .jsonc with 1.19.1. Before this commit those files were passed over in silence; now every edit of one ends with exit 2. The commit subject says that a file a tool does not handle is no failure. Rare (old prettier), so no must.",
-   "proof": "Hook run against the real tools (logs w3hp1-r1a-trial2 and w3hp1-r1a-lib): prettier 1.19.1 and a.mts or a.jsonc, prettier 2.0.5 and a.mts: 'prettier failed on ... (exit 2): [warn] Ignored unknown option --ignore-unknown. [error] No parser could be inferred for file: a.mts'. The hook of the base commit gives exit 0 for the same files. prettier 3 is fine.",
-   "change": "Take prettier's 'No parser could be inferred for file' exit as a file it does not handle (a hooks.log line, no exit 2), with a stub test; this also covers .svelte with the old versions. Or say in the result that prettier before 2.3 is left out on purpose." }
-] }

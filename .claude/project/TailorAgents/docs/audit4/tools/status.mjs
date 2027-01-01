@@ -1,3 +1,0 @@
-import fs from 'node:fs'; const W = '/home/user/a4/work'; const s = JSON.parse(fs.readFileSync(`${W}/state.json`, 'utf8'));
-const notes = fs.existsSync(`${W}/notes.md`) ? fs.readFileSync(`${W}/notes.md`, 'utf8') : '';
-fs.writeFileSync(`${W}/STATUS.md`, `# audit 4 status\n\nPlan: PLAN.md in this folder. Base ${s.base}. This run: the owner\'s chosen model, effort high. Updated ${new Date().toISOString().slice(0, 16)}Z.\n\nResume in a new session: attach s070s/TailorAgents with push access, read this file, run \`bash TailorAgents/docs/audit4/tools/setup.sh\` from the handoffs folder.\n\n## In flight\n\n| key | value |\n|---|---|\n${Object.entries(s).map(([k, v]) => `| ${k} | ${typeof v === 'string' ? v : JSON.stringify(v)} |`).join('\n')}\n\n${notes}`);

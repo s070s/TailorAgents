@@ -9,4 +9,4 @@ The repo is its own specification: `README.md` (install on a new or existing PC,
 Every rendered tree names only its own config folder and temp folder (`%TEMP%\claude`, `opencode`, `copilot`, `codex`). The guards refuse commands, reads and edits that reach another client's folders (`foreign.js`, `client.json.foreignRoots`). Static, dynamic and process-scope tests in `tests/isolation/` enforce it.
 
 ## Open work
-See `TASKS.md`. The audit's item → finding map is `docs/audit/registry.md`; each finding's file:line evidence and its verifier verdict are in `docs/audit/A<n>.md` (ids like `A1-03`). Line numbers date from 05d8872 and may have moved: find the code by symbol name.
+See `TASKS.md`. The audits are done and their files removed (git history, commit 2594715d): the first audit's item → finding map is `docs/audit/registry.md` there, each finding's file:line evidence and its verifier verdict `docs/audit/A<n>.md` (ids like `A1-03`). Line numbers date from 05d8872 and may have moved: find the code by symbol name.

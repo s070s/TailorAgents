@@ -1,6 +1,0 @@
-{
- "tests/scripts/browser-gate.test.mjs > claude > no browser process and no profile folder is left after all runs above (also after the timeout and throw runs)": "lists processes with a Windows program",
- "tests/scripts/browser-gate.test.mjs > opencode > no browser process and no profile folder is left after all runs above (also after the timeout and throw runs)": "lists processes with a Windows program",
- "tests/scripts/browser-gate.test.mjs > copilot > no browser process and no profile folder is left after all runs above (also after the timeout and throw runs)": "lists processes with a Windows program",
- "tests/scripts/browser-gate.test.mjs > codex > no browser process and no profile folder is left after all runs above (also after the timeout and throw runs)": "lists processes with a Windows program"
-}
