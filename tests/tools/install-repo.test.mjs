@@ -101,6 +101,12 @@ test('a second run changes nothing; an update keeps what the repo changed and re
   assert.deepEqual(repo.install().kept, [changed], 'the changed file stays known');
 });
 
+test('the hashes of the lock do not look like keys to a secret scanner', () => {
+  const repo = makeRepo({ packs: ['core'] });
+  repo.install();
+  for (const hash of Object.values(JSON.parse(repo.read(LOCK)).files)) assert.match(hash, /^sha256:[0-9a-f]{64}$/);
+});
+
 test('CRLF from a checkout is no change', () => {
   const repo = makeRepo({ packs: ['core'] });
   repo.install();
@@ -198,7 +204,10 @@ test('the guide table loses a section without guides and keeps text without link
 });
 
 test('choosing: lists add to the packs, `without` takes away', () => {
-  const chosen = choosePart({ packs: ['p'], skills: ['b'], without: ['a'] }, { p: { skills: ['a', 'c'], setup: ['x'] } });
+  const packs = { p: { skills: ['a', 'c'], setup: ['x'], mcpServers: { docs: {}, other: {} } } };
+  const chosen = choosePart({ packs: ['p'], skills: ['b'], without: ['a', 'docs'] }, packs);
   assert.deepEqual([...chosen.skills], ['c', 'b']);
+  assert.deepEqual(Object.keys(chosen.mcpServers), ['other']);
+  assert.deepEqual(Object.keys(packs.p.mcpServers), ['docs', 'other'], 'the packs stay as they are');
   assert.deepEqual(chosen.setup, ['x']);
 });

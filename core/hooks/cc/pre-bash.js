@@ -500,7 +500,7 @@ const SPELLED_ONLY_ENTRIES = new Set(['worktree-script-remove-force', 'vercel-pr
   'dotnet-package-add', 'wsl-unregister', 'shx-rm', 'registry-change', 'registry-item-change', 'netsh-change', 'schtasks-change',
   'npm-config-set', 'npm-set', 'git-apply-reverse', 'patch-reverse', 'git-history-rewrite', 'history-rewrite-tool', 'history-rewrite-script',
   'git-lfs-migrate', 'git-worktree-reset-branch', 'git-fetch-reset-branch', 'git-fetch-force-branch', 'git-prune', 'tool-publish',
-  'registry-publish', 'npm-package-change', 'docker-remove-volumes', 'wrangler-delete', 'wrangler-resource-delete', 'wrangler-secret-change',
+  'registry-publish', 'npm-package-change', 'docker-remove-volumes', 'wrangler-delete', 'wrangler-resource-delete', 'wrangler-secret-change', // gitleaks:allow (a rule name)
   'wrangler-d1-sql', 'wrangler-d1-migrate', 'deploy-cli-remove', 'orm-db-drop', 'database-client-drop', 'terraform-apply', 'aws-delete',
   'cloud-delete', 'rclone-delete', 'archive-delete-sources', 'zip-move', 'project-package-install', 'linux-package-install', 'pacman-change',
   'corepack-change', 'editor-extension', 'gh-item-delete', 'linux-service-change']);

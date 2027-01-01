@@ -59,7 +59,8 @@ function readJsonFile(filePath, fallback) {
 
 const toJson = value => `${JSON.stringify(value, null, 2)}\n`;
 // Line endings do not count: a checkout may turn LF into CRLF.
-const hashOf = content => crypto.createHash('sha256').update(content.toString('latin1').replace(/\r\n/g, '\n'), 'latin1').digest('hex');
+// The prefix keeps secret scanners quiet: a bare hash beside a file name with "secret" or "key" in it looks like a key.
+const hashOf = content => `sha256:${crypto.createHash('sha256').update(content.toString('latin1').replace(/\r\n/g, '\n'), 'latin1').digest('hex')}`;
 
 // The chosen parts: every list of the packs plus the repo's own, without the names in `without`.
 export function choosePart(config, packs) {
@@ -68,7 +69,9 @@ export function choosePart(config, packs) {
   if (unknownPack) throw new InstallError(`${CONFIG_FILE}: no pack ${unknownPack} (packs: ${Object.keys(packs).join(', ')})`);
   const chosenPacks = (config.packs ?? []).map(name => packs[name]);
   const without = new Set(config.without ?? []);
-  const chosen = { setup: [...new Set(chosenPacks.flatMap(pack => pack.setup ?? []))], mcpServers: Object.assign({}, ...chosenPacks.map(pack => pack.mcpServers ?? {})) };
+  const mcpServers = Object.assign({}, ...chosenPacks.map(pack => pack.mcpServers ?? {}));
+  for (const name of without) delete mcpServers[name];
+  const chosen = { setup: [...new Set(chosenPacks.flatMap(pack => pack.setup ?? []))], mcpServers };
   for (const list of PART_LISTS) {
     const names = [...chosenPacks.flatMap(pack => pack[list] ?? []), ...(config[list] ?? [])];
     chosen[list] = new Set(names.filter(name => !without.has(name)));
