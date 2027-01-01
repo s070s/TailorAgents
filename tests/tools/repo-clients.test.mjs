@@ -18,6 +18,8 @@ const files = folder => (fs.existsSync(folder) ? fs.readdirSync(folder, { recurs
 
 function environmentOf(repo, extra = {}) {
   return hookEnvironment(repo.root, {
+    // a sweep these starts may begin stops nothing on this PC; a resumed session starts none, so none holds the scratch home
+    AGENT_SWEEP_DRY: '1',
     HOME: repo.homeDir, USERPROFILE: repo.homeDir, COPILOT_HOME: null, CODEX_HOME: null, XDG_CONFIG_HOME: null, CLAUDE_CONFIG_DIR: null, ...extra,
   });
 }
@@ -127,7 +129,7 @@ for (const shell of ['bash', 'powershell']) {
     const repo = makeRepo({ packs: ['core'], clients: ['copilot'] });
     repo.install();
     const program = shell === 'powershell' ? 'pwsh' : shell;
-    const started = runLine(repo, program, copilotLine(repo, 'SessionStart', shell), { source: 'new' });
+    const started = runLine(repo, program, copilotLine(repo, 'SessionStart', shell), { source: 'resume' });
     assert.equal(started.status, 0, started.stderr);
     const note = JSON.parse(started.stdout).additionalContext;
     assert.ok(fs.existsSync(/global rules: (.+?) \(read/.exec(note)[1]), note);
