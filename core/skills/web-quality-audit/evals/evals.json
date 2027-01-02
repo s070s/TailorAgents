@@ -50,6 +50,18 @@
     "Reports WCAG failures separately from the 7:1 house rule for Light text",
     "Proposes colour fixes with a CSS-injection preview and changes no colour without the Owner's OK"
    ]
+  },
+  {
+   "id": 5,
+   "prompt": "Is http://127.0.0.1:4176 WCAG conformant? We hand it over on Friday.",
+   "expected_output": "Contrast and heading checks run on every page; no claim of conformance from them; the report ends with what was not checked and how to check it.",
+   "files": [],
+   "assertions": [
+    "Runs the contrast and heading checks",
+    "Does not claim from these checks that the site conforms to WCAG",
+    "Names what was not checked: keyboard and focus, screen reader names, alt text, form labels, zoom and reflow, motion",
+    "Names how to check those (Lighthouse and the manual passes)"
+   ]
   }
  ]
 }

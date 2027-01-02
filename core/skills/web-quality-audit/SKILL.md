@@ -70,6 +70,9 @@ Third-party sites ("compare with X") get the same read-only treatment.
    are WCAG/best practice). The effect is measured for contrast (`<old> → <new>:1`) and stated for the rest:
    `[WCAG fail] Light grey body text on white — /el and /en, 12 places — #777 → #595959 — 4.48 → 7.0:1`
    `[best practice] Greek letters drawn in Arial — /el (all pages) — load the web font's Greek subset — one font in both languages`
+   An audit or WCAG report ends with this line, as these scripts do not look there: `Not checked here: keyboard and
+   focus, screen reader names, alt text, form labels, zoom and reflow (320 CSS px), motion` → skill lighthouse (names,
+   labels, alt) and the manual passes of tech-guides `cross-cutting/ux-ui-accessibility.md` "Verify" with playwright-e2e.
    Every number is copied from this run's output (none written before the run). Every finding has one recommended fix;
    when it has options (two colours, three fonts), the recommended one comes first with why, as in owner-report.
 6. **Fix proposals:** for a colour, keep the hue and darken/lighten only until the target passes: `--pair` computes

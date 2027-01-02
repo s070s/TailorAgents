@@ -144,18 +144,18 @@ Load runs (1.6, 8.8) need the owner's OK. `plan.mjs <project folder> --roles loa
 
 | Area | Covers | Evidence | Checked by |
 |---|---|---|---|
-| 6.1 | Screen reader support | running app | web-quality-audit, lighthouse; desktop: terminator-desktop |
-| 6.2 | Keyboard navigation | running app | web-quality-audit, lighthouse; desktop: terminator-desktop |
+| 6.1 | Screen reader support | running app | lighthouse, then the model; desktop: terminator-desktop |
+| 6.2 | Keyboard navigation | running app | playwright-e2e by tech-guides cross-cutting/ux-ui-accessibility "Verify", then the model; desktop: terminator-desktop |
 | 6.3 | Color contrast | running app | web-quality-audit, lighthouse; desktop: terminator-desktop |
-| 6.4 | Text size and zoom | running app | web-quality-audit, lighthouse; desktop: terminator-desktop |
-| 6.5 | Alternative text for images | running app | web-quality-audit, lighthouse; desktop: terminator-desktop |
+| 6.4 | Text size and zoom | running app | playwright-e2e by tech-guides cross-cutting/ux-ui-accessibility "Verify", then the model; desktop: terminator-desktop |
+| 6.5 | Alternative text for images | running app | lighthouse, then the model; desktop: terminator-desktop |
 | 6.6 | Captions and transcripts | running app, docs and content | model on media and transcripts |
-| 6.7 | Focus order and focus visibility | running app | web-quality-audit, lighthouse; desktop: terminator-desktop |
-| 6.8 | Motion and flashing content safety | running app | web-quality-audit, lighthouse; desktop: terminator-desktop |
-| 6.9 | Form labels and error announcements | running app | web-quality-audit, lighthouse; desktop: terminator-desktop |
+| 6.7 | Focus order and focus visibility | running app | playwright-e2e by tech-guides cross-cutting/ux-ui-accessibility "Verify", then the model; desktop: terminator-desktop |
+| 6.8 | Motion and flashing content safety | running app | playwright-e2e by tech-guides cross-cutting/ux-ui-accessibility "Verify", then the model; desktop: terminator-desktop |
+| 6.9 | Form labels and error announcements | running app | lighthouse, then the model; desktop: terminator-desktop |
 | 6.10 | Standards compliance (WCAG, ADA, EN 301 549) | running app | web-quality-audit, lighthouse; legal reading needs owner data |
 | 6.11 | Cognitive accessibility: simple language, clear steps | running app, docs and content | model on the running app |
-| 6.12 | Motor accessibility: alternative inputs, timing limits | running app | web-quality-audit, lighthouse; desktop: terminator-desktop |
+| 6.12 | Motor accessibility: alternative inputs, timing limits | running app | playwright-e2e by tech-guides cross-cutting/ux-ui-accessibility "Verify", then the model; desktop: terminator-desktop |
 
 ## 7. End User Complaints and Feedback
 
