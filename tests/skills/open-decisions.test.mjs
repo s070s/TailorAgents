@@ -196,6 +196,19 @@ describeEachClient([FULL_RUN_CLIENT], target => {
     assert.deepEqual(idsOf(gather(project)), ['Q-001', 'Q-002', 'Q-003', 'Q-004', 'Q-006', 'Q-007', 'Q-010', 'Q-011', 'Q-012', 'Q-017', 'Q-020']);
   });
 
+  test('a ledger entry is read item by item: each blocked one is listed with its own text', () => {
+    const entry = text => `- 2026-12-10 10:00 local. ${text}\n  RESUME: P-4.\n`;
+    const dropped = projectWith({ 'wip.md': entry('P-2 dropped (D-12). P-3 blocked (owner): which host gets the files?') });
+    assert.deepEqual(gather(dropped).map(item => [item.id, item.text]), [['P-3', 'P-3 blocked (owner): which host gets the files?']]);
+    const two = projectWith({ 'wip.md': entry('P-3 blocked (owner): which host? P-5 blocked (owner): is the re-run done? Decisions: D-13.\n  OWNER (10:00, verbatim): "dropped: nothing"') });
+    assert.deepEqual(gather(two).map(item => item.text), ['P-3 blocked (owner): which host?', 'P-5 blocked (owner): is the re-run done?']);
+    const closed = projectWith({ 'wip.md': [
+      '- [x] P-1 blocked (owner): which name?', '- ~~2026-12-09. P-2 blocked (owner): which logo? Decisions: D-1.~~',
+      '- P-3 blocked (owner): Answered: the round one', '- P-4 blocked (owner): which day?', '',
+    ].join('\n') });
+    assert.deepEqual(idsOf(gather(closed)), ['P-4']);
+  });
+
   test('the list is short, and says so when nothing is open', () => {
     const project = makeProject();
     const { stdout } = run(project);

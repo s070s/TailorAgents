@@ -9,7 +9,8 @@
 // project folder itself; --file adds one more, such as a ledger or wip.md. An entry counts as open when it is
 //   - a task with the status blocked_owner,
 //   - an item or table row under a heading "Open questions" or "Open decisions" (also a line of only those words in bold),
-//   - a line with OPEN:, DECISION NEEDED: or TBD, or an item "blocked (owner)" of a ledger,
+//   - a line with OPEN:, DECISION NEEDED: or TBD,
+//   - an item "blocked (owner)" of a ledger entry, each read on its own,
 //   - a table row whose cell says "owner decision", or "owner" in a Status or Route column (an audit registry),
 // and it is answered when it is struck through, ticked [x], holds an answer in an Answer column (or a Decision column
 // beside a Question, Topic or Title column), or says "Answered <date>: ..." (also decided, resolved, dropped; without a
@@ -41,7 +42,12 @@ const BOLD_LINE = /^\s*(\*\*|__)\s*(.+?)\s*:?\s*\1\s*:?\s*$/;
 const OPEN_TITLE = /^open (?:questions?|decisions?)$/i;
 // the level of a bold line that heads a section: every # heading ends it
 const BOLD_LEVEL = 7;
-const LEDGER_MARK = /\b([A-Za-z][\w.]*(?:-[\w.]+)+):?\s+blocked \(owner\)[^]*/;
+const LEDGER_MARK = /\b([A-Za-z][\w.]*(?:-[\w.]+)+):?\s+(?:blocked \(owner\)|blocked_owner)/i;
+// an item of a ledger entry with its status
+const ITEM_STATE = /\b([A-Za-z][\w.]*(?:-[\w.]+)+):?\s+(blocked \(owner\)|blocked_owner|(?:todo|in-progress|in-review|done|merged|dropped|stale|wrong|blocked)\b)/gi;
+// where the text of an item ends
+const ENTRY_LABEL = /\bDecisions:|\bOWNER\s*[(:]|\bIn flight:|\bRESUME:/g;
+const BLOCKED_BY_OWNER = /^[*_~\s]*blocked(?: \(owner\)|_owner)/i;
 const DECISION_CELL = /^(?:owner decision|open decision|open question|decision needed)$/i;
 const OWNER_CELL = /^owner$/i;
 const STATE_COLUMN = /^(?:route|status|state)$/i;
@@ -51,6 +57,7 @@ const QUESTION_COLUMN = /^(?:question|topic|title)$/i;
 const NO_ANSWER = /^(?:|[-\u2013\u2014?]|tbd|open|none yet)$/i;
 const TABLE_RULE = /^\s*\|[\s|:-]+\|?\s*$/;
 const CLOSED_MARK = /~~|\[x\]/i;
+const TICKED_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+\[x\]/i;
 const DATED_ANSWER = /\b(?:answered|answer|decided|resolved|dropped)\b\s*\(?\d{4}-\d{2}-\d{2}\)?\s*:\s*\S|\b(?:answered|decided|resolved|dropped)\s+\(?(?:\d{4}-\d{2}-\d{2}|D-?\d+)/i;
 // without a date: only where a sentence, a cell or a bracket starts, bold marks or a dash before the word included
 const PLAIN_ANSWER = /(?:^|[.!?;]\s|\):\s|[|([]|\s(?:[-\u2013\u2014]|->|\u2192)\s)[\s*_]*(?:answered|answer|decided|resolved|dropped)\b[*_]*\s*:[*_]*\s*\S/gim;
@@ -130,8 +137,7 @@ function isMarkedOpen(block) {
   if (block.cells && isOpenRow(block)) return true;
   // in an open section every item and row counts, a sentence around them does not
   if (block.isInOpenSection && (block.cells || LIST_ITEM.test(block.text))) return true;
-  const text = withoutInlineCode(block.text);
-  return OPEN_MARK.test(text) || LEDGER_MARK.test(text);
+  return OPEN_MARK.test(withoutInlineCode(block.text));
 }
 
 // Where the first answer written into the text starts, or Infinity. "Resolved: refund or voucher?" is a question.
@@ -168,11 +174,29 @@ function isSameQuestion(first, second) {
 
 // One marked block as { id, text, asked, source, isAnswered }.
 function decisionFromBlock(block, source) {
-  const ledger = LEDGER_MARK.exec(block.text);
-  const text = ledger?.[0] ?? (block.cells ? block.cells.filter(Boolean).join(' | ') : block.text.replace(LIST_ITEM, ''));
-  const id = ledger?.[1] ?? LEADING_ID.exec(text)?.[1] ?? null;
+  const text = block.cells ? block.cells.filter(Boolean).join(' | ') : block.text.replace(LIST_ITEM, '');
+  const id = LEADING_ID.exec(text)?.[1] ?? null;
   const asked = block.cells ? block.cells.filter((cell, index) => cell !== '' && !isAnswerColumn(block, index)).join(' | ') : text;
   return { id, text: oneLine(text), asked: askedWords(asked), source: `${source}:${block.line}`, isAnswered: isAnswered(block.text, block) };
+}
+
+// ---------- ledger entries ----------
+
+// The items of one ledger entry that the owner blocks, with their own text. An entry can name several items, so each is
+// read up to the next one or the next label.
+function blockedItems(block, source) {
+  // inline code is blanked at the same length, so the places stay those of the text
+  const masked = block.text.replace(/`[^`]*`/g, code => ' '.repeat(code.length));
+  const found = [...masked.matchAll(ITEM_STATE)].map(match => ({ id: match[1], at: match.index, isBlocked: BLOCKED_BY_OWNER.test(match[2]) }));
+  // "is the re-run done?" names no item
+  const named = found.filter(item => item.isBlocked || /\d/.test(item.id));
+  const ends = [...named.map(item => item.at), ...[...masked.matchAll(ENTRY_LABEL)].map(match => match.index)];
+  return named.filter(item => item.isBlocked).map(item => {
+    const text = block.text.slice(item.at, Math.min(block.text.length, ...ends.filter(end => end > item.at))).replace(/[\s;,]+$/, '');
+    // a tick before the whole entry, or a strike that opened before this item, closes it too
+    const isClosed = TICKED_ITEM.test(block.text) || block.text.slice(0, item.at).split('~~').length % 2 === 0;
+    return { id: item.id, text: oneLine(text), asked: askedWords(text), source: `${source}:${block.line}`, isAnswered: isClosed || isAnswered(text, block) };
+  });
 }
 
 function markdownBelow(folder) {
@@ -196,8 +220,11 @@ function shortPath(repo, filePath) {
 }
 
 function decisionsInFile(repo, filePath) {
-  return blocksOf(fs.readFileSync(filePath, 'utf8')).filter(isMarkedOpen).map(block => decisionFromBlock(block, shortPath(repo, filePath)))
-    .filter(decision => !ASSUMPTION_ID.test(decision.id ?? ''));
+  const source = shortPath(repo, filePath);
+  return blocksOf(fs.readFileSync(filePath, 'utf8')).flatMap(block => {
+    if (!block.cells && LEDGER_MARK.test(withoutInlineCode(block.text))) return blockedItems(block, source);
+    return isMarkedOpen(block) ? [decisionFromBlock(block, source)] : [];
+  }).filter(decision => !ASSUMPTION_ID.test(decision.id ?? ''));
 }
 
 // ---------- task files ----------
