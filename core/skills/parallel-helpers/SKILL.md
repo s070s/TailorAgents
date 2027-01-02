@@ -81,6 +81,10 @@ each line before launching:
 - Work with no contract that needs other parts' code (e.g. a refactor of files they change) starts after they merge.
 
 ## 4. Review and merge (lead only)
+In a job run by skill orchestrator the job's branch takes the place of `main` (part worktrees: `add --base <job branch>`)
+and you merge the parts into it; with the main checkout on another branch, merge in `git -C <repo> worktree add <tmp>
+<job branch>`, not detached. The landing merge and push go to the `releaser`.
+
 For each finished helper, in the plan's merge order (none given: producers before consumers, `reference.md`):
 1. Read the report. Check `git -C <wt> log main..<branch> --oneline` and `git -C <wt> status --porcelain` (stray files
    at the repo root are common; in CRLF repos `git diff --ignore-cr-at-eol` separates real edits from line-ending noise).
@@ -99,7 +103,7 @@ For each finished helper, in the plan's merge order (none given: producers befor
    conflict: `node "{{agents:config-dir-home}}/scripts/tasks.mjs" build` in that worktree, then add both.
 4. **Push only through gated-ship**, after the full check chain + e2e pass on the merged commit. "Merge and push when
    done" (or the profile's standing go for this repo and branch) is the go to push without asking again, not a waiver of
-   the gate. With neither, ask once. In a job run by skill orchestrator you merge the parts; the push goes to the `releaser`.
+   the gate. With neither, ask once.
 5. Reply to the helper's open questions or record them for the user.
 
 ## 5. Clean up
