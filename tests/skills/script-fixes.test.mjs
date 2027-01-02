@@ -317,6 +317,46 @@ syncBuiltinESMExports();
     assert.ok(fs.existsSync(path.join(source, 'base.txt')), 'the source lost files');
   });
 
+  test('remove-folder.mjs refuses a linked worktree with work found nowhere else, also through the folder above it', () => {
+    const temp = makeFolder('rf-wt-temp');
+    const repo = makeRepo('rf-wt-main');
+    const group = makeFolder('rf-wt-group');
+    const worktree = (folder, ...options) => {
+      git(repo, 'worktree', 'add', '-q', ...options, folder);
+      return folder;
+    };
+    const dirty = worktree(path.join(group, 'dirty'));
+    fs.writeFileSync(path.join(dirty, 'new.txt'), 'never committed');
+    const detached = worktree(path.join(testDir, 'rf-wt-detached'), '--detach');
+    git(detached, 'commit', '-q', '--allow-empty', '-m', 'only here');
+    const broken = worktree(path.join(testDir, 'rf-wt-broken'));
+    fs.writeFileSync(path.join(git(broken, 'rev-parse', '--absolute-git-dir'), 'index'), 'not an index');
+    for (const [folder, reason] of [[dirty, /uncommitted changes/], [group, /uncommitted changes/],
+      [detached, /commits on no branch, tag or remote/], [broken, /git could not read it/]]) {
+      const refused = runRemoveFolder(folder, undefined, { temp, env: gitEnvironment });
+      assert.equal(refused.code, 1, `${folder}: ${refused.output}`);
+      assert.match(refused.output, /^refused /m);
+      assert.match(refused.output, reason);
+      assert.match(refused.output, /--allow-repos/);
+      assert.ok(fs.existsSync(path.join(folder, folder === group ? 'dirty/base.txt' : 'base.txt')), `${folder} lost its files`);
+    }
+    const allowed = runRemoveFolder(group, undefined, { temp, env: gitEnvironment, extra: ['--allow-repos'] });
+    assert.equal(allowed.code, 0, allowed.output);
+    assert.ok(!fs.existsSync(group), 'the folder is still there');
+    // A worktree whose main checkout is gone is a leftover, and inside the temp folder worktrees are throw-away.
+    const gone = makeRepo('rf-wt-gone');
+    const leftover = path.join(testDir, 'rf-wt-leftover');
+    git(gone, 'worktree', 'add', '-q', leftover);
+    fs.rmSync(gone, { recursive: true, force: true, maxRetries: 3, retryDelay: 500 });
+    const inTemp = worktree(path.join(temp, 'throw-away'));
+    fs.writeFileSync(path.join(inTemp, 'new.txt'), 'scratch');
+    for (const folder of [leftover, inTemp]) {
+      const result = runRemoveFolder(folder, undefined, { temp, env: gitEnvironment });
+      assert.equal(result.code, 0, `${folder}: ${result.output}`);
+      assert.ok(!fs.existsSync(folder), `${folder} is still there`);
+    }
+  });
+
   // Asked of the exported refusal(), never of a run that could delete: the only --path given is a folder that is gone.
   test('remove-folder.mjs refuses a drive root', () => {
     const roots = [path.parse(testDir).root, ...(process.platform === 'win32' ? ['Q:\\'] : [])]; // Q: holds neither the home nor a system folder

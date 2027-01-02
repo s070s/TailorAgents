@@ -6,16 +6,18 @@
 // which ask first, are the way.
 // Refuses a drive root, the home folder or any folder above it (the Users folder), the Windows, Program Files and
 // ProgramData folders, the temp folder and this client's folder in it, the user's main folders (MAIN_FOLDER_NAMES, also
-// below OneDrive, and the config dir; folders inside these may go), a folder holding the current directory, a main repo checkout (a folder with a .git
-// directory, unless it lies inside the temp folder, where clones are throw-away; worktrees have a .git file and stay
-// removable) and a .git folder itself, also when the path reaches it
-// through a link, a short (8.3) name or a subst drive. Refuses a folder with a git repository (a main checkout or a
-// bare one) anywhere in it too, before it unlinks anything, and names them; only --allow-repos lets those go, or a
-// --path inside the temp folder, where sessions make throw-away clones.
+// below OneDrive, and the config dir; folders inside these may go), a folder holding the current directory, a main repo
+// checkout (a folder with a .git directory, unless it lies inside the temp folder, where clones are throw-away) and a
+// .git folder itself, also when the path reaches it through a link, a short (8.3) name or a subst drive. Refuses a
+// folder with a git repository (a main checkout or a bare one) anywhere in it too, before it unlinks anything, and
+// names them. Refuses as well a linked worktree (a folder with a .git file) that holds uncommitted changes, commits on
+// no branch, tag or remote, or that git cannot read; one whose main checkout is gone is a leftover and may go, as may a
+// clean one. Only --allow-repos lets repositories and such worktrees go, or a --path inside the temp folder, where
+// sessions make throw-away clones and worktrees.
 // Usage: node remove-folder.mjs --path <folder> [--path <folder2>]... [--allow-repos]
 // Exit 0 = every path is gone; 1 = something was refused or is still there (see the "refused"/"locked" lines).
 import { spawnSync } from "node:child_process";
-import { lstatSync, mkdtempSync, readdirSync, realpathSync, rmdirSync, rmSync, unlinkSync } from "node:fs";
+import { lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, unlinkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
@@ -47,11 +49,12 @@ function unlinkLink(path) {
 const GIT_DIR_ENTRIES = ["HEAD", "objects", "refs"];
 const isDotGit = (folder) => basename(folder).toLowerCase() === ".git";
 
-// Reads the whole tree and changes nothing. Returns { links, repos, stuck }: the links in it (never followed), the git
-// repositories (the checkout, or the git directory itself when it is a bare one) and what could not be read.
+// Reads the whole tree and changes nothing. Returns { links, repos, gitFiles, stuck }: the links in it (never followed),
+// the git repositories (the checkout, or the git directory itself when it is a bare one), the folders with a .git file
+// (linked worktrees and submodules) and what could not be read.
 // The entry types come with the directory listing (one call per folder); lstat runs only for a link (a cloud
 // placeholder is also reported as a link, but lstat says it is a real folder) or for an entry of unknown type.
-function survey(folder, found = { links: [], repos: [], stuck: [] }, inGitDir = false) {
+function survey(folder, found = { links: [], repos: [], gitFiles: [], stuck: [] }, inGitDir = false) {
   let entries = [];
   try { entries = readdirSync(folder, { withFileTypes: true }); } catch (error) { if (error.code !== "ENOENT") found.stuck.push(folder); return found; }
   // Below a git directory nothing more is named: its modules folder holds one git directory per submodule.
@@ -60,6 +63,7 @@ function survey(folder, found = { links: [], repos: [], stuck: [] }, inGitDir = 
     inGitDir = true;
   }
   for (const entry of entries) {
+    if (!inGitDir && entry.name.toLowerCase() === ".git" && !entry.isDirectory()) found.gitFiles.push(folder);
     if (entry.isFile()) continue;
     const path = join(folder, entry.name);
     let isLink = false; let isFolder = entry.isDirectory();
@@ -89,6 +93,39 @@ function repoRefusal(full, repos) {
   if (!repos.length || allowRepos || isInsideTemp(full)) return null;
   const what = repos[0] === full ? "it is a git repository" : `it holds ${repoList(repos)}`;
   return `${what}; nothing deleted. Commits that were never pushed would be lost: rerun with --allow-repos only when every one of them is a throw-away clone of yours, or the user said so`;
+}
+
+const GIT_TIMEOUT_MS = 30000;
+// Variables that would point git at another repository than the folder asked about.
+const GIT_PLACE_VARIABLES = ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"];
+
+function git(folder, args) {
+  const env = { ...process.env };
+  for (const name of GIT_PLACE_VARIABLES) delete env[name];
+  return spawnSync("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "-C", folder, ...args], { encoding: "utf8", timeout: GIT_TIMEOUT_MS, env });
+}
+
+// What would be lost with the folder that has a .git file; null when nothing would.
+function lostWork(folder) {
+  let named;
+  try { named = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(join(folder, ".git"), "utf8"))?.[1]; } catch { /* git fails below */ }
+  // Only a git directory that is gone makes it a leftover: git also fails for another owner, a timeout or no git.
+  if (named && lookUp(resolve(folder, named)).gone) return null;
+  const status = git(folder, ["status", "--porcelain", "--untracked-files=normal"]);
+  if (status.status !== 0) return "git could not read it";
+  if (status.stdout.trim()) return "uncommitted changes";
+  const ownCommits = git(folder, ["log", "-1", "--format=%h", "HEAD", "--not", "--branches", "--tags", "--remotes"]);
+  if (ownCommits.status !== 0) return "git could not read it";
+  return ownCommits.stdout.trim() ? "commits on no branch, tag or remote" : null;
+}
+
+function worktreeRefusal(full, gitFiles) {
+  if (!gitFiles.length || allowRepos || isInsideTemp(full)) return null;
+  const held = gitFiles.map((folder) => ({ folder, why: lostWork(folder) })).filter(({ why }) => why);
+  if (!held.length) return null;
+  const more = held.length - MAX_NAMED_REPOS;
+  const named = held.slice(0, MAX_NAMED_REPOS).map(({ folder, why }) => `${folder}: ${why}`).join(", ");
+  return `work in a linked worktree would be lost: ${named}${more > 0 ? ` and ${more} more` : ""}; nothing deleted. Commit it, or rerun with --allow-repos when the user said it may go`;
 }
 
 // Only ENOENT and ENOTDIR say that nothing is there; after any other error (no access, a pending delete) it may be.
@@ -143,7 +180,7 @@ function fileRefusal(full) {
 // The config dir of this client: the one its variable names and the default places.
 function configFolders() {
   const defaults = CONFIG_DIR_DEFAULTS.map((place) => place
-    .replace(/^~(?=\/|$)/, homedir()).replace(/^\$XDG_CONFIG_HOME(?=\/)/, () => process.env.XDG_CONFIG_HOME || "$"))
+    .replace(/^~(?=\/|$)/, () => homedir()).replace(/^\$XDG_CONFIG_HOME(?=\/)/, () => process.env.XDG_CONFIG_HOME || "$"))
     .filter((place) => !place.startsWith("$"));
   return [process.env[CONFIG_DIR_ENV], ...defaults].filter(Boolean);
 }
@@ -195,8 +232,8 @@ for (const folder of paths) {
     continue;
   }
   let refused = refusal(full);
-  const { links, repos, stuck } = refused ? {} : survey(full);
-  refused ??= repoRefusal(full, repos);
+  const { links, repos, gitFiles, stuck } = refused ? {} : survey(full);
+  refused ??= repoRefusal(full, repos) ?? worktreeRefusal(full, gitFiles);
   if (refused) { console.log(`refused   ${full} (${refused})`); failed++; continue; }
   // One entry that could not be read: no link is unlinked either.
   if (!stuck.length) stuck.push(...links.filter((link) => !unlinkLink(link)));

@@ -36,9 +36,10 @@ there a system Chrome. Write the profile and continue.
   `reference.md`, node_modules for worktrees.
 - **Remove a stubborn folder:** `node "{{agents:skills-dir}}/windows-dev-env/scripts/remove-folder.mjs" --path <folder>`
   (junction targets are not touched; dangerous folders are refused; exit 1 = something refused or still there). A folder
-  with git repos in it is refused, except inside `%TEMP%` (clones there count as throw-away and are deleted without a
-  warning: check them for unpushed work first): add `--allow-repos` only when each one is a clone you made with nothing unpushed, or
-  the user named them for deletion. Never leave your shell's cwd inside a folder you remove. What it refuses, locks:
+  with git repos in it, or a worktree holding uncommitted or branchless work, is refused, except inside `%TEMP%` (clones
+  and worktrees there count as throw-away and are deleted without a warning: check them for unpushed work first): add
+  `--allow-repos` only when each one is a clone or worktree you made with nothing unpushed or uncommitted, or the user
+  named them for deletion. Never leave your shell's cwd inside a folder you remove. What it refuses, locks:
   `reference.md`, Deleting folders.
 - **Servers:** one dev server per checkout; never `build` in a checkout while its dev server or production server
   runs (the build replaces files under it). {{agents:windows-dev-env-1}}; worktree dev servers need cwd inside
