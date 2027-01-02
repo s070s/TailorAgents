@@ -16,9 +16,9 @@ const COLLECT = path.join(TREE_DIR, 'skills', 'windows-pc-diagnose', 'scripts', 
 const SKILL = path.join(TREE_DIR, 'skills', 'windows-pc-diagnose', 'SKILL.md');
 // The event logs and the reliability records are slow to read on a loaded PC with a large log.
 const RUN_TIMEOUT_MS = 240000;
-const SECTIONS = ['os', 'systemEvents', 'applicationEvents', 'reliability', 'startupCommands', 'runKeys', 'disks'];
-// Windows gives these two only to some shells and PCs; the other sections need no elevation, so they must be ok.
-const MAY_BE_SKIPPED = ['reliability', 'disks'];
+const SECTIONS = ['os', 'systemEvents', 'applicationEvents', 'bootPerformance', 'reliability', 'startupCommands', 'runKeys', 'disks'];
+// Windows gives these only to some shells and PCs; the other sections need no elevation, so they must be ok.
+const MAY_BE_SKIPPED = ['bootPerformance', 'reliability', 'disks'];
 // How PowerShell 7 (English on every Windows) words an error of the script itself, such as a misspelled name.
 const SCRIPT_ERROR = /cannot be found on this object|is not recognized as (?:a|the) name of|because it has not been set|on a null-valued expression|does not contain a method named|parameter cannot be found that|Cannot bind|Cannot convert|Cannot index into|Unable to find type|Missing an argument for parameter/;
 
@@ -58,9 +58,9 @@ test('collect.ps1 hides no Get-WinEvent error: only "no events found" counts as 
   assert.match(script, /FullyQualifiedErrorId -like 'NoMatchingEventsFound\*'/);
 });
 
-// Loads the script's functions without its run, then reads three queries through a stand-in Get-WinEvent: each id
-// answers as named (an event, no events, a failed read). An event's XML is `eventXml`.
-function readEventSection(answers, { ids = answers.map((_, index) => index), eventXml = '<Event/>' } = {}) {
+// Loads the script's functions without its run, then reads the queries through a stand-in Get-WinEvent: each id
+// answers as named (an event, no events, a failed read). An event's XML is `eventXml`; `call` is the section function.
+function readEventSection(answers, { ids = answers.map((_, index) => index), eventXml = '<Event/>', call = "Get-EventSection -LogName 'System'" } = {}) {
   const command = [
     "$ErrorActionPreference = 'Stop'; Set-StrictMode -Version 3.0; $MAX_EVENTS_PER_LOG = 5; $MAX_MESSAGE_LENGTH = 50",
     '$ast = [Management.Automation.Language.Parser]::ParseFile($env:COLLECT_SCRIPT, [ref]$null, [ref]$null)',
@@ -72,7 +72,7 @@ function readEventSection(answers, { ids = answers.map((_, index) => index), eve
     "  $errorId = if ($answer -eq 'none') { 'NoMatchingEventsFound' } else { 'Other' }",
     "  $PSCmdlet.WriteError([Management.Automation.ErrorRecord]::new([Exception]::new(\"$answer $MaxEvents\"), $errorId, 'NotSpecified', $null)) }",
     "$wanted = @($ids | ForEach-Object { @{ Provider = 'P'; Id = $_ } })",
-    "Get-EventSection -LogName 'System' -Wanted $wanted -Since (Get-Date) | ConvertTo-Json -Compress -Depth 5",
+    `${call} -Wanted $wanted -Since (Get-Date) | ConvertTo-Json -Compress -Depth 5`,
   ].join('\n');
   const run = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command],
     { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: { ...process.env, COLLECT_SCRIPT: COLLECT, EVENT_ANSWERS: answers.join(','), EVENT_IDS: ids.join(','), EVENT_XML: eventXml } });
@@ -99,6 +99,38 @@ test('a Kernel-Power 41 in the report has its stop code and power button time, t
   const [restart, blueScreen] = [41, 1001].map(id => data.find(event => event.id === id));
   assert.deepEqual([restart.BugcheckCode, restart.PowerButtonTimestamp], ['159', '0']);
   assert.deepEqual(Object.keys(restart).filter(key => !(key in blueScreen)), ['BugcheckCode', 'PowerButtonTimestamp']);
+});
+
+test('the boot log gives each start (event 100) and what slowed it (101 to 110), further back than -Days', () => {
+  const script = fs.readFileSync(COLLECT, 'utf8');
+  assert.match(script, /Provider = 'Microsoft-Windows-Diagnostics-Performance'; Id = 100 \}/);
+  assert.match(script, /Provider = 'Microsoft-Windows-Diagnostics-Performance'; Id = 101\.\.110 \}/);
+  assert.match(script, /-LogName 'Microsoft-Windows-Diagnostics-Performance\/Operational'/);
+  assert.match(script, /\[math\]::Max\(\$Days, \$BOOT_MIN_DAYS\)/);
+});
+
+test('a boot event has its durations or the slow part\'s name and delay, never its path', t => {
+  if (pwshMissingReason) return t.skip(pwshMissingReason);
+  const fields = { BootTime: '95000', MainPathBootTime: '40000', BootPostBootTime: '55000', Name: 'sync.exe', FriendlyName: 'Sync', TotalTime: '30000', DegradationTime: '20000', Path: 'C:\\Users\\me\\sync.exe' };
+  const data = Object.entries(fields).map(([name, value]) => `<Data Name="${name}">${value}</Data>`).join('');
+  const eventXml = `<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><EventData>${data}</EventData></Event>`;
+  const section = readEventSection(['event', 'event'], { ids: [100, 101], eventXml, call: 'Get-BootSection -Elevated $false' });
+  assert.equal(section.status, 'ok');
+  const [boot, slow] = [100, 101].map(id => section.data.find(event => event.id === id));
+  assert.deepEqual([boot.BootTime, boot.MainPathBootTime, boot.BootPostBootTime], ['95000', '40000', '55000']);
+  assert.deepEqual([slow.Name, slow.FriendlyName, slow.TotalTime, slow.DegradationTime], ['sync.exe', 'Sync', '30000', '20000']);
+  assert.ok(!section.data.some(event => 'Path' in event));
+});
+
+test('without elevation an empty or unreadable boot log is skipped, never "no slow start"', t => {
+  if (pwshMissingReason) return t.skip(pwshMissingReason);
+  const read = (answers, elevated) => readEventSection(answers, { ids: [100, 101], call: `Get-BootSection -Elevated $${elevated}` });
+  const empty = read(['none', 'none'], false);
+  assert.equal(empty.status, 'skipped');
+  assert.match(empty.reason, /without an elevated prompt/);
+  assert.match(read(['denied', 'denied'], false).reason, /without an elevated prompt; denied 5/);
+  assert.match(read(['none', 'denied'], false).reason, /without an elevated prompt; P 101: denied 5/);
+  assert.deepEqual(read(['none', 'none'], true), { status: 'ok', data: [] });
 });
 
 test('the skill makes and checks a restore point in Windows PowerShell, because pwsh has no such commands', () => {
@@ -175,13 +207,20 @@ test('the jq queries of the skill count the events, name the oldest and the newe
   const report = {
     systemEvents: { status: 'ok', data: [restart(25, '159', '0'), event(6008, 24), restart(22, '0', '131728546170882432'), restart(20, '0', '0')] },
     applicationEvents: { status: 'ok', data: [event(1002, 26, 'The program app.exe stopped interacting with Windows'), crash(25, 'one.dll'), crash(23, 'two.dll'), event(1000, 22, 'a message in another language'), crash(21, 'one.dll')] },
+    bootPerformance: { status: 'ok', data: [
+      { ...event(100, 25), BootTime: '300000', MainPathBootTime: '90000', BootPostBootTime: '210000' },
+      { ...event(101, 25), Name: 'sync.exe', FriendlyName: 'Sync', DegradationTime: '9000' },
+      { ...event(103, 24), Name: 'OldService', DegradationTime: '12000' },
+      { ...event(101, 20), Name: 'sync.exe', FriendlyName: 'Sync', DegradationTime: '40000' },
+      { ...event(100, 20), BootTime: '60000', MainPathBootTime: '30000', BootPostBootTime: '30000' },
+    ] },
   };
   const file = path.join(outDir, 'made-up.json');
   fs.writeFileSync(file, JSON.stringify(report));
   t.after(() => fs.rmSync(file, { force: true }));
   const queries = [...fs.readFileSync(SKILL, 'utf8').matchAll(/`jq '([^']+)' <report>`/g)].map(match => match[1]);
-  assert.equal(queries.length, 3, 'the skill quotes three whole jq commands');
-  const [system, restarts, application] = queries.map(query => {
+  assert.equal(queries.length, 4, 'the skill quotes four whole jq commands');
+  const [system, restarts, application, starts] = queries.map(query => {
     const result = spawnSync('jq', ['-c', query, file], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
     assert.doesNotMatch(result.stdout, /message|version/, 'a query prints whole events');
@@ -199,4 +238,11 @@ test('the jq queries of the skill count the events, name the oldest and the newe
     { module: 'one.dll', count: 2, first: time(21), last: time(25) },
     { module: 'two.dll', count: 1, first: time(23), last: time(23) },
   ]);
+  assert.deepEqual(starts, {
+    boots: ['2026-12-25 300000 90000 210000', '2026-12-20 60000 30000 30000'],
+    slow: [
+      { name: 'OldService', ids: [103], times: 1, worstMs: 12000 },
+      { name: 'sync.exe', ids: [101], times: 2, worstMs: 40000 },
+    ],
+  });
 });

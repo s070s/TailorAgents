@@ -6,11 +6,12 @@ Collects read-only evidence for a Windows PC problem (crash, freeze, slow boot) 
 Changes nothing and needs no elevation: it only reads the event logs, the reliability records, the startup items, the
 disk health and the OS build. A section that needs elevation or is unavailable says so ("status": "skipped" with the
 reason) instead of failing the run; an event section of which only some queries failed lists them under "notRead".
+The boot log usually needs an elevated prompt; it is read 90 days back, or -Days when longer.
 The full report goes to -OutDir; the console gets a short summary and the path.
 Event IDs: System log Kernel-Power 41 (restart without a clean shutdown, with its BugcheckCode and
 PowerButtonTimestamp), EventLog 6008 (unexpected shutdown), BugCheck 1001 (blue screen); Application log Application
 Error 1000 (crash, with its faulting module from the event's named fields, so in any Windows language), Application Hang
-1002 (freeze).
+1002 (freeze); Diagnostics-Performance log 100 (how long one start took) and 101 to 110 (what slowed it), in ms.
 Exit codes: 0 report written, 1 bad arguments (PowerShell itself refuses them) or the report could not be written.
 .EXAMPLE
 pwsh -NoProfile -NonInteractive -File collect.ps1 -Days 14
@@ -28,6 +29,8 @@ $MAX_EVENTS_PER_LOG = 200
 $MAX_RELIABILITY_RECORDS = 200
 $MAX_MESSAGE_LENGTH = 300
 $JSON_DEPTH = 5
+# A start is rare and the question is often "since last month": the boot log is read further back than -Days.
+$BOOT_MIN_DAYS = 90
 
 # One report section: the result of $Body, or the reason it was skipped. The run never stops on one section.
 function Get-Section([scriptblock] $Body) {
@@ -82,6 +85,9 @@ function Get-CrashEvent([string] $LogName, [hashtable[]] $Wanted, [datetime] $Si
             message  = $message
         }
         if ($record.Id -eq 41) { $item += Get-EventField $record 'BugcheckCode', 'PowerButtonTimestamp' }
+        # a start and what slowed it; not the program's path, which can be a folder of the user
+        if ($record.Id -eq 100) { $item += Get-EventField $record 'BootTime', 'MainPathBootTime', 'BootPostBootTime' }
+        if ($record.Id -in 101..110) { $item += Get-EventField $record 'Name', 'FriendlyName', 'TotalTime', 'DegradationTime' }
         # only the module: the other fields of a crash hold folders of the user
         if ($record.Id -eq 1000) {
             $module = (Get-EventField $record 'ModuleName')['ModuleName']
@@ -97,6 +103,15 @@ function Get-EventSection([string] $LogName, [hashtable[]] $Wanted, [datetime] $
     $section = Get-Section { Get-CrashEvent -LogName $LogName -Wanted $Wanted -Since $Since -NotRead $notRead }
     if ($section.status -eq 'ok' -and $notRead.Count -gt 0) { $section['notRead'] = $notRead.ToArray() }
     return $section
+}
+
+# The boot log as a section. Without elevation Windows may answer "no events found" for a log it does not let this
+# user read, so an empty result then counts as not read: it must not look like a PC without a slow start.
+function Get-BootSection([hashtable[]] $Wanted, [datetime] $Since, [bool] $Elevated) {
+    $section = Get-EventSection -LogName 'Microsoft-Windows-Diagnostics-Performance/Operational' -Wanted $Wanted -Since $Since
+    if ($Elevated -or ($section.status -eq 'ok' -and $section.data.Count -gt 0)) { return $section }
+    $reasons = @(@($section['reason']) + @($section['notRead']) | Where-Object { $_ })
+    return [ordered]@{ status = 'skipped'; reason = (@('no boot events read without an elevated prompt') + $reasons) -join '; ' }
 }
 
 function Get-RunKeyItem {
@@ -123,6 +138,12 @@ $applicationWanted = @(
     @{ Provider = 'Application Error'; Id = 1000 },
     @{ Provider = 'Application Hang'; Id = 1002 }
 )
+# the starts and what slowed them are two queries, so the many of the second never push out the first
+$bootWanted = @(
+    @{ Provider = 'Microsoft-Windows-Diagnostics-Performance'; Id = 100 },
+    @{ Provider = 'Microsoft-Windows-Diagnostics-Performance'; Id = 101..110 }
+)
+$bootSince = (Get-Date).AddDays(-[math]::Max($Days, $BOOT_MIN_DAYS))
 
 $report = [ordered]@{
     collectedAt = (Get-Date).ToString('o')
@@ -134,6 +155,7 @@ $report = [ordered]@{
     }
     systemEvents      = Get-EventSection -LogName 'System' -Wanted $systemWanted -Since $since
     applicationEvents = Get-EventSection -LogName 'Application' -Wanted $applicationWanted -Since $since
+    bootPerformance   = Get-BootSection -Wanted $bootWanted -Since $bootSince -Elevated $elevated
     reliability       = Get-Section {
         Get-CimInstance Win32_ReliabilityRecords |
             Where-Object { $_.TimeGenerated -ge $since } |
@@ -161,7 +183,7 @@ $report = [ordered]@{
 $reportPath = Join-Path $OutDir ('report-{0}.json' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
 $report | ConvertTo-Json -Compress -Depth $JSON_DEPTH | Set-Content -LiteralPath $reportPath -Encoding utf8
 
-$summary = foreach ($name in 'os', 'systemEvents', 'applicationEvents', 'reliability', 'startupCommands', 'runKeys', 'disks') {
+$summary = foreach ($name in 'os', 'systemEvents', 'applicationEvents', 'bootPerformance', 'reliability', 'startupCommands', 'runKeys', 'disks') {
     $section = $report[$name]
     if ($section.status -eq 'ok') {
         $notReadText = if ($section.Contains('notRead')) { "; not read: $($section.notRead -join '; ')" } else { '' }
