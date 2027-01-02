@@ -15,6 +15,11 @@ are left to the task. A rule that conflicts with the project's own conventions o
 say so in the report. Severity in the error tables: Critical = data loss, security breach or crash; High = wrong
 results or outage; Medium = degraded performance, UX or maintainability; Low = cosmetic or noise.
 
+No guide for the tech: read the cross-cutting guide of the topic, follow the project's linter and conventions, and
+check version-dependent facts in the official docs; where skill orchestrator is installed,
+`node "{{agents:skills-dir}}/orchestrator/scripts/org.mjs" find <tech>` may name a role card (open it with `show <id>`
+in place of `find`). Choosing a tech: skill tech-stack-architect.
+
 ## Cross-cutting
 | Guide | Covers |
 |---|---|

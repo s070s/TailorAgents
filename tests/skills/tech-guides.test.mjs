@@ -152,6 +152,14 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.ok(guideIntro().includes('`rg -n "^## " <guide> <guide>`'));
   });
 
+  test('tech-guides: SKILL.md says what to read for a tech without a guide, and names the role card search that is installed', () => {
+    const line = guideIntro().split('No guide for the tech:')[1];
+    assert.ok(line, 'no such line');
+    for (const part of ['cross-cutting guide', 'official docs', 'skill orchestrator', 'skill tech-stack-architect']) assert.ok(line.includes(part), part);
+    assert.match(line, /orchestrator\/scripts\/org\.mjs" find <tech>/);
+    assert.ok(fs.existsSync(path.join(target.treeDir, 'skills', 'orchestrator', 'scripts', 'org.mjs')));
+  });
+
   test('tech-guides: testing.md says where TZ sets the zone, names .NET and the C runtime on Windows, and asks for a zone check inside the run', () => {
     const text = readGuide(path.join('cross-cutting', 'testing.md'));
     const verify = text.slice(text.indexOf('\n## Verify'));
