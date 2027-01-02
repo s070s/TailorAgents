@@ -4,10 +4,11 @@ Read this when a piece of game work needs more than one discipline, or you must 
 
 ## 1. Scale first
 
-1. One discipline with no real dependency on another: do that job directly, no pipeline.
+1. One discipline with no real dependency on another: do that job directly, no pipeline; its section below still gives the checks.
 2. Several that one pipeline below covers: run that pipeline, skipping phases that have nothing to decide. Say which roles take part.
 3. Several pipelines: order them where one output feeds the next (combat rules before juice); run independent ones side by side.
 4. Read the project's own docs, tasks and test command first. A solo developer or one agent takes the roles in turn. Running helpers at once: skill parallel-helpers.
+   Roles here are a checklist for one agent; when separate helpers do the phases, skill orchestrator picks and briefs them, and the tables below give order and checks.
 
 ## 2. Who decides what
 

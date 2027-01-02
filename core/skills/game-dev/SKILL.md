@@ -39,6 +39,7 @@ The parts of making a game that ordinary software skills do not cover. Each topi
 | Free art, sound, fonts and models | `licensed-asset-sourcing` |
 | Player or specialist profiles | `persona-users`, `persona-roles` |
 | Several helpers at once | `parallel-helpers` |
+| Level, quest, dialogue, sound or animation by one expert, or real helpers per role (workflow setting companies must include game) | `orchestrator` |
 | Land and push finished work | `gated-ship` |
 | Take a shipped game or its formats apart | `reverse-engineer` |
 
