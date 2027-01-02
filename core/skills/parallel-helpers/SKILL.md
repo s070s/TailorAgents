@@ -63,6 +63,8 @@ each line before launching:
       helper does not end its turn until `git status` in its worktree is clean (no background notifications, and
       uncommitted work is lost at cleanup)
 - [ ] the exact check chain it runs (quick or full, from the profile) and that it must pass before the report
+- [ ] the `tests` and `test_*` keys of the `workflow:` line with their values (a helper never sees that line and takes
+      a key left out at its default)
 - [ ] safety: the profile's Forbidden section; no push, no merge into main, no git/build in the main checkouts
 - [ ] the file-type rules line (tests, PowerShell and others): they may not load in a worktree beside the project
 - [ ] code style and commit format, with no AI attribution (no `Co-Authored-By` or "Generated with" lines: the
@@ -88,7 +90,9 @@ with `--branch <job branch>` in place of `--detach --base main`. The landing mer
 For each finished helper, in the plan's merge order (none given: producers before consumers, `reference.md`):
 1. Read the report. Check `git -C <wt> log main..<branch> --oneline` and `git -C <wt> status --porcelain` (stray files
    at the repo root are common; in CRLF repos `git diff --ignore-cr-at-eol` separates real edits from line-ending noise).
-   Spot-read the riskiest diff.
+   Spot-read the riskiest diff. Before the merge, give it the review the `workflow:` line asks for:
+   `node "{{agents:config-dir-home}}/scripts/workflow.mjs" review-kind --base <base sha> --config-dir "{{agents:config-dir-home}}"`,
+   run in `<wt>`, names which.
 2. **Merge where it cannot disturb other work.** A branch can be checked out in only one worktree, and the main checkout
    usually has `main`, so never create a second worktree "on main":
    - main checkout idle (clean `git status`, no dev server or editor in it) → `git -C <repo> merge --no-ff <branch>`;

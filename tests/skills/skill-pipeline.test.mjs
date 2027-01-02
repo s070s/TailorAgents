@@ -734,6 +734,21 @@ fs.lstatSync = (file, ...rest) => { if (String(file).endsWith('placeholder')) th
     assert.ok(loadsPackage(added.json.added), 'the packages of the repo do not load in the worktree');
   });
 
+  // An agent never sees the `workflow:` line, and takes a test key its brief does not name at its default.
+  test('every brief of the parallel and pipeline skills passes on the test keys of the workflow line', () => {
+    const keys = 'the `tests` and `test_*` keys of the `workflow:` line with their values';
+    const section = (file, pattern) => pattern.exec(fs.readFileSync(path.join(SKILLS_DIR, ...file), 'utf8'))[0].replace(/\\`/g, '`').replace(/\s+/g, ' ');
+    const briefs = {
+      'parallel-helpers checklist': section(['parallel-helpers', 'SKILL.md'], /^## 2\. Write the rules file\n[\s\S]*?(?=^## )/m),
+      'parallel-helpers rules file': section(['parallel-helpers', 'reference.md'], /^## Rules file \(template\)\n[\s\S]*?(?=^## )/m),
+      'pipeline item brief': section(['worktree-item-pipeline', 'SKILL.md'], /^## Item brief[^\n]*\n[\s\S]*?(?=^## )/m),
+    };
+    if (target.id === 'claude') briefs['item-pipeline.js RULES'] = section(['worktree-item-pipeline', 'scripts', 'item-pipeline.js'], /^const RULES = [\s\S]*?\n\n/m);
+    for (const [name, text] of Object.entries(briefs)) assert.ok(text.includes(keys), `${name}: ${text}`);
+    const merge = section(['parallel-helpers', 'SKILL.md'], /^## 4\. Review and merge[\s\S]*?(?=^## )/m);
+    assert.match(merge, /Before the merge, .{0,80}review the `workflow:` line asks for: `node "[^"]+\/workflow\.mjs" review-kind --base <base sha> /);
+  });
+
   // Most subagent tools start in the coordinator's folder: without this step every implementer edits the main checkout.
   test('the Implement stage says how the item worktree is made where the subagent tool makes none', () => {
     const skill = fs.readFileSync(path.join(PIPELINE_DIR, 'SKILL.md'), 'utf8');

@@ -28,6 +28,7 @@ const ADAPTER = {
   MERGE_ENV: 'MAIN="<main>" LOCAL_FILES="" MERGE_STYLE=ff',
   NEVER: 'Never push, never merge any other way, never touch the main checkout, never stage machine-local files.',
   EXTRA_RULES: '<project traps the agents must know, short>',
+  WORKFLOW_KEYS: '<the tests and test_* keys of the workflow: line with their values, e.g. "tests=tdd test_each_task=off", or "none set">',
 }
 const A = ADAPTER
 
@@ -44,6 +45,7 @@ const unfilled = ['PROJECT', 'MAIN', 'SKILL_SCRIPTS', 'BOOTSTRAP', 'CACHE_REBUIL
   .concat(['EXTRA_RULES'].filter(key => WHOLLY_PLACEHOLDER.test(String(A[key]).trim())))
   .concat(String(A.SPEC).includes('<plan path>') ? ['SPEC'] : [])
   .concat(String(A.VERDICT).includes('<error regex>') ? ['VERDICT'] : [])
+  .concat(WHOLLY_PLACEHOLDER.test(String(A.WORKFLOW_KEYS).trim()) ? ['WORKFLOW_KEYS'] : [])
 if (unfilled.length) throw new Error(`fill ADAPTER: ${unfilled.join(', ')}`)
 
 // Every agent() call sets model and effort (CLAUDE.md Agents rule): the cheapest pair that reliably does the stage.
@@ -57,6 +59,7 @@ const MODELS = {
 const RULES = `PROJECT: ${A.PROJECT}. Main checkout ${A.MAIN} (branch main).
 SPEC: ${A.SPEC} VERIFY every claim against the current code before editing; if it is already fixed or false, report status stale or wrong with evidence instead of building it. Fix at the ROOT cause: no suppressed errors, arbitrary delays, disabled checks or weakened assertions.
 TESTS: one test = ${A.TEST_ONE}. ${A.VERDICT}. Modes: ${A.MODES}. A test that calls the consumer directly proves nothing: drive the REAL producer into the REAL consumer. Never kill processes you did not start.
+TEST SETTINGS (the \`tests\` and \`test_*\` keys of the \`workflow:\` line with their values): ${A.WORKFLOW_KEYS}. A key set here wins over the METHOD and review texts on which tests to write and when to run them: tests=off: write no new test and demand no test and no red run; tests=tdd or first: the test before the code.
 SHELL: start every command with "cd <your worktree> &&". Run commands in the FOREGROUND and do not end your turn until 'git status' is clean (you get no notifications for background jobs). To search gitignored folders use rg -uu (the Grep tool and plain rg skip them; recursive grep is blocked).
 GIT: small atomic commits, explicit 'git add <paths>', messages in the repo's style with no AI attribution (no Co-Authored-By or "Generated with" lines). ${A.NEVER}
 ${A.EXTRA_RULES}`
@@ -98,7 +101,7 @@ const INTEG = {
   required: ['merged', 'status', 'conflicts_resolved', 'flakes', 'preexisting_failures', 'summary'],
 }
 
-const implPrompt = it => `${RULES}\n\n${PARTEXT}\n\nYOU ARE IN AN ISOLATED GIT WORKTREE created from main. First: report 'git rev-parse --abbrev-ref HEAD' and 'pwd'; run 'git merge --ff-only main' (worktrees can start from a STALE commit) and verify HEAD == main; then: ${A.BOOTSTRAP}.\n\nITEM ${it.id}: ${it.title}\n${it.notes || ''}\n\nMETHOD: read the spec, verify it against current code, write the regression test FIRST and record its red run, fix at the root, run it green in every mode, run every test that references what you changed, commit atomically, update docs the spec names. Before returning, map every spec line and acceptance criterion to evidence (test, command and result, or file:line) in the evidence field; verify each claim that has none or list it in not_verified. Return the structured report.`
+const implPrompt = it => `${RULES}\n\n${PARTEXT}\n\nYOU ARE IN AN ISOLATED GIT WORKTREE created from main. First: report 'git rev-parse --abbrev-ref HEAD' and 'pwd'; run 'git merge --ff-only main' (worktrees can start from a STALE commit) and verify HEAD == main; then: ${A.BOOTSTRAP}.\n\nITEM ${it.id}: ${it.title}\n${it.notes || ''}\n\nMETHOD: read the spec, verify it against current code, write the regression test FIRST and record its red run (unless TEST SETTINGS say otherwise), fix at the root, run it green in every mode, run every test that references what you changed, commit atomically, update docs the spec names. Before returning, map every spec line and acceptance criterion to evidence (test, command and result, or file:line) in the evidence field; verify each claim that has none or list it in not_verified. Return the structured report.`
 
 // One review per item, and one re-review after its fix round (a rejection always holds a blocker or major).
 const MAX_REVIEW_ROUNDS = 2
@@ -108,7 +111,7 @@ const reviewScope = (impl, previous) => previous
   ? `This is a RE-REVIEW. Judge only (a) whether each earlier problem below is fixed and (b) whether the fix diff adds a defect: 'git -C ${impl.worktree_path} diff <R>..HEAD', where <R> is the newest of the already reviewed commits ${previous.reviewedShas.join(' ') || 'main'} (find it with 'git log --format=%H main..HEAD'). A problem in code the fix did not touch is a late problem: list it, but it blocks approval only as a blocker. Earlier problems:\n${JSON.stringify(previous.review.problems, null, 1)}\n`
   : `Read 'git -C ${impl.worktree_path} diff main...HEAD' and the spec in full before reporting, and report every problem at once: a problem held back to a later round costs a whole round. `
 
-const reviewPrompt = (it, impl, round, previous) => `${RULES}\n\nYou are an ADVERSARIAL REVIEWER (round ${round}) for item ${it.id} (${it.title}). Branch ${impl.branch} in ${impl.worktree_path}. ${reviewScope(impl, previous)}Do NOT edit or commit. Hunt for: masked symptoms and sibling sites of the same defect left unfixed; unmet spec lines; one-ended wiring (producer without a real consumer or the reverse); caller regressions; lifecycle/order bugs; tests that would pass without the fix or lack red evidence; new warnings; duplication; staged machine-local or unrelated files; missing docs. First check the implementer evidence table: every spec line has a row and each cited test, command or file:line really shows its claim (a missing or false row is a problem). Run only the tests the implementer did not pass on this commit, through 'node {{agents:config-dir}}/scripts/heavy.mjs --cache -- <cmd>' (a pass of the same commit is reprinted, not rerun). Approve unless a blocker or major problem remains; minor problems alone are an approval with the minors listed (the integrator fixes them).\nImplementer report:\n${JSON.stringify(impl, null, 1)}`
+const reviewPrompt = (it, impl, round, previous) => `${RULES}\n\nYou are an ADVERSARIAL REVIEWER (round ${round}) for item ${it.id} (${it.title}). Branch ${impl.branch} in ${impl.worktree_path}. ${reviewScope(impl, previous)}Do NOT edit or commit. Hunt for: masked symptoms and sibling sites of the same defect left unfixed; unmet spec lines; one-ended wiring (producer without a real consumer or the reverse); caller regressions; lifecycle/order bugs; tests that would pass without the fix or lack red evidence (unless TEST SETTINGS say otherwise); new warnings; duplication; staged machine-local or unrelated files; missing docs. First check the implementer evidence table: every spec line has a row and each cited test, command or file:line really shows its claim (a missing or false row is a problem). Run only the tests the implementer did not pass on this commit, through 'node {{agents:config-dir}}/scripts/heavy.mjs --cache -- <cmd>' (a pass of the same commit is reprinted, not rerun). Approve unless a blocker or major problem remains; minor problems alone are an approval with the minors listed (the integrator fixes them).\nImplementer report:\n${JSON.stringify(impl, null, 1)}`
 
 const fixPrompt = (it, impl, review) => `${RULES}\n\n${PARTEXT}\n\nWORKTREE ${impl.worktree_path} (branch ${impl.branch}); work only there. The reviewer rejected item ${it.id} (${it.title}). Fix every problem of every severity in this one round, at the root, red-then-green for missed defects, add NEW commits (no history rewrite), then rerun the item's tests in every mode on the committed tree through 'node {{agents:config-dir}}/scripts/heavy.mjs --cache -- <cmd>' so the reviewer reuses that pass. Return the full report (all commits since main).\nREVIEW:\n${JSON.stringify(review, null, 1)}\nPREVIOUS REPORT:\n${JSON.stringify(impl, null, 1)}`
 

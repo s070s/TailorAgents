@@ -339,8 +339,25 @@ function runTemplate({ args, agent, filledAdapter }) {
 test('item-pipeline.js stops with the unfilled ADAPTER fields before any agent starts', async () => {
   let agentCalls = 0;
   await assert.rejects(runTemplate({ args: [{ id: 'X' }], agent: async () => { agentCalls += 1; } }),
-    /fill ADAPTER: PROJECT, MAIN, SKILL_SCRIPTS, BOOTSTRAP, CACHE_REBUILD, TEST_ONE, MERGE_ENV, TESTS_NEW, TESTS_TOUCHED, EXTRA_RULES, SPEC, VERDICT/);
+    /fill ADAPTER: PROJECT, MAIN, SKILL_SCRIPTS, BOOTSTRAP, CACHE_REBUILD, TEST_ONE, MERGE_ENV, TESTS_NEW, TESTS_TOUCHED, EXTRA_RULES, SPEC, VERDICT, WORKFLOW_KEYS/);
   assert.equal(agentCalls, 0);
+});
+
+test('item-pipeline.js gives every agent the test keys of the workflow line and says they win', async () => {
+  const prompts = {};
+  const agent = async (prompt, { phase }) => {
+    prompts[phase] = prompt;
+    if (phase === 'Review') return { approve: true, problems: [], tests_rerun: [], summary: '' };
+    if (phase === 'Integrate') return { merged: true, status: 'merged', conflicts_resolved: [], flakes: [], preexisting_failures: [], summary: '' };
+    return { worktree_path: 'wt', branch: 'b', status: 'done', commits: [], red_runs: [], green_runs: [], tests_to_rerun: [], deviations: '', open_concerns: '', evidence: [], not_verified: [] };
+  };
+  await runTemplate({ args: [{ id: 'X', title: 't' }], agent, filledAdapter: true });
+  for (const phase of ['Implement', 'Review', 'Integrate']) {
+    assert.match(prompts[phase], /keys of the `workflow:` line with their values\): filled\. /, phase);
+    assert.match(prompts[phase], /tests=off: write no new test and demand no test and no red run/, phase);
+  }
+  assert.match(prompts.Implement, /write the regression test FIRST and record its red run \(unless TEST SETTINGS say otherwise\)/);
+  assert.match(prompts.Review, /lack red evidence \(unless TEST SETTINGS say otherwise\)/);
 });
 
 test('item-pipeline.js hands the coordinator what a not-approved item needs to be resumed', async () => {
