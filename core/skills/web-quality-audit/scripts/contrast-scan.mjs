@@ -5,8 +5,9 @@
 // Of a form field its value or placeholder is measured, of a drop-down the chosen entry; controls that are switched off
 // are left out (WCAG exempts them).
 // Text on a photo or gradient is counted as "not judged", and so is hidden or zero-size text. Opacity below 1 (the
-// element's and its ancestors') fades the measured colours. Each page is scrolled once first, so text that fades in
-// when it comes into view is measured, after the fade (1.5 s at most). Any CSS colour works (oklch, color-mix: see colour.mjs).
+// element's and its ancestors') fades the measured colours; the line of such text says "opacity N" (a new colour would
+// be faded too) and holds no solid text. Each page is scrolled once first, so text that fades in when it comes into view
+// is measured, after the fade (1.5 s at most). Any CSS colour works (oklch, color-mix: see colour.mjs).
 // Usage: node contrast-scan.mjs (--base <url> | --local-root <built folder>) [--sitemap <url|file>] [--prefixes /el,/en] [--paths /a,/b]
 //        [--widths 390,1280] [--light-weight 300 [--light-target 7]] [--color-scheme light|dark] [--json <file>]
 //        [--allow-hosts cdn.example.com]
@@ -116,7 +117,8 @@ function scanPage({ lightWeight, lightTarget }) {
     const rect = element.getBoundingClientRect(); const style = getComputedStyle(element);
     if (element.closest("[aria-hidden='true'], .sr-only, [hidden], iframe")) continue;
     if (!rect.width || !rect.height || style.visibility === "hidden" || Number(style.opacity) === 0) { hidden++; continue; }
-    if (opacityOf(element) < 0.01) { hidden++; continue; } // inside a faded-out ancestor (inactive slide, closed menu)
+    const opacity = opacityOf(element);
+    if (opacity < 0.01) { hidden++; continue; } // inside a faded-out ancestor (inactive slide, closed menu)
     if (placeholder && toRgb(placeholder.color)?.a * Number(placeholder.opacity) < 0.01) { hidden++; continue; } // clear until the field has the focus (floating label)
     const paint = paintOf(element, placeholder); // text and background as painted: opacity of the element and its ancestors folded in
     if (!paint || !paint.background) { notJudged++; continue; }
@@ -127,8 +129,9 @@ function scanPage({ lightWeight, lightTarget }) {
     const wcag = large ? 3 : 4.5;
     const house = lightWeight && weight <= lightWeight ? Math.max(lightTarget, wcag) : 0;
     checked++;
+    const faded = Number((opacity * Number(placeholder?.opacity ?? 1)).toFixed(2));
     const rule = ratio < wcag ? `WCAG AA ${wcag}:1${large ? " (large text)" : ""}` : house && ratio < house ? `house rule ${house}:1 for Light ≤${lightWeight} (passes WCAG AA ${wcag}:1)` : "";
-    if (rule) problems.push({ pair: `${hex(fg)} on ${hex(bg)}`, ratio: Number(ratio.toFixed(2)), need: ratio < wcag ? wcag : house, rule, wcagFail: ratio < wcag, weight, size, css: font.color, text: text.slice(0, 40) });
+    if (rule) problems.push({ pair: `${hex(fg)} on ${hex(bg)}`, ratio: Number(ratio.toFixed(2)), need: ratio < wcag ? wcag : house, rule, wcagFail: ratio < wcag, weight, size, css: font.color, ...(faded < 1 && { opacity: faded }), text: text.slice(0, 40) });
   }
   return { checked, notJudged, hidden, problems };
 }
@@ -149,7 +152,7 @@ try {
       const result = await page.evaluate(scanPage, { lightWeight, lightTarget });
       checked += result.checked; notJudged += result.notJudged; hidden += result.hidden;
       for (const problem of result.problems) {
-        const key = `${problem.pair} ${problem.ratio}<${problem.need}`;
+        const key = `${problem.pair} ${problem.ratio}<${problem.need}${problem.opacity === undefined ? "" : " faded"}`;
         const group = groups.get(key) ?? { ...problem, places: [] };
         group.places.push(`${path}@${width}`);
         groups.set(key, group);
@@ -162,7 +165,7 @@ try {
   const wcagGroups = sorted.filter((group) => group.wcagFail).length;
   const shown = new Set([...sorted].sort((a, b) => a.ratio - b.ratio).slice(0, SHOWN_LOWEST));
   for (const group of sorted) if (shown.size < SHOWN_GROUPS) shown.add(group);
-  for (const group of sorted.filter((candidate) => shown.has(candidate))) console.log(`${group.pair}  ${group.ratio}:1 < ${group.rule}  w${group.weight} ${group.size}px  css ${group.css}  "${group.text}"  — ${group.places.length} places, e.g. ${group.places[0]}`);
+  for (const group of sorted.filter((candidate) => shown.has(candidate))) console.log(`${group.pair}  ${group.ratio}:1 < ${group.rule}  w${group.weight} ${group.size}px  css ${group.css}${group.opacity === undefined ? "" : `  opacity ${group.opacity}`}  "${group.text}"  — ${group.places.length} places, e.g. ${group.places[0]}`);
   if (failed.length) console.log(`NOT LOADED (not scanned, ${failed.length}): ${failed.join("; ")}`);
   if (options.json) writeFileSync(String(options.json), JSON.stringify({ failed, groups: sorted }, null, 1));
   const missingCss = reportBlocked(blockedFiles, allowedHosts(options));

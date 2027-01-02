@@ -78,8 +78,9 @@ Third-party sites ("compare with X") get the same read-only treatment.
    Every number is copied from this run's output (none written before the run). Every finding has one recommended fix;
    when it has options (two colours, three fonts), the recommended one comes first with why, as in owner-report.
 6. **Fix proposals:** for a colour, keep the hue and darken/lighten only until the target passes: `--pair` computes
-   this for all the backgrounds it sits on (state old → new and each ratio it prints; for faded text the scan's pair is
-   the painted colour, `css` is what the code sets). For a client site, brand colours and fonts are the client's: propose,
+   this for all the backgrounds it sits on (state old → new and each ratio it prints). A line with `opacity` is faded
+   text, where a new colour is faded again: not `--pair`; propose a higher opacity or another colour, with the new ratio
+   from preview-css. For a client site, brand colours and fonts are the client's: propose,
    preview (client-content-guard skill: inject CSS in the browser), and change only after an OK.
    Adopting a font (or any third-party asset): record its license with licensed-asset-sourcing.
 

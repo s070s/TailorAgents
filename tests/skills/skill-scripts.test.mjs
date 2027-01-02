@@ -459,6 +459,7 @@ describeEachClient(ALL_CLIENTS, target => {
     const root = makeFolder('contrast-site');
     fs.writeFileSync(path.join(root, 'index.html'), [
       '<!doctype html><meta charset="utf-8"><body style="margin:0;background:#fff">',
+      '<p style="color:#acacac">Solid grey of the same paint</p>',
       '<p id="faded" style="opacity:.5;color:#595959">Faded paragraph</p>',
       '<div style="height:3000px"></div>',
       '<p id="reveal" style="opacity:0;color:#cccccc">Revealed on scroll</p>',
@@ -473,6 +474,8 @@ describeEachClient(ALL_CLIENTS, target => {
       if (/playwright-core not found|no Chrome\/Edge found/.test(result.stderr)) return t.skip('no playwright-core or Chrome here');
       assert.equal(result.status, 0, result.stdout + result.stderr);
       assert.match(result.stdout, /#acacac on #ffffff/, 'the faded #595959 is measured as #acacac, not at full strength');
+      assert.match(result.stdout, /^#acacac on #ffffff .*  css rgb\(89, 89, 89\)  opacity 0\.5  "Faded paragraph"/m, 'faded text says so, for --pair cannot give its new colour');
+      assert.match(result.stdout, /^#acacac on #ffffff .*  css rgb\(172, 172, 172\)  "Solid grey of the same paint"/m, 'solid text of the same paint has a line of its own');
       assert.match(result.stdout, /#cccccc on #ffffff/, 'the text revealed by scrolling is measured');
       assert.match(result.stdout, /hidden or zero-size text \(not judged\) 2;/, 'display:none text and text inside an opacity:0 ancestor');
       assert.doesNotMatch(result.stdout, / 1:1 /, 'no invented 1:1 failure for the inactive slide');
@@ -769,6 +772,7 @@ describeEachClient(ALL_CLIENTS, target => {
         '#d6d6d6': 'Send', '#d7d7d7': 'Reset', '#d8d8d8': 'Call', '#d9d9d9': 'First choice', '#dadada': '(empty date)',
       });
       assert.match(result.stdout, /text elements checked 11;.*hidden or zero-size text \(not judged\) 1;/, 'the clear placeholder of a floating label is hidden text; options are part of their select');
+      assert.match(result.stdout, /^#cccccc on #ffffff .*  opacity 0\.2  "Your town"/m, 'the opacity of a placeholder fades it too');
       assert.doesNotMatch(result.stdout, /secret-value/);
     } finally {
       server.stop();
