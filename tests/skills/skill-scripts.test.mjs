@@ -1291,7 +1291,7 @@ describeEachClient(ALL_CLIENTS, target => {
     if (!passing) return;
     assert.equal(passing.status, 0, passing.stdout);
     assert.equal(verdict(t, ['--', 'echo', '10 passed in 1s']).status, 0, '10 is not 0');
-    assert.equal(verdict(t, ['--', 'echo', 'test result: ok. 0 passed; 0 failed']).status, 0, 'cargo targets without tests');
+    assert.equal(verdict(t, ['--', 'printf', '%s\\n', 'test result: ok. 0 passed; 0 failed\ntest result: ok. 3 passed; 0 failed']).status, 0, 'a cargo target without tests next to one with tests');
     const goPackages = 'ok  example.com/a 0.2s\nok  example.com/b 0.01s [no tests to run]';
     assert.equal(verdict(t, ['--', 'printf', '%s\\n', goPackages]).status, 0, 'go test -run: packages without a match');
     assert.equal(verdict(t, ['-p', '^ok$', '--', 'echo', 'ok']).status, 0);
@@ -1309,6 +1309,40 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(noTestIsAvailable.status, 0, noTestIsAvailable.stdout);
     assert.equal(verdict(t, ['--', 'printf', '%s\\n', '# tests 0\n# pass 0']).status, 1, 'node --test with no tests');
     assert.equal(verdict(t, ['--', 'printf', '%s\\n', 'pkg a: 0 passed\npkg b: 0 passed']).status, 1, 'zero everywhere');
+  });
+
+  test('verdict.sh fails a cargo or go run that ran no test, and passes one where another package ran tests', (t) => {
+    if (!bashPath) return t.skip('bash is not available');
+    const judge = (lines) => verdict(t, ['--', 'printf', '%s\\n', lines.join('\n')]);
+    const noTest = [
+      ['running 0 tests', 'test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s'],
+      ['testing: warning: no tests to run', 'PASS', 'ok  \texample.com/a\t0.002s [no tests to run]'],
+      ['ok  \texample.com/a\t0.002s\tcoverage: 0.0% of statements [no tests to run]'],
+      ['ok  \texample.com/a\t(cached) [no tests to run]'],
+      ['?   \texample.com/a\t[no test files]'],
+    ];
+    for (const lines of noTest) {
+      const result = judge(lines);
+      assert.equal(result.status, 1, `${lines}: ${result.stdout}`);
+      assert.match(result.stdout, /VERDICT FAIL .*0 tests/);
+      assert.equal(verdict(t, ['-z', '--', 'printf', '%s\\n', lines.join('\n')]).status, 0, `-z ${lines}`);
+    }
+    const ran = [
+      'ok  \texample.com/b\t0.002s',
+      'ok  \texample.com/b\t(cached)',
+      'ok  \texample.com/b\t0.002s\tcoverage: 61.5% of statements',
+      'ok  \texample.com/b\t(cached)\tcoverage: [no statements]',
+      'ok  \texample.com/b\t1.2s\tcoverage: 12.0% of statements in ./..., example.com/c',
+    ];
+    for (const line of ran) {
+      const result = judge(['?   \texample.com/a\t[no test files]', 'ok  \texample.com/c\t0.002s [no tests to run]', line]);
+      assert.equal(result.status, 0, `${line}: ${result.stdout}`);
+    }
+    // go test -json wraps the same lines in events: a passed test is its positive form
+    const noFiles = '{"Action":"output","Package":"example.com/a","Output":"?   \\texample.com/a\\t[no test files]\\n"}';
+    assert.equal(judge([noFiles]).status, 1);
+    assert.equal(judge([noFiles, '{"Action":"pass","Package":"example.com/b","Test":"TestX","Elapsed":0}']).status, 0);
+    assert.equal(judge([noFiles, '{"Action":"pass","Package":"example.com/b","Elapsed":0.01}']).status, 1);
   });
 
   // R4-SKGATE-01: Node 24 writes the spec reporter to a file ("\u2139 tests 0"), the tap reporter writes TAP ("# tests 0").
