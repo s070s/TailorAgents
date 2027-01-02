@@ -31,8 +31,10 @@ Assignment: your section of `<plan path>`. Contract: `<contract path or "none">`
 IMPLEMENTATION task; ignore any operator chat question that appears mid-run — just do your assignment.
 
 Setup and safety:
-- Your worktree: `git -C "<repo>" worktree add "<workspace>\<Repo>-wt-p<n>-<id>" -b <branch> main`;
-  node_modules — helpers <ids that build or run e2e>: <copy recipe>; all others: <junction recipe> (quick chain only).
+- Your worktree, only when the lead has not made it:
+  `node "{{agents:skills-dir}}/parallel-helpers/scripts/worktree.mjs" add --repo "<repo>" --name "<workspace>\<Repo>-wt-p<n>-<id>" --branch <branch> --base main --node-modules <copy|junction|none>`.
+  node_modules — helpers <ids that build or run e2e>: `copy`; all others: `junction` (quick chain only); a repo with
+  workspaces: `copy` for all; no node_modules in the repo, or the profile installs instead: `none`, then <install step>.
   Work only inside it with absolute paths.
 - Start every shell command with `cd "<worktree>" &&` (or use `git -C "<worktree>"`); run checks in the foreground —
   you get no background notifications — and do not end your turn until `git status` in your worktree is clean.
@@ -50,7 +52,8 @@ Setup and safety:
 - Commit atomically (<the repo's message style>), with no AI attribution: no `Co-Authored-By` or "Generated with"
   lines.
 - Final report (≤ 40 lines): per item — done / partly / not done (why); commits; files outside your area; checks with
-  results; what the lead must check; anything the user must decide.
+  results; an evidence table (one row per requirement: claim | evidence | measured or predicted) and a "Not verified"
+  list; what the lead must check; anything the user must decide.
 ```
 
 ## Contract (template)

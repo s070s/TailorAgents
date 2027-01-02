@@ -669,6 +669,40 @@ fs.lstatSync = (file, ...rest) => { if (String(file).endsWith('placeholder')) th
     assert.match(skill, /- \[ \] the file-type rules line/);
   });
 
+  // The arguments of the first `worktree.mjs" add …` command of a text, its placeholders filled.
+  function worktreeAddArguments(text, values) {
+    const command = /\/parallel-helpers\/scripts\/worktree\.mjs" (add [^`]+)`/.exec(text)?.[1];
+    assert.ok(command, `no worktree.mjs add command in: ${text}`);
+    return command.split(' ').map(word => word.replace(/^"|"$/g, '')).map(word => values[word] ?? word);
+  }
+
+  // A repo whose gate needs a package from node_modules.
+  function makeRepoWithPackage(name) {
+    const repo = makeRepo(name);
+    fs.mkdirSync(path.join(repo, 'node_modules', 'dep'), { recursive: true });
+    fs.writeFileSync(path.join(repo, 'node_modules', 'dep', 'index.js'), 'module.exports = 1;\n');
+    return repo;
+  }
+
+  const loadsPackage = folder => spawnSync(process.execPath, ['-e', "require('dep')"], { cwd: folder, timeout: RUN_TIMEOUT_MS }).status === 0;
+
+  // A helper reads only the rules file: what the lead checks it for has to stand there.
+  test('the rules file template of parallel-helpers makes the worktree with worktree.mjs and asks for the evidence table', () => {
+    const reference = fs.readFileSync(path.join(SKILLS_DIR, 'parallel-helpers', 'reference.md'), 'utf8');
+    const rulesFile = /^## Rules file \(template\)\n[\s\S]*?(?=^## )/m.exec(reference)[0].replace(/\s+/g, ' ');
+    assert.match(rulesFile, /only when the lead has not made it/);
+    assert.doesNotMatch(rulesFile, /worktree add "/);
+    assert.match(rulesFile, /evidence table \(one row per requirement: claim \| evidence \| measured or predicted\)/);
+    assert.match(rulesFile, /"Not verified" list/);
+
+    const repo = makeRepoWithPackage('rules-repo');
+    const added = runWorktree(...worktreeAddArguments(rulesFile, {
+      '<repo>': repo, '<workspace>\\<Repo>-wt-p<n>-<id>': path.join(testDir, 'rules-wt'), '<branch>': 'feat/rules', '<copy|junction|none>': 'copy',
+    }));
+    assert.equal(added.code, 0, added.stdout);
+    assert.ok(loadsPackage(added.json.added), 'the packages of the repo do not load in the worktree');
+  });
+
   // Most subagent tools start in the coordinator's folder: without this step every implementer edits the main checkout.
   test('the Implement stage says how the item worktree is made where the subagent tool makes none', () => {
     const skill = fs.readFileSync(path.join(PIPELINE_DIR, 'SKILL.md'), 'utf8');
