@@ -30,7 +30,7 @@ Secret values never go into notes, findings or requirements: mask them; never pa
 | unknown file, folder, installer, archive | `parts/triage.md` | `triage.py <path>`; archives extract first, then triage the result |
 | firmware image (router, camera, device update) | `parts/triage.md`, then `parts/firmware.md` | `triage.py <image>`, then extract and walk it with `parts/firmware.md` |
 | Windows/Linux/macOS native executable or library, DOS or 16-bit Windows executable (MZ, NE, LE/LX), PS-X EXE | `parts/native.md` | headless Ghidra export; 16-bit and extender files need the loader named by `triage.py` |
-| .NET, Java, Android APK, iOS app, JS/Electron, WASM, web API, network protocol | `parts/managed.md` | the matching decompiler or capture |
+| .NET, Java, Android APK, iOS app, JS/Electron, WASM, Python (PyInstaller, `.pyc`), web API, network protocol | `parts/managed.md` | the matching decompiler or capture |
 | Flutter app | `parts/managed.md` for the shell, `parts/native.md` on `libapp.so` | fingerprint `Flutter` (APK, IPA or `.app`: `triage.py`; folder: also `app_inspect.py`), then blutter |
 | game (Unity, Godot, Unreal, GameMaker, Ren'Py, RPG Maker, Love2D, Cocos, Defold, other engines) | `parts/game.md` | engine detection with `app_inspect.py` (APK, IPA or `.app`: `triage.py` names Unity and Flutter; no fingerprint there is no proof of a plain app: go on as the `app_inspect.py` row of `parts/triage.md` says) |
 | console ROM (NES, SNES, Game Boy, GBA, N64, DS, Mega Drive) | `parts/game.md` (`references/consoles.md`), then `parts/native.md` | `triage.py` header, Ghidra processor from the table |

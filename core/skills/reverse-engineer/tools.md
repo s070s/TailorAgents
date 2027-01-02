@@ -36,6 +36,7 @@ All free. "toolkit" = the optional inventory group `reverse-engineering` of skil
 | GDRE Tools | Godot projects | CLI, GUI | toolkit: `GDRETools.gdsdecomp` |
 | UndertaleModTool | GameMaker `data.win` | GUI, CLI | GUI toolkit: `krzys-h.UndertaleModTool`; CLI by hand: release zip from github.com/UnderminersTeam/UndertaleModTool/releases |
 | unrpa, unrpyc | Ren'Py archives (`.rpa`) and compiled scripts (`.rpyc`) | CLI | by hand: `uv run --no-project --with unrpa python -I -m unrpa ...`, unrpyc from github.com/CensoredUsername/unrpyc |
+| pyinstxtractor-ng | PyInstaller program to `.pyc` files | CLI | by hand: `uv run --no-project --with pyinstxtractor-ng python -I -m pyinstxtractor_ng <file>` (writes into the current folder) |
 | blutter | Flutter `libapp.so` Dart snapshot | CLI | by hand: github.com/worawit/blutter (needs a C++ build toolchain) |
 
 Console emulators with debuggers (Mesen, mGBA, DuckStation, melonDS, ares, BlastEm and others named in `references/consoles.md`) are by hand: download each from its project page, outside the repo; ask first.

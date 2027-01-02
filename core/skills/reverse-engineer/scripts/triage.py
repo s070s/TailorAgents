@@ -146,7 +146,8 @@ ROUTES = {
     "dotnet-pkg": "parts/managed.md (.NET) — extract a copy into a fresh dir (`7z x`) and triage that dir, then `ilspycmd <dll> -o out/` "
                   "on its assemblies; read its scripts (.ps1) and build files (.targets, .props) too",
     "windows-pkg": "MSIX/APPX — unzip into a fresh dir, read AppxManifest.xml, triage the dir",
-    "python": "Python package — extract the archive, then decompile .pyc with a version-matched tool",
+    "python": "parts/managed.md (Python) — extract a copy into a fresh dir (PyInstaller: pyinstxtractor-ng; a wheel: `7z x`), "
+              "then decompile .pyc with a version-matched tool",
     "office": "OOXML document — if it has vbaProject.bin, inspect macros with `olevba` (oletools); treat as untrusted",
     "zip": "ZIP container — `7z l`, then route by contents (APK -> android, IPA -> ios, JAR -> java, .asar -> electron)",
     "resource": "A data/resource file, not code. Inspect with a format-specific tool (ImHex); it may be embedded in a larger target",

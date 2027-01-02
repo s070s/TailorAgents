@@ -10,9 +10,12 @@ Scope, guardrails and evidence rules: `SKILL.md`. Decompiled output goes to `<te
 | Electron app | asar unpack | `npx --yes @electron/asar@4.3.4 extract <app.asar> <out>` (ask before the first `npx` download) |
 | JavaScript bundle | source maps, prettier | read `*.map` first, then `npx --yes prettier@3.10.3 <file> > <out>` (ask before the first `npx` download) |
 | WASM | WABT | `wasm2wat <file> -o <out>.wat` |
+| Python (PyInstaller, wheel, `.pyc`) | pyinstxtractor-ng, 7-Zip | PyInstaller, run in the scratch folder: `uv run --no-project --with pyinstxtractor-ng python -I -m pyinstxtractor_ng <copy>` writes `<name>_extracted/` (ask before the first download); a wheel: `7z x` |
 | iOS app | `app_inspect.py`, `parts/native.md` | unzip the IPA, run `app_inspect.py`, read the Mach-O with `parts/native.md`; only the developer's own unencrypted build |
 | Web API, own app's traffic | mitmproxy, browser dev tools HAR | capture in `parts/dynamic.md` |
 | Network protocol | Wireshark, mitmproxy | capture in `parts/dynamic.md`; one message table with framing, fields and sequence, using the method of `references/file-formats.md` |
+
+Python: decompile a `.pyc` with a tool that supports its Python version. None does: read the bytecode listing, with `rizin` (it reads `.pyc`) or with `dis` under the same Python version (`uv run --no-project --python <version> python -I ...`; ask before it downloads that version), and mark meanings `inferred`.
 
 .NET notes (measured on a self-contained single-file WPF app, ilspycmd 11.2.0.10050):
 - The by-hand route `dotnet tool install -g ilspycmd` installs `ilspycmd.cmd` in `~/.dotnet/tools` (the measured route; the mise route is unmeasured, check `mise which ilspycmd`); Git Bash does not find a `.cmd`: run it as `pwsh -NoProfile -NonInteractive -Command 'ilspycmd ...'` with Windows paths in the arguments.

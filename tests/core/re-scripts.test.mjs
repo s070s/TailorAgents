@@ -420,6 +420,22 @@ test('triage.py prints each fingerprint hint once and exits 2 with one line for 
   }
 });
 
+test('triage.py sends a PyInstaller program to parts/managed.md, which has a Python row, and the routing table names Python', { skip: SKIP_REASON }, () => {
+  const directory = makeTempDir();
+  try {
+    const marker = Buffer.from('MEI\x0c\x0b\x0a\x0b\x0e', 'latin1');
+    const report = runJson(path.join(TRIAGE_SCRIPTS, 'triage.py'), [writeFile(directory, 'tool.exe', makePe({ extra: marker })), '--no-strings']).data;
+    assert.equal(report.route_key, 'python');
+    assert.match(report.next_steps[0], /parts\/managed\.md \(Python\)/);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+  const read = (...parts) => fs.readFileSync(path.join(RE_DIR, ...parts), 'utf8');
+  assert.match(read('parts', 'managed.md'), /^\| Python [^\n]*pyinstxtractor-ng/m);
+  assert.match(read('SKILL.md'), /^\| [^\n|]*Python \(PyInstaller[^\n]*\| `parts\/managed\.md` \|/m);
+  assert.match(read('tools.md'), /^\| pyinstxtractor-ng \|/m);
+});
+
 test('app_inspect.py names Unity IL2CPP and Godot games', { skip: SKIP_REASON }, () => {
   const directory = makeTempDir();
   try {
