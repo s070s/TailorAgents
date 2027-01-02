@@ -44,6 +44,12 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(named.filter(name => !topicFiles.includes(name)), []);
   });
 
+  test('the start rules stand in SKILL.md only: no topic file repeats the "not assessed" sentence', () => {
+    assert.match(body, /"not assessed: <what is missing>"/);
+    const repeating = topicFiles.filter(fileName => /not assessed: <what/.test(fs.readFileSync(path.join(skillFolder, 'references', fileName), 'utf8')));
+    assert.deepEqual(repeating, []);
+  });
+
   for (const fileName of topicFiles) {
     test(`${fileName}: has a title and gotchas, names only skills that exist and no client-only tool`, () => {
       const text = fs.readFileSync(path.join(skillFolder, 'references', fileName), 'utf8').replace(/\r\n/g, '\n');

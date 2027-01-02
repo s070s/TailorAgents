@@ -4,9 +4,9 @@ Read when speccing, building or reviewing a game screen, flow or HUD element, or
 
 ## 1. Before writing
 
-1. Read the project's own docs, tasks and test command, the design doc of the system the screen serves, the existing UI theme or widget helpers, and earlier UX specs.
+1. Read the design doc of the system the screen serves, the existing UI theme or widget helpers, and earlier UX specs.
 2. Reuse existing widgets, styles and patterns by name; a new one is flagged as new.
-3. Draft section by section; where a real choice exists give the owner 2-3 options. A missing input is reported as "not assessed: <what is missing>", never guessed.
+3. Draft section by section; where a real choice exists give the owner 2-3 options.
 
 ## 2. Screen or flow spec
 

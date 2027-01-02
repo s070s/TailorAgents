@@ -2,7 +2,7 @@
 
 Read when writing or changing a game system's design document, reviewing one or all of them, or checking docs against data and code.
 
-Read the project's design docs, tasks and test command first, and keep its existing headings and voice; do not add a second template beside it. A missing input is reported as "not assessed: <what is missing>", and zero findings always name what was searched.
+Keep the existing headings and voice of the project's design docs; do not add a second template beside them.
 
 ## Sections of one system's document
 

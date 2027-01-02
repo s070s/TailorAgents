@@ -2,7 +2,7 @@
 
 Read when documenting the visual style, speccing an asset, auditing asset files or setting technical art budgets. Replacing placeholder art with sourced assets is skill licensed-asset-sourcing.
 
-Read the project's own docs and tasks first. A missing input is reported as "not assessed: <what is missing>", never guessed; an unset value is written `unset`, and zero findings come with what was searched and how many files.
+An unset value is written `unset`, and "nothing found" also says how many files.
 
 ## 1. Visual language document
 

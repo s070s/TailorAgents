@@ -4,17 +4,17 @@ Read when checking or tuning combat, economy, progression, loot or difficulty nu
 
 ## 1. Check in this order
 
-1. Read the project's own docs, tasks and test command. Name the domain: combat, economy, progression, loot, difficulty.
+1. Name the domain: combat, economy, progression, loot, difficulty.
 2. Read the design doc of that system (intended targets, tuning knobs) and the data tables or resources holding the live values. List every file read.
 3. Compare each value with something: target HP, the alternative options, the acquisition rate, the price. A number alone is neither high nor low.
 4. If editor-set or runtime-modified values may differ from the tables, read them from the running game and report the drift.
-5. Run the domain checks below. A missing target, table or doc is reported as "not assessed: <what is missing>", never guessed; zero findings come with what was searched and how many entries were compared.
+5. Run the domain checks below. A missing target, table or doc is not assessed; "nothing found" also says how many entries were compared.
 6. Report (section 7) with the ranked fixes. Change a value only when the request asked for a change or the owner picked a fix.
 7. After a change, rerun the related tests and recompute the changed value and every mode that derives from it.
 
 ## 2. Formulas
 
-Every new or changed formula has four parts: named expression, variable table (symbol, type, range, meaning), output range (clamped, bounded or unbounded, and why), worked example.
+Every new or changed formula has four parts: named expression, variable table (the columns of [design-docs.md](design-docs.md), "Formulas": symbol, type, range, source; plus meaning), output range (clamped, bounded or unbounded, and why), worked example.
 
 | Quantity | Expression |
 |---|---|

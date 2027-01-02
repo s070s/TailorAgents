@@ -10,7 +10,7 @@ The parts of making a game that ordinary software skills do not cover. Each topi
 ## Before the topic
 1. Read what the project already has: its design documents, task list, conventions, test command, engine and exact version. A rule of the project beats a rule here.
 2. Settle the size: a tuning value, one system or the whole game. Read only the file the size needs, never all of them.
-3. Findings and claims carry evidence: a file and line, a measured number, an observed step. What could not be looked at is "not assessed: <what is missing>", and "nothing found" says what was searched.
+3. Findings and claims carry evidence: a file and line, a measured number, an observed step. What could not be looked at is "not assessed: <what is missing>", never guessed, and "nothing found" says what was searched.
 
 ## Topics
 | The task | Read |

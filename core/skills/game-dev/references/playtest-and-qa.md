@@ -1,8 +1,6 @@
 # Playtest and QA
 Read when planning or reporting a playtest, choosing what evidence a game change needs, running smoke or soak runs, or judging a "done" claim.
 
-First read the project's own docs, task list and test command. A missing input (build, design doc, run, artifact) is reported as `not assessed: <what is missing>`, never guessed; zero findings come with what was searched.
-
 ## Playtest
 1. Write 3-5 observable questions first ("does a new player use the dodge within two encounters?", not "is it fun?"). Check: each can be answered by watching.
 2. Pick the mode: human session (hand over the report shape below, blank), analysis of raw notes (compare with the design doc of that system and flag each contradiction), or scripted self-test (the engine's own tools drive input and read state, screenshots and the log).

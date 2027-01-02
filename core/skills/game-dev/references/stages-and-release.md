@@ -4,7 +4,7 @@ Read this to place a project in its stage, pass a stage gate, prepare a launch o
 
 ## 1. Which stage the project is really in
 
-1. Read the project's own docs, tasks and test command first. Note what they claim the stage is.
+1. Note what the project's docs and tasks claim the stage is.
 2. Gather evidence before judging the claim: recent history and working tree; design docs; architecture records; the task board (open items per area, compared with any summary index of those counts); tests; export settings; playtest notes.
 3. Classify from the evidence, then report "claimed X, evidence shows Y", naming each disagreement.
 
@@ -19,7 +19,6 @@ Read this to place a project in its stage, pass a stage gate, prepare a launch o
 | Release | Exports verified; most open work is launch checklist items |
 
 - "Feature-complete" is a claim until the main path was played end to end on a named date: a built system can still never run, or run wrongly, in real play.
-- A missing input is reported as "not assessed: <what is missing>", never guessed; zero findings always come with what was searched.
 
 ## 2. Stage gates
 

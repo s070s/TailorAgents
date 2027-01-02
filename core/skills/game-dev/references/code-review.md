@@ -4,7 +4,7 @@ Read when reviewing gameplay, AI, shader or save code, changing engine settings,
 Engine rules and engine traps (delta time, fixed step, input, saves, pooling, freed objects, renderer limits, headless runs) are in skill tech-guides (games/game-dev.md and the engine file): open them, apply them, then the checks below.
 
 ## Review order
-1. Read the changed files in full, the project's conventions, decisions log and known-traps list. A missing input is `not assessed: <what>`, never a clean pass; zero findings come with what was searched.
+1. Read the changed files in full, the project's conventions, decisions log and known-traps list. A missing input is never a clean pass.
 2. Decisions: contradicts a recorded one = violation (blocking); diverges without contradicting = drift (warning); none recorded → say so.
 3. Run the game checks, rate by player impact (not style), and verify each finding at its file and line, another agent's included.
 4. Validate changed scripts with the engine's own tools, read its log, run the related tests (skill gate-and-ci-verdict).

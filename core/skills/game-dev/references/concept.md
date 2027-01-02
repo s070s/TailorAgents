@@ -2,7 +2,7 @@
 
 Read before shaping a new mechanic, mode or system, before a prototype or vertical slice, and before a time-boxed build.
 
-Read the project's own design docs, task list and notes on reverted or failed attempts first; search them for the idea's key words. A missing input is reported as "not assessed: <what is missing>", and "nothing found" always names what was searched.
+First search the project's design docs, task list and notes on reverted or failed attempts for the idea's key words.
 
 ## Find the idea
 1. State the feeling or effect the player should get that the game does not deliver yet. "Nothing new" means the idea does not earn its cost.
