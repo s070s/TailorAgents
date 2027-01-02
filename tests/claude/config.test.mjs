@@ -345,19 +345,24 @@ test('item-pipeline.js stops with the unfilled ADAPTER fields before any agent s
 
 test('item-pipeline.js gives every agent the test keys of the workflow line and says they win', async () => {
   const prompts = {};
+  // the first review rejects, so a fix round runs and its prompt is checked too
+  const major = { severity: 'major', where: 'x', description: 'd', required_fix: 'f' };
+  const reviews = [{ approve: false, problems: [major] }, { approve: true, problems: [] }];
   const agent = async (prompt, { phase }) => {
     prompts[phase] = prompt;
-    if (phase === 'Review') return { approve: true, problems: [], tests_rerun: [], summary: '' };
+    if (phase === 'Review') return { ...reviews.shift(), tests_rerun: [], summary: '' };
     if (phase === 'Integrate') return { merged: true, status: 'merged', conflicts_resolved: [], flakes: [], preexisting_failures: [], summary: '' };
     return { worktree_path: 'wt', branch: 'b', status: 'done', commits: [], red_runs: [], green_runs: [], tests_to_rerun: [], deviations: '', open_concerns: '', evidence: [], not_verified: [] };
   };
   await runTemplate({ args: [{ id: 'X', title: 't' }], agent, filledAdapter: true });
-  for (const phase of ['Implement', 'Review', 'Integrate']) {
+  for (const phase of ['Implement', 'Review', 'Fix', 'Integrate']) {
     assert.match(prompts[phase], /keys of the `workflow:` line with their values\): filled\. /, phase);
+    assert.match(prompts[phase], /A key set here wins over the METHOD, review and fix texts /, phase);
     assert.match(prompts[phase], /tests=off: write no new test and demand no test and no red run/, phase);
   }
   assert.match(prompts.Implement, /write the regression test FIRST and record its red run \(unless TEST SETTINGS say otherwise\)/);
   assert.match(prompts.Review, /lack red evidence \(unless TEST SETTINGS say otherwise\)/);
+  assert.match(prompts.Fix, /red-then-green for missed defects \(unless TEST SETTINGS say otherwise\)/);
 });
 
 test('item-pipeline.js hands the coordinator what a not-approved item needs to be resumed', async () => {
