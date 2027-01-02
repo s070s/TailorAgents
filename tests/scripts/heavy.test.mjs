@@ -1308,13 +1308,18 @@ describeEachClient(ALL_CLIENTS, target => {
     const hiding = ['t; echo done', 't;echo done', 't\necho done', 't;\n\nu', 't & u', 't &', 't || echo failed', 't || true', 't || :', 't || exit 0', 't ||\n echo no',
       't || { echo failed; }', 't || (echo failed)', 'cd web; t', '(t; u)', '{ t; u; }', 't 2>&1; echo done', 'x=$(t); echo $x', 'echo ran >> f; t', 'if a; then t; fi; echo done',
       'for p in a b; do t $p || echo "$p"; done', 't; rc=$?; echo $rc', 't; rc=$?; exit 0', 't; u; rc=$?; exit $rc', 'set -e; a && b; echo done', 'set -e; set +e; t; u',
-      'cat <<EOF > f\nx\nEOF\nt\necho done', 'cat <<EOF\nit\'s\nEOF\nt; echo done', 'f() { a; b; }; f; echo done'];
+      'cat <<EOF > f\nx\nEOF\nt\necho done', 'cat <<EOF\nit\'s\nEOF\nt; echo done', 'f() { a; b; }; f; echo done',
+      't || cat a.log', 't > a.log 2>&1 || tail -40 a.log', 't || head -5 a.log', 't || { cat a.log; exit $?; }', 't || { echo failed; exit; }', 'cat a.log; t',
+      'cd web || exit 0; t', 'cd web || exit $rc; t', 'cd web || (exit 1); t', 'cd web || exit 1 | tee a.log; t', 'cd web || exit 1 && u; t',
+      'cd web || { if a; then exit 1; fi; }; t', 'cd web || { echo no; exit 1 || true; }; t', 't; false; u'];
     const showing = ['t && u', 't | tail -5', 'echo "a; b" && t', "echo 'x || true' && t", 't 2>&1', 't &> log', 't >&2', 't >| log', 't;', 't\n', 't # a; b', '# a; b\nt', 't &&\nu',
       't |\n u', 't \\\n --all', 'echo a\\; b', 't; rc=$?; rm -r x; exit $rc', 't; rc=$?; exit "$rc"', 't; exit $?', 'set -e; a; b', 'set -euo pipefail\na\nb',
       'set -o errexit; a; b', 'if a; then b; c; fi', 'for p in a b; do t $p; done', 'for ((i=0;i<3;i++)); do t; done', 'while read x; do a; b; done < list',
       'case $x in a) t;; *) u; v;; esac', 'f() { a; b; } && f', 'function f { a; b; } && f', 'export CI=1; t', 'CI=1; t', 'echo start; t', 'cat <<EOF\na; b || true\nEOF',
       't <<-EOF\n\ta; b\n\tEOF', 't || { echo failed; exit 1; }', 't || exit', 't || exit 1', 'a || b', '[[ -n $x || true ]] && t', '(( a > 1 )) && t',
-      'git commit -m "$(cat <<\'EOF\'\nit\'s; done\nEOF\n)"', 'x="a;b" && t', "printf $'a\\';b' && t", 'an open "quote; t'];
+      'git commit -m "$(cat <<\'EOF\'\nit\'s; done\nEOF\n)"', 'x="a;b" && t', "printf $'a\\';b' && t", 'an open "quote; t',
+      'cd web || exit 1; t', 'cd web || exit; t', 'cd web || exit $?\nt', 'a || exit 1; b || exit 2; c', 'cd web && u || exit 1; t',
+      'cd web || { echo no; exit 1; }; t', 't > a.log 2>&1 || { tail -5 a.log; exit 1; }', 't || { cat a.log; false; }', 't; exit 1', 'a || b\nfalse', 't; exit'];
     assert.deepEqual(hiding.filter(command => unseenFailure(command) === null), []);
     assert.deepEqual(showing.filter(command => unseenFailure(command) !== null), []);
   });

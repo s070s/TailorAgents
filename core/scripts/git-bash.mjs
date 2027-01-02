@@ -23,10 +23,12 @@ const COMPOUND_OPENERS = new Set(['if', 'for', 'while', 'until', 'select', 'case
 const COMPOUND_CLOSERS = new Set(['fi', 'done', 'esac']);
 const COMMAND_PREFIXES = new Set(['then', 'do', 'else', 'elif', '!', 'time']);
 const ASSIGNMENT_WORD = /^[A-Za-z_]\w*=/;
-// after "||" these end with 0 whatever failed before them
-const SWALLOWING_COMMANDS = new Set(['echo', 'printf', 'true', ':']);
+// after "||" these end with 0 whatever failed before them: they only report
+const SWALLOWING_COMMANDS = new Set(['echo', 'printf', 'true', ':', 'cat', 'tail', 'head']);
 // these do not fail by themselves, so nothing is lost when a ";" follows one
-const SAFE_COMMANDS = new Set([...SWALLOWING_COMMANDS, 'export', 'unset', 'set']);
+const SAFE_COMMANDS = new Set(['echo', 'printf', 'true', ':', 'export', 'unset', 'set']);
+// an "exit" with this argument ends with a failure whatever ran before it
+const FAILING_NUMBER = /^[1-9]\d*$/;
 
 // The place of the quote that ends the one at `start`, or -1. In double quotes and $'...' a backslash escapes, and a
 // $(...) in double quotes has quotes of its own.
@@ -112,7 +114,8 @@ function bashTokens(command, start = 0, closing = '') {
 }
 
 // The commands of the tokens with the operators between them and the groups around them: { words, redirected },
-// { operator, nested }, { opens } and { closes }. nested: inside if, for, while, case or a function body.
+// { operator, nested }, { opens } and { closes }, both with the kind of group. nested: inside if, for, while, case or a
+// function body.
 function bashItems(tokens) {
   const items = [];
   const groups = [];
@@ -134,7 +137,7 @@ function bashItems(tokens) {
       if (operator === '(') {
         groups.push(isFunctionNext ? 'function' : 'paren');
         isFunctionNext = false;
-        items.push({ opens: true });
+        items.push({ opens: groups.at(-1) });
       } else if (operator === ')') {
         // the ")" of a case pattern closes nothing
         if (groups.at(-1) === 'paren' || groups.at(-1) === 'function') items.push({ closes: groups.pop() });
@@ -152,7 +155,7 @@ function bashItems(tokens) {
     } else if (word === '{' || COMPOUND_OPENERS.has(word)) {
       groups.push(isFunctionNext ? 'function' : word === '{' ? 'brace' : 'compound');
       isFunctionNext = false;
-      items.push({ opens: true });
+      items.push({ opens: groups.at(-1) });
     } else if (word === '}' || COMPOUND_CLOSERS.has(word)) {
       items.push({ closes: groups.pop() });
     } else if (word === '[[') {
@@ -170,10 +173,13 @@ function bashItems(tokens) {
 
 const unquoted = word => (word ?? '').replace(/["']/g, '');
 const commandName = command => unquoted(command.words.find(word => !ASSIGNMENT_WORD.test(word)));
+// the argument of an "exit" command, null for any other item
+const exitArgumentOf = item => (item?.words && commandName(item) === 'exit' ? unquoted(item.words.slice(1).join(' ')) : null);
+// "exit" and "exit $?" end with the status of what ran before them
+const isPassedOn = argument => argument === '' || argument === '$?';
 
 function swallows(command) {
-  const name = commandName(command);
-  return SWALLOWING_COMMANDS.has(name) || (name === 'exit' && unquoted(command.words[1]) === '0');
+  return SWALLOWING_COMMANDS.has(commandName(command)) || exitArgumentOf(command) === '0';
 }
 
 // What a "||" before the item at `index` gives up: the name of what follows it when that only reports and ends with 0.
@@ -188,14 +194,37 @@ function swallowedBy(items, index) {
     if (items[index].closes !== undefined && --depth === 0) break;
     if (items[index].words) inside.push(items[index]);
   }
-  return inside.length > 0 && inside.every(swallows) ? commandName(inside[0]) : null;
+  // an exit behind a report passes the report's 0 on
+  const isSwallowed = inside.length > 0 && inside.every((command, at) => swallows(command) || (at > 0 && isPassedOn(exitArgumentOf(command))));
+  return isSwallowed ? commandName(inside[0]) : null;
+}
+
+// Whether what follows a "||" at `index` ends the shell with a failure: an exit, or a { } group that ends in one with a
+// number. The exit of a ( ) group leaves the shell running.
+function endsShell(items, index) {
+  while (items[index]?.operator === '\n') index++;
+  const first = items[index];
+  const argument = exitArgumentOf(first);
+  if (argument !== null) return isPassedOn(argument) || FAILING_NUMBER.test(argument);
+  if (first?.opens !== 'brace') return false;
+  let last = null;
+  for (let depth = 0; index < items.length; index++) {
+    const item = items[index];
+    if (item.opens) depth++;
+    if (item.closes !== undefined && --depth === 0) break;
+    const before = items[index - 1];
+    // only a command of the group itself that nothing can skip: behind its "{", a ";" or a line break
+    if (item.words) last = depth === 1 && (before.opens || before.operator === ';' || before.operator === '\n') ? item : null;
+  }
+  return FAILING_NUMBER.test(exitArgumentOf(last) ?? '');
 }
 
 // Where a bash command line's exit status can hide a failure: the first separator outside quotes behind which a command
 // can fail unseen, as text for a message ('";"', 'a line break', '"&"', '"|| echo"'), else null. Not counted: ";" and
 // line breaks in if, for, while, case or a function; after "set -e" (but behind "&&"); a status saved and returned
-// ("t; rc=$?; ...; exit $rc"); a left side that cannot fail (echo, export, NAME=value). Read for the forms an agent
-// writes: what a quoted command line (bash -c "a; b") holds stays unseen, and it does not read PowerShell.
+// ("t; rc=$?; ...; exit $rc"); a left side that cannot fail (echo, export, NAME=value) or ends in "|| exit"; in front
+// of "exit 1" or a last "false". Read for the forms an agent writes: what a quoted command line (bash -c "a; b") holds
+// stays unseen, and it does not read PowerShell.
 export function unseenFailure(command) {
   const line = bashTokens(command);
   // an open quote is a syntax error, which fails by itself
@@ -206,9 +235,10 @@ export function unseenFailure(command) {
   let stopsOnFailure = false;
   let isStatusKept = false;
   const outer = [];
-  // the list a separator would end: its commands, and whether it holds "&&" or another operator
-  let list = { commands: [], hasAnd: false, isChain: false };
-  const emptyList = () => ({ commands: [], hasAnd: false, isChain: false });
+  // the list a separator would end: its commands, whether it holds "&&" or another operator, and whether it ends in an
+  // "|| exit" that fails
+  const emptyList = () => ({ commands: [], hasAnd: false, isChain: false, isStopping: false });
+  let list = emptyList();
   for (const [index, item] of items.entries()) {
     const { operator } = item;
     if (item.words) {
@@ -228,8 +258,10 @@ export function unseenFailure(command) {
     } else if (operator === '&&' || operator === '|' || operator === '|&') {
       list.hasAnd ||= operator === '&&';
       list.isChain = true;
+      list.isStopping = false;
     } else if (operator === '||') {
       list.isChain = true;
+      list.isStopping = endsShell(items, index + 1);
       const swallower = swallowedBy(items, index + 1);
       if (swallower) return `"|| ${swallower}"`;
     } else if (operator === '&') {
@@ -243,11 +275,13 @@ export function unseenFailure(command) {
       const isSafeLeft = list.commands.length === 1 && !list.isChain && only.words !== undefined && !only.redirected
         && !only.words.some(word => /\$\(|`/.test(word)) && (commandName(only) === '' || SAFE_COMMANDS.has(commandName(only)));
       const savedName = next?.words?.length === 1 ? /^([A-Za-z_]\w*)=["']?\$\?["']?$/.exec(next.words[0])?.[1] : undefined;
-      const returnsStatus = next?.words && commandName(next) === 'exit' && unquoted(next.words[1]) === '$?';
+      const returnsStatus = isPassedOn(exitArgumentOf(next));
       isStatusKept ||= Boolean(savedName) && new RegExp(`\\b${savedName}\\b`).test(exitArgument);
+      // what follows fails on its own, so the line cannot end with 0
+      const failsNext = FAILING_NUMBER.test(exitArgumentOf(next) ?? '') || Boolean(next?.words && next === last && commandName(next) === 'false');
       // before a closing word or at the end it only ends the command
       const isSeparator = next !== undefined && next.closes === undefined && !item.nested;
-      if (isSeparator && !isSafeLeft && !isStatusKept && !returnsStatus && !(stopsOnFailure && !list.hasAnd)) {
+      if (isSeparator && !isSafeLeft && !list.isStopping && !failsNext && !isStatusKept && !returnsStatus && !(stopsOnFailure && !list.hasAnd)) {
         return operator === ';' ? '";"' : 'a line break';
       }
       list = emptyList();
