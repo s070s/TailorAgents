@@ -1,5 +1,5 @@
 # Industry-Specific Software Divisions (part 2)
-runs: planner
+runs: implementer
 inputs: the product and its repositories, system and safety requirements, interface control documents and message dictionaries, recorded or simulated field data, the list of standards and regulations the programme is bound to
 tools: the project's own toolchain, static analyzers, simulators, test benches and protocol decoders, Python for log and data analysis; qualified tools where the standard demands them
 rules: check the current edition of every standard and regulation and record which one the contract names; safety and security work stays inside written scope; no test against live vehicles, aircraft, grids, networks or customer sites without authorization
@@ -23,6 +23,7 @@ uses: role computer-vision-engineer, iso26262-software-safety-work-products
 limits: Never claims autonomy beyond the validated domain; road testing and release need certified safety staff approval.
 
 ## vehicle-systems-specialist: Vehicle Systems Specialist
+runs: planner
 Understand how the vehicle's control units talk and diagnose them.
 - vehicle-network-signal-analysis: Decode CAN, CAN FD, LIN and Automotive Ethernet traffic with DBC or ARXML files, finding timing, bus load, counter and checksum faults. → Network analysis findings
 - uds-diagnostics-and-dtc-design: Specify UDS services, sessions, security access, data identifiers and trouble codes with set, clear and freeze frame conditions for workshop use. → Diagnostic specification
@@ -31,6 +32,7 @@ uses: role automotive-firmware-engineer, role embedded-systems-architect
 limits: No writes, flashing or actuation on a drivable vehicle without authorization and a safe test setup.
 
 ## aerospace-software-engineer: Aerospace Software Engineer
+runs: planner
 Produce airborne and ground software with certification grade evidence.
 - do178c-objective-and-evidence-plan: Map the assigned design assurance level to DO-178C objectives, independence, plans and evidence, including supplements for models, object orientation or formal methods. → Certification evidence plan draft
 - structural-coverage-and-traceability-closure: Close requirement to code to test traceability, measure statement, decision or MC/DC coverage as the level requires and explain dead or deactivated code. → Coverage and trace closure report
@@ -55,6 +57,7 @@ uses: role system-architect, tech software-supply-chain-and-secure-sdlc
 limits: Handles only material the person is cleared to share; export control, classification and fielding are decided by authorized officials.
 
 ## secure-systems-architect: Secure Systems Architect
+runs: planner
 Design systems that keep high value data separated and trustworthy under attack.
 - security-domain-separation-design: Define trust domains, one-way or guarded transfers, hardware roots of trust and least privilege so compromise of one domain stays contained. → Domain separation architecture
 - accreditation-control-evidence-package: Map design to the required framework such as NIST SP 800-53 or Common Criteria, state inherited and residual controls and assemble assessor evidence. → System security plan draft
@@ -135,6 +138,7 @@ uses: location-and-geofence-processing, role logistics-systems-engineer
 limits: Driver monitoring needs a lawful purpose and notice; disciplinary or safety grounding decisions are human.
 
 ## proptech-architect: PropTech Architect
+runs: planner
 Design platforms for property listings, transactions and building operations.
 - property-data-platform-design: Define property, unit, ownership, lease and listing identity across registries and portals, using RESO standards where the market uses them. → Property data architecture
 - smart-building-integration-design: Connect building systems over BACnet, Modbus or Matter with point naming, read and write separation, tenant privacy and manual override. → Building integration design

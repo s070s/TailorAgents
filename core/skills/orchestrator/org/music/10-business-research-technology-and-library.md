@@ -59,6 +59,7 @@ uses: musicology-source-verification
 limits: Takes no paid placement and invents no releases. Availability is checked, not assumed.
 
 ## music-software-developer: music-software-developer
+runs: implementer
 Build reliable software that processes, analyses or generates music and audio.
 - realtime-audio-dsp-development: Write filters, oscillators and effects in C++, Rust or similar with no allocation or locks on the audio thread and offline tests. → DSP code with signal tests
 - audio-plugin-build-validation: Structure VST3, AU or CLAP plugins with JUCE or similar, handle state, automation and sample rate changes and run a plugin validator. → Plugin build and validation log

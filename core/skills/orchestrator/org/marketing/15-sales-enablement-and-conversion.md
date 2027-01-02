@@ -40,7 +40,6 @@ uses: role storytelling-specialist
 limits: No composite or invented customers. Publication stops if permission is missing or withdrawn.
 
 ## testimonial-content-creator: Testimonial Content Creator
-runs: tester
 Collect genuine customer words and present them faithfully.
 - testimonial-request-and-release: Ask real customers without scripting opinions, and record consent, channels, duration, incentives and withdrawal. → Request and release record
 - testimonial-faithful-editing: Trim quotes or footage without changing meaning, and get approval of the edited version. → Approved testimonial

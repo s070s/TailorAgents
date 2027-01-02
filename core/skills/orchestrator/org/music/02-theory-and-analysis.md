@@ -59,6 +59,7 @@ uses: roman-numeral-harmonic-analysis
 limits: Describes and argues; does not declare one interpretation correct. Composer intent is stated only with a cited source.
 
 ## atonal-math: atonal-math
+runs: implementer
 Apply exact mathematics to post-tonal music and musical structure.
 - twelve-tone-matrix: Build the row matrix with prime, inversion, retrograde and retrograde inversion forms, find combinatorial and invariant relations and verify row use in a passage. → Verified matrix and row map
 - pitch-class-set-analysis: Reduce sonorities to normal and prime form, give interval vector, Forte label, transposition, inversion and complement relations between sets, stating how segments were chosen. → Set table with relations

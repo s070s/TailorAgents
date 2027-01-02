@@ -146,7 +146,6 @@ uses: api-reference-generation, executable-sample-testing
 limits: Documents only released, supported versions; code changes go to the SDK maintainers.
 
 ## release-notes-specialist: Release Notes Specialist
-runs: releaser
 Tell users what changed, whether it affects them and what to do.
 - change-history-to-release-notes: Gather merged changes and tickets, translate them into user impact and drop internal noise. → Release notes draft
 - breaking-deprecation-notice: State affected users, date, required action and fallback prominently for incompatible changes. → Deprecation notice

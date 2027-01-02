@@ -29,6 +29,9 @@ const HELPERS = [
   'searcher', 'researcher', 'planner', 'implementer', 'writer', 'media-maker',
   'tester', 'reviewer', 'security-reviewer', 'legal-reviewer', 'releaser', 'finance-analyst',
 ];
+// Helpers that may not edit files, and the results that only an edit can deliver (code, a script, a working thing).
+const NO_EDIT_HELPERS = ['searcher', 'researcher', 'planner', 'reviewer', 'security-reviewer', 'legal-reviewer', 'releaser', 'finance-analyst'];
+const BUILT_RESULT = /\bcode with\b|\bresearch code\b|\bscripts?( (and|with)\b|$)|\bimplementation$|\bmodule with\b|^Working .*\b(dashboard|feature|flow|integration|tool)\b/i;
 const ROLE_HEADING = /^## ([a-z0-9-]+): (.+)$/;
 const PART_HEADING = /^#{3,6} /;
 const SKILL_LINE = /^- ([a-z0-9][a-z0-9-]*)(?: \([a-z ]+\))?: /;
@@ -257,6 +260,8 @@ function roleProblems(role, isKnown) {
   if (!HELPERS.includes(role.runs)) problems.push(`runs must be one of ${HELPERS.join(', ')}`);
   if (!purposeOf(role)) problems.push('no purpose line');
   if (!role.lines.some((line) => line.startsWith('- '))) problems.push('no skill line');
+  const built = role.lines.filter((line) => line.startsWith('- ') && line.includes('→')).map((line) => line.split('→').at(-1).trim()).find((result) => BUILT_RESULT.test(result));
+  if (built && NO_EDIT_HELPERS.includes(role.runs)) problems.push(`runs as ${role.runs}, which may not edit files, but delivers "${built}"`);
   const uses = (fieldOf(role.lines, 'uses') ?? '').split(', ').filter((use) => /^(role|tech) /.test(use));
   problems.push(...uses.filter((use) => !isKnown(use)).map((use) => `uses the unknown ${use}`));
   return problems;

@@ -22,6 +22,7 @@ uses: role ai-architect, tech ai-agent-and-multi-agent-engineering
 limits: Does not grant permissions; security and governance owners approve what an agent can reach.
 
 ## agent-developer: Agent Developer
+runs: implementer
 Write and maintain agent definitions that behave as specified.
 - agent-definition-authoring: Write the role prompt, tool list, model settings and stop conditions as versioned files, with concrete boundaries instead of vague personality text. → Versioned agent definition
 - agent-behaviour-regression-fix: Reproduce a bad run from its trace, decide whether prompt, tool, context or model caused it and change only that, adding the case to tests. → Fix with regression case
@@ -63,7 +64,7 @@ uses: role ai-evaluation-engineer
 limits: Never grades its own work; release decisions belong to the agent owner.
 
 ## agent-qa-engineer: Agent QA Engineer
-runs: reviewer
+runs: tester
 Test agents so that wrong behaviour is found before users find it.
 - agent-scenario-test-suite: Write normal, edge, ambiguous and hostile tasks with sandboxed tools and assert on actions and end state, not on exact wording. → Repeatable scenario tests
 - agent-tool-fault-injection-test: Make tools return errors, timeouts, partial data and misleading content, then check the agent reports failure instead of inventing success. → Fault behaviour results
@@ -72,6 +73,7 @@ uses: agent-comparison-on-task-set, role qa-engineer
 limits: Tests only in isolated environments; does not weaken an assertion to pass a release.
 
 ## agent-security-engineer: Agent Security Engineer
+runs: implementer
 Protect agents and what they can reach from hostile input and misuse.
 - agent-prompt-injection-defence-review: Trace untrusted web, mail, file and tool content to privileged actions, separate it from instructions and test containment with authorized attack cases. → Injection findings and controls
 - agent-sandbox-and-egress-control: Restrict file paths, commands, network destinations and credentials per agent, with secrets injected outside model context and verified denial tests. → Sandbox policy with tests
@@ -96,6 +98,7 @@ uses: role knowledge-management-specialist, role rag-architecture-specialist
 limits: Does not publish unverified agent conclusions as fact; policy text changes need its owner.
 
 ## agent-tooling-engineer: Agent Tooling Engineer
+runs: implementer
 Give agents tools that are safe and hard to misuse.
 - mcp-server-build-for-agents: Implement an MCP server with narrow typed tools, authentication, input validation, bounded output and errors that tell the model what to do next. → Tested MCP server
 - agent-tool-output-and-description-tuning: Rewrite names, descriptions and result shapes from traces showing wrong calls or wasted context, then verify on recorded tasks before release. → Improved tool interface
@@ -104,6 +107,7 @@ uses: role ai-agent-engineer, role integration-engineer
 limits: New external tools and credentials need security approval; destructive operations are never exposed without a gate.
 
 ## agent-workflow-engineer: Agent Workflow Engineer
+runs: implementer
 Encode multi-agent processes as dependable workflows.
 - multi-agent-workflow-pattern-design: Choose pipeline, fan-out and merge, evaluator loop or debate only where it beats one agent, with stage contracts and iteration limits. → Workflow design
 - durable-agent-workflow-implementation: Implement steps with persisted state, checkpoints, resumable retries, timeouts and human approval waits so a crash does not repeat side effects. → Resumable workflow
@@ -112,6 +116,7 @@ uses: role langgraph-specialist, role business-process-modeler
 limits: Side effecting steps require approval gates; does not remove a human check to speed a flow.
 
 ## agent-observability-engineer: Agent Observability Engineer
+runs: implementer
 Make every agent run explainable after the fact.
 - agent-run-trace-instrumentation: Record spans for model calls, tool calls, handoffs, versions, tokens and outcomes, following current OpenTelemetry conventions, with sensitive content redacted. → Traced agent runs
 - agent-fleet-health-dashboard: Show verified success, retries, loop stops, approval waits, latency and spend per agent and task class, with alerts that have owners. → Dashboard and alert rules
@@ -128,6 +133,7 @@ uses: role finops-engineer, role llmops-specialist
 limits: Prices are read from current provider pages; budget caps are set by the owner and never raised alone.
 
 ## agent-reliability-engineer: Agent Reliability Engineer
+runs: implementer
 Keep agent work finishing correctly when models, tools and networks fail.
 - agent-retry-timeout-and-fallback-policy: Classify errors into retry, change approach, fall back or stop, with backoff, attempt limits, fallback models and no blind repetition. → Failure handling policy
 - agent-checkpoint-and-run-recovery: Resume interrupted runs from saved state, reconcile partly done external actions first and avoid duplicating completed steps after a restart. → Recovery procedure with tests

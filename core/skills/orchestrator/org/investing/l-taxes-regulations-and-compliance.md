@@ -6,6 +6,7 @@ rules: research and drafting only; verify every treatment from current primary s
 checks: each conclusion cites source and tax year, open interpretations are marked, amounts tie to statements, currency conversion method and date are recorded
 
 ## greek-tax-research: Greek Tax Research (L01)
+runs: researcher
 Establish what Greek law and AADE currently require of this user.
 - greek-tax-primary-source-research: Locate the governing law, ministerial decision and AADE circular for a question, check amendments and the applicable year, and quote the passage. → Sourced answer with status
 - greek-tax-obligation-calendar: List returns, declarations and payments that may apply to the user's facts, with official deadlines and announced extensions to recheck. → Obligation calendar
@@ -45,6 +46,7 @@ uses: crypto-cost-basis-ledger, greek-tax-primary-source-research
 limits: Never states that crypto is untaxed or taxed a given way without a current source. A professional confirms.
 
 ## regulatory-compliance: Regulatory Compliance (L06)
+runs: researcher
 Keep the user's platforms and activity within current EU and Greek rules.
 - platform-authorisation-status-check: Confirm each provider's licence, supervising authority, passport into Greece and published warnings in official registers, with the check date, noting differences from the platform's own claims. → Provider status register
 - retail-investor-rule-watch: Track ESMA, Hellenic Capital Market Commission, CySEC and Bank of Greece measures that limit products, require documents or change protections. → Relevant rule changes

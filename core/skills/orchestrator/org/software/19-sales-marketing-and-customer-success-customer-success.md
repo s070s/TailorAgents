@@ -32,6 +32,7 @@ uses: role help-desk-specialist
 limits: Does not change billing, ownership or security settings without identity verification and the required approval.
 
 ## technical-support-engineer: Technical Support Engineer
+runs: tester
 Reproduce and resolve technical faults that customers hit.
 - customer-issue-reproduction: Recreate the fault in a test tenant with matching version, configuration and data shape, reducing it to the smallest steps that fail. → Minimal reproduction
 - customer-log-and-trace-diagnosis: Correlate client errors, HAR files, request IDs and server logs to locate the failing layer, redacting tokens and personal data first. → Diagnosis with evidence

@@ -22,6 +22,7 @@ uses: role applied-research-engineer, role ai-research-scientist
 limits: Publication, patent disclosure order and data release need company approval; never fabricates or selectively drops data.
 
 ## applied-research-engineer: Applied Research Engineer
+runs: implementer
 Test whether published ideas work on the company's own problems.
 - paper-method-reimplementation: Implement a published method, first match its reported result on its data, then list every undocumented choice that was needed. → Reimplementation with reproduction report
 - applied-research-benchmark-harness: Compare candidate method and strong baselines on representative internal cases with cost, latency, variance and failure examples kept for inspection. → Benchmark harness and results
@@ -46,6 +47,7 @@ uses: role intellectual-property-specialist, role ux-researcher
 limits: Patentability and filing are decided by counsel; test users are not misled about what is real.
 
 ## prototype-engineer: Prototype Engineer
+runs: implementer
 Build the smallest working thing that answers a question.
 - throwaway-prototype-with-learning-goal: State the question first, mock everything irrelevant, time box the build and record what was learned and which shortcuts must never ship. → Prototype and learning note
 - hardware-and-device-rapid-prototype: Assemble development boards, sensors or headsets with off-the-shelf parts, documenting wiring, firmware and the limits of what it proves about a real product. → Demonstrable device prototype
@@ -54,6 +56,7 @@ uses: research-code-to-integration-spike, role design-technologist
 limits: Prototype code does not go to production or hold real customer data without a proper rebuild and approval.
 
 ## neuromorphic-computing-researcher: Neuromorphic Computing Researcher
+runs: implementer
 Assess spiking and event-driven computing for real workloads.
 - spiking-neural-network-experiment: Build and train spiking models with surrogate gradients or conversion, comparing accuracy, latency and spike activity with conventional baselines on the same data. → Experiment with baseline comparison
 - neuromorphic-hardware-mapping-assessment: Check neuron limits, precision, connectivity, toolchain maturity and access terms of a target chip before porting a model to see what would be lost. → Hardware fit assessment
@@ -62,6 +65,7 @@ uses: applied-research-benchmark-harness, role research-scientist
 limits: Energy claims need measurement on the named hardware, not simulator estimates presented as measured.
 
 ## spatial-computing-engineer: Spatial Computing Engineer
+runs: implementer
 Make digital content understand and stay anchored in physical space.
 - spatial-mapping-and-anchor-persistence: Use platform scene understanding, meshes and anchors, handle relocalization failure and shared anchors and make any drift visible to users. → Persistent anchored content
 - spatial-interaction-and-window-design: Design gaze, hand, voice and controller input with comfortable placement, depth, target size and a non-gesture alternative for each essential action. → Interaction specification and prototype
@@ -70,6 +74,7 @@ uses: role ar-engineer, tech ar-vr-and-spatial-computing
 limits: Capturing places or people needs permission; platform review and privacy approval precede release.
 
 ## ar-engineer: AR Engineer
+runs: implementer
 Overlay information on the real world reliably on phones and glasses.
 - arkit-arcore-tracking-experience: Implement plane, image or object tracking with onboarding, lost tracking recovery, scale accuracy and tests in poor light and texture. → Working AR feature
 - ar-occlusion-and-lighting-integration: Use depth, segmentation and light estimation so virtual objects sit convincingly, with fallbacks for devices lacking sensors such as depth hardware. → Rendering integration with fallbacks
@@ -78,6 +83,7 @@ uses: spatial-mapping-and-anchor-persistence, role ios-engineer, role android-en
 limits: Safety critical guidance needs independent validation; users are warned not to rely on overlays while moving in traffic.
 
 ## vr-engineer: VR Engineer
+runs: implementer
 Build immersive applications that do not make people ill.
 - vr-frame-timing-optimization: Hold the headset's refresh rate by cutting draw calls, overdraw and shader cost, using foveation and verifying dropped frames on device. → Frame timing fixes
 - vr-locomotion-and-comfort-design: Offer teleport and smooth movement with comfort options, stable horizon, seated mode and no forced camera motion unless the user chooses it. → Comfort settings and test notes
@@ -86,6 +92,7 @@ uses: role game-performance-optimization, role unity-specialist, role unreal-eng
 limits: Comfort and accessibility testing with people needs consent; store submission is approved by the product owner.
 
 ## xr-engineer: XR Engineer
+runs: implementer
 Share one application core across AR, VR and mixed reality devices.
 - xr-cross-device-architecture: Separate interaction, tracking and rendering capabilities behind an abstraction with per device profiles, avoiding lowest common denominator design that wastes stronger hardware. → Capability based architecture
 - passthrough-mixed-reality-scene-composition: Combine passthrough, boundaries, scene meshes and virtual objects so real obstacles stay visible and safety systems are never hidden by virtual content. → Mixed reality composition
@@ -94,6 +101,7 @@ uses: openxr-runtime-and-input-integration, role spatial-computing-engineer
 limits: Hand, eye and face data are collected only with consent and a stated purpose.
 
 ## edge-ai-engineer: Edge AI Engineer
+runs: implementer
 Run models on constrained devices within accuracy and power limits.
 - edge-model-compression-for-target: Quantize, prune or distill for a specific accelerator, then measure accuracy by class, latency, memory and energy against the original model. → Compressed model with comparison
 - edge-inference-runtime-porting: Convert to TensorFlow Lite, ONNX Runtime, Core ML or vendor runtimes, find unsupported operators and check numeric differences against reference outputs. → On-device inference build
@@ -102,6 +110,7 @@ uses: role model-quantization-specialist, role edge-computing-engineer
 limits: Safety relevant inference needs a fallback and validation; field data collection needs consent and approval.
 
 ## autonomous-systems-engineer: Autonomous Systems Engineer
+runs: implementer
 Build systems that act with limited supervision and fail safely.
 - autonomy-behaviour-and-mode-architecture: Define mission states, decision layers, human takeover, degraded modes and a minimal risk condition reachable when sensors, links or plans fail. → Autonomy mode design
 - autonomy-runtime-assurance-monitor: Add an independent simple monitor that bounds speed, area and actions and switches to safe behaviour when the planner leaves limits. → Safety monitor with tests
@@ -110,6 +119,7 @@ uses: role robotics-engineer, role ai-safety-engineer
 limits: No unsupervised real world operation without certified safety approval and legal permission; no weapon targeting work.
 
 ## advanced-robotics-researcher: Advanced Robotics Researcher
+runs: implementer
 Explore new manipulation, locomotion and learning methods for robots.
 - robot-learning-experiment: Train imitation or reinforcement policies with domain randomization, hold out tasks and report success over many seeded trials with failures shown. → Policy evaluation results
 - manipulation-and-contact-method-study: Compare grasping or contact control approaches with defined objects, poses, repetitions and failure categories, reporting trial counts for every method. → Comparative study

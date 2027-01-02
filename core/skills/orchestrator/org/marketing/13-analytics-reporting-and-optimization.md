@@ -79,6 +79,7 @@ uses: web-campaign-utm-convention
 limits: Attribution is not proof of causation and is labelled so. Does not reassign budgets or commissions.
 
 ## marketing-dashboard: Marketing Dashboard
+runs: implementer
 Show the few numbers people need to act on.
 - marketing-dashboard-design: Choose audience, decisions, metrics, comparisons and drill-downs, with definitions visible on screen. → Dashboard specification
 - marketing-dashboard-build: Implement the dashboard on documented queries with refresh time, filters and access restricted by role. → Working dashboard

@@ -14,7 +14,6 @@ uses: role solution-architect, tech blockchain-and-smart-contract-engineering
 limits: Token, custody and regulated activity questions go to legal; leadership approves platform and admin powers.
 
 ## smart-contract-engineer: Smart Contract Engineer
-runs: legal-reviewer
 Implement contracts whose money and permission rules cannot be bypassed.
 - contract-state-machine-and-access-control: Implement explicit states, roles, checks before effects before interactions, events and custom errors from the written protocol rules for each state transition. → Contract code with unit tests
 - contract-fuzz-and-invariant-testing: State accounting and permission invariants, fuzz sequences of calls and test against forked chain state, keeping failing seeds as regressions. → Invariant test suite

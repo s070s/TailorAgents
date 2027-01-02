@@ -17,7 +17,7 @@ You, the main session, are the manager: you talk to the owner, pick the roles, s
 ## Steps
 1. **Goal**: what is delivered, for whom, and acceptance criteria, each with its check. What is missing and changes the result is one batched question to the owner (workflow `clarify`).
 2. **Split** into parts that one helper can finish and that can be checked alone (skill task-decompose): what it delivers, what it needs from another part, which files it may touch. No two running parts share a file.
-3. **Pick a role per part**: `O find <words of the work>` lists `role [company, helper]: purpose`. Take the one whose purpose names the work; none fits → `O find ... --all`, then the helper alone without a card. For a technology add `O tech <name>`. Fewest roles that cover the work: two cards for one part only when it needs both.
+3. **Pick a role per part**: `O find <words of the work>` lists `role [company, helper]: purpose`. Take the one whose purpose names the work; none fits → `O find ... --all`, then the helper alone without a card. A part that needs a right the card's helper lacks (edit, shell, web) goes to the helper that has it, with the same card. For a technology add `O tech <name>`. Fewest roles that cover the work: two cards for one part only when it needs both.
 4. **Say the plan** in a few lines: part, role, helper, order, who approves. Then start; ask only what `references/authority.md` reserves for the owner.
 5. **Start the helpers**: independent parts at once, within the PC's limit (skill parallel-helpers); the rest in order. Brief:
    ```

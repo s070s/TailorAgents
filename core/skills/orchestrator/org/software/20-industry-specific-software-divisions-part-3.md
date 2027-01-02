@@ -1,5 +1,5 @@
 # Industry-Specific Software Divisions (part 3)
-runs: planner
+runs: implementer
 inputs: the product and its repositories, domain requirements and contracts, interface specifications and sample data, the markets and regulations in scope, synthetic or approved de-identified data
 tools: the project's own build and test tools, format validators, vendor and authority sandboxes, Python for analysis and reproducibility checks; production or personal data only with written approval
 rules: check the current version of each standard, platform rule and regulation and record it; keep original records and provenance; specialist conclusions are drafts until the qualified person for that domain approves them
@@ -39,6 +39,7 @@ uses: hotel-channel-rate-inventory-sync, role payment-integration-engineer
 limits: Refunds beyond policy and overbooking recovery are decided by the business owner.
 
 ## govtech-architect: GovTech Architect
+runs: planner
 Design public digital services that are accessible, open where required and able to outlast vendors.
 - government-digital-service-architecture: Design services around citizen tasks with national identity, shared platforms, data exchange layers, records duties, offline alternatives and exit from suppliers. → Service architecture decision record
 - public-sector-accessibility-and-language-design: Meet the applicable standard such as WCAG, EN 301 549 or Section 508, with plain language, required languages and assisted channels. → Accessibility and language requirements

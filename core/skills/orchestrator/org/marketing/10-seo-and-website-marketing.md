@@ -33,6 +33,7 @@ uses: role technical-seo, role seo-strategist, role keyword-research
 limits: No doorway or mass generated pages; documentation changes go through the docs repository review.
 
 ## technical-seo: Technical SEO
+runs: implementer
 Make sure search engines can crawl, render, index and understand the site.
 - seo-crawl-and-index-audit: Check robots.txt, noindex, canonicals, sitemaps, status codes and Search Console index reports to explain missing pages. → Indexing issue list
 - seo-javascript-rendering-check: Compare raw and rendered HTML for content, links and metadata that depend on client-side script. → Rendering gap report

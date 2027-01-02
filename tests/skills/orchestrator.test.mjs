@@ -89,6 +89,34 @@ test('check names a doubled id, an unknown helper, an unknown reference and a mi
   });
 });
 
+test('check refuses a built result on a helper that may not edit files, and accepts a plan or a design', () => {
+  const card = (id, helper, result) => `## ${id}: ${id}\nruns: ${helper}\nWork.\n- x: y → ${result}\n\n`;
+  const cards = {
+    'software/_company.md': '# S\n',
+    'software/a.md': `# A\nruns: planner\n\n${card('coder', 'planner', 'Contract code with unit tests')}${card('flow', 'researcher', 'Working checkout payment flow')}`
+      + `${card('scripter', 'releaser', 'Deployment script and runbook')}${card('maker', 'implementer', 'Tested model implementation')}`
+      + `${card('designer', 'planner', 'Working agreement for the group')}${card('planning', 'planner', 'Terms and code configuration')}`,
+  };
+  withCards(cards, folder => {
+    const result = org('check', '--org', folder);
+    assert.equal(result.status, 1, result.stdout);
+    assert.deepEqual(result.stdout.trim().split('\n').map(line => line.split(': ')[1]).sort(), ['coder', 'flow', 'scripter']);
+  });
+});
+
+test('a card runs as the helper that can deliver its results', () => {
+  const expected = {
+    'smart-contract-engineer': 'implementer', 'payment-integration-engineer': 'implementer', 'actuarial-software-engineer': 'implementer',
+    'healthtech-architect': 'planner', 'aerospace-software-engineer': 'planner', 'prototype-engineer': 'implementer', 'vr-engineer': 'implementer',
+    'edge-ai-engineer': 'implementer', 'research-scientist': 'researcher', 'business-intelligence-developer': 'implementer', 'agent-developer': 'implementer',
+    'release-notes-specialist': 'writer', 'testimonial-content-creator': 'writer', 'technical-support-engineer': 'tester', 'technical-seo': 'implementer',
+    'marketing-dashboard': 'implementer', 'music-software-developer': 'implementer', 'greek-tax-research': 'researcher', 'regulatory-compliance': 'researcher',
+    'investment-tax-analyst': 'finance-analyst',
+  };
+  const actual = Object.fromEntries(Object.keys(expected).map(id => [id, /runs as ([a-z-]+)\)/.exec(org('show', id).stdout)?.[1]]));
+  assert.deepEqual(actual, expected);
+});
+
 test('wrong use exits 2', () => {
   for (const args of [[], ['nonsense'], ['find'], ['show'], ['tech'], ['find', 'x', '--limit', '0'], ['find', 'x', '--what'], ['list', 'nowhere']]) {
     assert.equal(org(...args).status, 2, args.join(' '));

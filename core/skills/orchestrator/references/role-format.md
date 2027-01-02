@@ -21,6 +21,7 @@ Technology sheet: the head lists the steps every technology of the group goes th
 ## Rules
 - One role = one capability. Before adding, `find` the work: a role that already does it gets a skill line instead, and `also:` when it takes a second company's job.
 - `role-id` is unique over all companies, lower case with hyphens. Helpers: only the twelve of `authority.md`.
+- `runs:` follows the results: code, scripts or a working flow need a helper that edits (implementer, tester; `check` refuses the clear cases); a design, memo or decision may run as planner, web research as researcher. A department default that fits only some cards gets `runs:` on the others.
 - Skill lines hold facts, limits and order that an expert would add, not what any agent does anyway.
 - Shared text stands once: in `_company.md` or the department head, never in each card.
 - A longer card has `### ` parts, so one part can be printed alone.

@@ -119,7 +119,6 @@ uses: consumer-lag-diagnosis, event-replay-planning, tech streaming-and-real-tim
 limits: Does not reset offsets, delete topics or discard state without approval and a replay source.
 
 ## business-intelligence-developer: Business Intelligence Developer
-runs: researcher
 Deliver reports and dashboards that answer a decision with correct numbers.
 - bi-semantic-model-design: Build the reporting model with relationships, measures, date logic and row level security, avoiding ambiguous filter paths. Test measures against known totals from the source. → Reusable semantic model
 - decision-dashboard-build: Design views around the questions users decide on, with comparisons, definitions, refresh time and readable accessible charts. Remove visuals that do not change any decision. → Published ready dashboard

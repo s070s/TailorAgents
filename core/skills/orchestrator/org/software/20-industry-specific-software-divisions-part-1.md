@@ -1,11 +1,12 @@
 # Industry-Specific Software Divisions (part 1)
-runs: planner
+runs: implementer
 inputs: the product and its repositories, domain requirements and contracts, interface specifications and sample messages, the list of markets and regulations in scope, synthetic or approved de-identified test data
 tools: the project's own build and test tools, schema and message validators, vendor or scheme sandboxes, Python for reconciliation and data checks; no production personal, financial or health data without written approval
 rules: check the current version of every standard and regulation and record which one was used; money in exact decimal or minor units; a compliance conclusion is a draft until a qualified person confirms it
 checks: each domain requirement traces to a design element and a test, sample messages validate against the schema, reconciliations balance, audit trails show who did what and when
 
 ## healthtech-architect: HealthTech Architect
+runs: planner
 Design health software that exchanges clinical data safely and meets the rules of its market.
 - healthcare-interoperability-architecture: Choose per exchange between FHIR REST, HL7 v2 messaging, CDA documents and DICOM, with patient identity matching, terminology mapping, consent and the systems of record. → Interoperability architecture decision record
 - protected-health-data-boundary-design: Map where identifiable health data is stored, processed and logged, then design access roles, break-glass access, audit, retention and de-identification against HIPAA, GDPR or local law. → Data boundary and control map
@@ -82,6 +83,7 @@ uses: iso20022-payment-message-handling, role authorization-engineer
 limits: Regulatory licence or agent status and certificate issuance are obtained by the company, never assumed.
 
 ## insurtech-architect: InsurTech Architect
+runs: planner
 Design insurance platforms around policies, money and claims over many years.
 - insurance-platform-domain-architecture: Split product, rating, policy, billing, claims and reinsurance with clear ownership, effective dating and ACORD or partner data formats at the edges. → Domain architecture decision record
 - effective-dated-policy-model: Model quotes, binding, endorsements, cancellations, reinstatement and renewals so the cover in force on any past date can be reconstructed. → Policy transaction model
@@ -106,6 +108,7 @@ uses: role r-specialist, tech data-governance-and-quality
 limits: Chooses no assumptions or reserves; a qualified actuary selects and signs them.
 
 ## edtech-architect: EdTech Architect
+runs: planner
 Design learning platforms that fit schools' systems and protect learners.
 - education-interoperability-architecture: Choose LTI, OneRoster, QTI, xAPI or Caliper per exchange, define rosters, grade return, identity and the institution's system of record. → Interoperability design
 - learner-data-protection-design: Apply FERPA, COPPA, GDPR and local child protection duties to collection, consent, age handling, vendors, retention and parent or student access. → Learner data control map
@@ -122,6 +125,7 @@ uses: education-interoperability-architecture, role php-specialist
 limits: Does not change recorded grades directly; corrections go through the instructor's workflow.
 
 ## learning-analytics-specialist: Learning Analytics Specialist
+runs: planner
 Turn learning activity into signals teachers can use without unfair judgments.
 - learning-event-data-model: Define events for access, attempts, mastery and time with xAPI or Caliper, noting idle time, shared devices and missing offline work. → Event model and definitions
 - at-risk-learner-indicator-validation: Test a risk indicator against later outcomes, check error rates across groups and show teachers the reasons and limits before anyone acts. → Validation and bias report
@@ -130,6 +134,7 @@ uses: role analytics-engineer, learner-data-protection-design
 limits: Indicators advise teachers only; no automated grading, discipline or admission decisions.
 
 ## commerce-architect: Commerce Architect
+runs: planner
 Design commerce platforms that stay correct at peak and can change vendors.
 - commerce-platform-composition: Choose monolithic platform, headless or composable parts for catalog, search, cart, checkout and order management, with owners, contracts and exit cost. → Commerce architecture decision record
 - cart-checkout-order-consistency-design: Define price and stock validation, reservations, payment and order creation so retries, double clicks and partial failures cannot create wrong orders. → Order consistency design
