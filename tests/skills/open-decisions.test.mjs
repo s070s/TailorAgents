@@ -154,6 +154,25 @@ describeEachClient([FULL_RUN_CLIENT], target => {
     assert.match(stdout, /^1 open decisions/m);
   });
 
+  test('an assumption is no open question, and a bold line "Open questions" heads a section', () => {
+    const project = projectWith({
+      '.agents/project/CONVENTIONS.md': '# Conventions\n\n**Open questions**\n- Q-004: Tabs or spaces?\n\n**Naming**\n- camel case\n',
+      '.agents/project/REQUIREMENTS.md': '## 6. Assumptions and open questions\n- A-001: prices hold no tax\n- Q-002: Which tax rate?\n\n| ID | Assumption |\n|---|---|\n| A-002 | one shop |\n',
+    });
+    assert.deepEqual(idsOf(gather(project)), ['Q-002', 'Q-004']);
+  });
+
+  test('a design written from the template of system-design lists its question, not its risks', () => {
+    const template = fs.readFileSync(path.join(target.treeDir, 'skills', 'system-design', 'references', 'design-template.md'), 'utf8');
+    const full = template.split('```markdown\n')[2].split('\n```')[0];
+    const design = full.split('\n').flatMap(line => [
+      line,
+      ...(/^## .*risks/i.test(line) ? ['| Risk | Effect | What reduces it |', '|---|---|---|', '| The mail service is slow | late mails | retry |'] : []),
+      ...(/^## .*open questions/i.test(line) ? ['', '- Q-002: Which host? The owner answers.'] : []),
+    ]).filter(line => !line.startsWith('<')).join('\n');
+    assert.deepEqual(idsOf(gather(projectWith({ '.agents/project/DESIGN.md': design }))), ['Q-002']);
+  });
+
   test('a placeholder answer and an answer word inside a question leave it open', () => {
     const rows = [['Q-001', ''], ['Q-002', '-'], ['Q-003', 'TBD'], ['Q-004', 'open'], ['Q-005', 'decided (2026-12-02): yes'], ['Q-006', 'none yet'], ['Q-007', '?']];
     const project = projectWith({

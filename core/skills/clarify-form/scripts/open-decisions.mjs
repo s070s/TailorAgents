@@ -8,12 +8,12 @@
 // Read are the task files (.agents/project/tasks, or --tasks) and the Markdown files of .agents/project, docs and the
 // project folder itself; --file adds one more, such as a ledger or wip.md. An entry counts as open when it is
 //   - a task with the status blocked_owner,
-//   - an item or table row under a heading "Open questions" or "Open decisions",
+//   - an item or table row under a heading "Open questions" or "Open decisions" (also a line of only those words in bold),
 //   - a line with OPEN:, DECISION NEEDED: or TBD, or an item "blocked (owner)" of a ledger,
 //   - a table row whose cell says "owner decision", or "owner" in a Status or Route column (an audit registry),
 // and it is answered when it is struck through, ticked [x], holds an answer in an Answer column (or a Decision column
 // beside a Question, Topic or Title column), or says "Answered <date>: ..." (also decided, resolved, dropped; without a
-// date only where a sentence or cell starts and not in a question). The same ID in
+// date only where a sentence or cell starts and not in a question). An assumption (A-###) is never one. The same ID in
 // two places is one decision, answered in one of them is answered; one Q-### over two different questions stays two.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,6 +37,10 @@ const HEADING = /^(#{1,6})\s+(.*)$/;
 const OPEN_HEADING = /\bopen (?:questions?|decisions?)\b/i;
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/;
 const OPEN_MARK = /\b(?:OPEN(?: QUESTION| DECISION)?|DECISION NEEDED)\s*:|\bTBD\b/;
+const BOLD_LINE = /^\s*(\*\*|__)\s*(.+?)\s*:?\s*\1\s*:?\s*$/;
+const OPEN_TITLE = /^open (?:questions?|decisions?)$/i;
+// the level of a bold line that heads a section: every # heading ends it
+const BOLD_LEVEL = 7;
 const LEDGER_MARK = /\b([A-Za-z][\w.]*(?:-[\w.]+)+):?\s+blocked \(owner\)[^]*/;
 const DECISION_CELL = /^(?:owner decision|open decision|open question|decision needed)$/i;
 const OWNER_CELL = /^owner$/i;
@@ -53,6 +57,7 @@ const PLAIN_ANSWER = /(?:^|[.!?;]\s|\):\s|[|([]|\s(?:[-\u2013\u2014]|->|\u2192)\
 const SENTENCE_END = /[.!?](?=\s|\||$)|\|/;
 const ID_PREFIX = /^[\s*_]*[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*-\d+\b[\s*_]*:?\s*/;
 const QUESTION_ID = /^Q-\d+$/;
+const ASSUMPTION_ID = /^A-\d+$/;
 const SMALL_WORDS = new Set(('a an and are as at be been by can could do does for from how if in into is it its may might must of on or our per shall '
   + 'should than that the their them then there these they this those to was we were what when where which who whom why will with would you your').split(' '));
 // one Q-### in two places is one question when this share of the shorter one's words is in the other
@@ -89,9 +94,13 @@ function blocksOf(markdown) {
       if (OPEN_HEADING.test(heading[2])) openLevel = level;
       else if (level <= openLevel) openLevel = 0;
     }
+    const bold = isInCode || heading ? null : BOLD_LINE.exec(text);
+    const isBoldHeading = bold !== null && OPEN_TITLE.test(bold[2]);
+    if (isBoldHeading && openLevel === 0) openLevel = BOLD_LEVEL;
+    if (bold && !isBoldHeading && openLevel === BOLD_LEVEL) openLevel = 0;
     const isTable = text.trimStart().startsWith('|');
     if (!isTable) columns = null;
-    if (isInCode || heading || text.trim() === '' || TABLE_RULE.test(text)) {
+    if (isInCode || heading || isBoldHeading || text.trim() === '' || TABLE_RULE.test(text)) {
       current = null;
       return;
     }
@@ -187,7 +196,8 @@ function shortPath(repo, filePath) {
 }
 
 function decisionsInFile(repo, filePath) {
-  return blocksOf(fs.readFileSync(filePath, 'utf8')).filter(isMarkedOpen).map(block => decisionFromBlock(block, shortPath(repo, filePath)));
+  return blocksOf(fs.readFileSync(filePath, 'utf8')).filter(isMarkedOpen).map(block => decisionFromBlock(block, shortPath(repo, filePath)))
+    .filter(decision => !ASSUMPTION_ID.test(decision.id ?? ''));
 }
 
 // ---------- task files ----------

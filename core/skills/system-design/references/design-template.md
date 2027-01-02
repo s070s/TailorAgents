@@ -63,8 +63,11 @@ Status: <draft | agreed, date>. What it does: SPEC.md. Requirements: REQUIREMENT
 ## 12. Decisions
 <Links to docs/decisions/, one line each.>
 
-## 13. Risks and open questions
-<Risk, effect, what reduces it. Q-### with who answers.>
+## 13. Risks
+<Risk, effect, what reduces it.>
+
+## 14. Open questions
+<Q-### with who answers.>
 ```
 
 ## Diagram examples
