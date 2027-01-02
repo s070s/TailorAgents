@@ -357,10 +357,11 @@ function rebuildAfterMerge(options, worktree, tipBefore) {
     const generated = [`${folder}/TASKS.md`, `${folder}/tasks`];
     if (!theirs.has(root) || git(worktree, ['ls-files', '--', generated[0]]).out === '') continue;
     const problem = buildTaskList(worktree, root);
-    const changed = problem ? [] : git(worktree, ['ls-files', '-z', '--modified', '--others', '--exclude-standard', '--', ...generated]).out.split('\0').filter(Boolean);
-    const add = changed.length > 0 ? git(worktree, ['add', '--', ...changed]) : null;
-    const commit = add && add.status === 0 ? git(worktree, ['commit', '--amend', '--no-edit', '-q']) : add;
-    if (commit?.status === 0) done.push(...changed.map(file => `${file}: built again`));
+    // staged before it is compared: the build writes LF, and under core.autocrlf a file that only lost its CRLF looks changed
+    const add = problem ? null : git(worktree, ['add', '--', ...generated]);
+    const changed = add?.status === 0 ? git(worktree, ['diff', '--cached', '--name-only', '-z', 'HEAD', '--', ...generated]).out.split('\0').filter(Boolean) : [];
+    const commit = changed.length > 0 ? git(worktree, ['commit', '--amend', '--no-edit', '-q']) : add;
+    if (changed.length > 0 && commit.status === 0) done.push(...changed.map(file => `${file}: built again`));
     if (problem || (commit && commit.status !== 0)) {
       git(worktree, ['checkout', '-q', 'HEAD', '--', folder]);
       addWarning(`tasks.mjs build failed after the merge, so the task list in ${folder} may be wrong: ${problem ?? commit.err}`);

@@ -390,6 +390,25 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(git(broken.main, 'status', '--porcelain'), '');
   });
 
+  fullTest('under core.autocrlf a clean merge that leaves the task list as it was reports nothing as built again', () => {
+    const fixture = makeLongTaskFixture();
+    git(fixture.main, 'config', 'core.autocrlf', 'true');
+    // checked out again, so the generated files hold CRLF while tasks.mjs writes LF
+    const list = path.join(fixture.worktree, TASK_FILES, 'TASKS.md');
+    fs.rmSync(list);
+    fs.rmSync(path.join(fixture.worktree, TASK_FILES, 'tasks', 'index.json'));
+    git(fixture.worktree, 'checkout', '-q', '--', TASK_FILES);
+    assert.match(fs.readFileSync(list, 'utf8'), /\r\n/);
+    for (const [cwd, side] of [[fixture.main, 'main'], [fixture.worktree, 'branch']]) {
+      fs.mkdirSync(path.join(cwd, TASK_FILES, 'notes'), { recursive: true });
+      commitFile(cwd, `${TASK_FILES}/notes/${side}.md`, 'a note\n', `${side} adds a note`);
+    }
+    const { status, json } = land(fixture, ['--gate', gatePass]);
+    assert.equal(status, 0, JSON.stringify(json));
+    assert.equal(json.autoResolved, undefined);
+    assert.equal(json.warnings, undefined);
+  });
+
   fullTest('a conflict in a task file itself, or a task list that cannot be built, still stops the landing with the merge aborted', () => {
     const sameTask = makeTaskFixture();
     addTask(sameTask.main, 'T-7');
