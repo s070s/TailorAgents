@@ -1,0 +1,31 @@
+{
+ "batch": "M04",
+ "round": "r2",
+ "verdict": "ok",
+ "issues": [
+  {
+   "finding": "R6-SK-PLAN-01",
+   "severity": "should",
+   "place": "core/skills/clarify-form/scripts/open-decisions.mjs:356",
+   "problem": "The list now compares only the Question, Topic or Title cell, but changesSince still compares the stored row text. That cuts at the first \"?\" only, so for a row whose question has no \"?\" (usual in a Topic column) the shared \"why it matters\" and \"who answers\" words count again. An answered Q-001 is then taken for the other Q-001 that is still open: \"answered now\" leaves it out and \"unblocked now\" leaves out its tasks. Step 2 of the write-back then says the entry is not marked as answered.",
+   "proof": "scratch/out/M04-r2-t1/od.txt, cases \"since topicTable\" and \"since noMark\": A.md \"| Q-001 | Tax rate | blocks the price page | owner |\" and B.md \"| Q-001 | Currency | blocks the price page | owner |\" are listed as two; after \"Tax rate. Answered 2026-12-10: 19\" in A.md the --since run prints \"answered now: none\".",
+   "change": "Keep the compared question text (or its words) in each decision of the --json output and let changesSince compare that, with the stored text as fallback for an older file. Add a row without \"?\" to the --since part of the test."
+  },
+  {
+   "finding": "R6-SK-PLAN-V2",
+   "severity": "should",
+   "place": "core/skills/clarify-form/scripts/open-decisions.mjs:270",
+   "problem": "An item in a cell is closed only by words in its own cell or by a filled Answer column. \"Answered <date>: ...\" in another cell of the row, which the header comment and the write-back table name as the answer form, no longer closes it, so an answered question is asked again. This is new: the old script and the one before the fix commits both took the row as answered.",
+   "proof": "scratch/out/M04-r2-t1/od.txt, case openRowAnswered: under \"## Open questions\", \"| Q-7 | P-3 blocked (owner): which host? | Answered 2026-12-10: server B |\": base and r1 list nothing, head lists P-3. The same outside an open section (case neighbourAnswered).",
+   "change": "Count the row as answered for its cell items also when a cell that names no item itself holds an answer (answerAt below Infinity). Add the case to the table-cell test."
+  },
+  {
+   "finding": "R6-SK-PLAN-V2",
+   "severity": "should",
+   "place": "core/skills/clarify-form/scripts/open-decisions.mjs:269",
+   "problem": "A row that is open by its section and holds \"<ID> blocked (owner)\" in a cell that is not its first is listed twice: once as the row, once as the item. It is one question, and the IDs differ, so the merge does not join them.",
+   "proof": "scratch/out/M04-r2-t1/od.txt, case openRowDup: under \"## Open questions\", \"| 1 | P-3 blocked (owner): which host? | P-4 |\": base and r1 give one decision, head gives two (the row without an ID, and P-3).",
+   "change": "When the row is open only by its section or by an OPEN:/TBD mark and a cell names a blocked item, list the items and not the row as well. Keep both for a row whose State cell is blocked (the P-6 and P-8 case of the test). Add the case."
+  }
+ ]
+}

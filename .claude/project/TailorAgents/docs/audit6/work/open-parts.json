@@ -1,0 +1,9 @@
+{
+ "R6-005": {
+  "batch": "H01",
+  "outcome": "fixed",
+  "options": [
+   "Windows session: let --remove-pc-copies (tools/install-repo.mjs removePcCopies) also clean tailor-agents/skills where repo-files.json exists, and let uninstall.ps1 remove these copies with the set-up"
+  ]
+ }
+}

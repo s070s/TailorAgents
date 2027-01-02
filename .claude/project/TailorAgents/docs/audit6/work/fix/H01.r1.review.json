@@ -1,0 +1,23 @@
+{
+ "batch": "H01",
+ "round": "r1",
+ "verdict": "ok",
+ "issues": [
+  {
+   "finding": "R6-SK-DEPLOY-01",
+   "severity": "should",
+   "place": "core/skills/visual-safe-deploy/scripts/page-compare.mjs:75",
+   "problem": "pagesOnlyLive() keeps only the last part of --sitemap and always reads it at the live root. When --sitemap is an address in a subfolder (http://127.0.0.1:<port>/en/sitemap.xml), the live /sitemap.xml is read instead of /en/sitemap.xml, so every page outside that section is named ONLY LIVE and two identical sites fail with exit 1. Before the change this call passed.",
+   "proof": "Trial H01-rev1 (logs/H01-rev1.log): live and local identical, each with /sitemap.xml (/a, /b, /en/a) and /en/sitemap.xml (/en/a). Without --sitemap: 3/3 identical, exit 0. With --sitemap http://127.0.0.1:4102/en/sitemap.xml: '1/1 identical, 2 only on the live site (not a pass)', 'ONLY LIVE: /a, /b (not in the build's sitemap)', exit 1.",
+   "change": "For an http(s) --sitemap take the path of the address (new URL(...).pathname) and read that path on the live site; keep the file name only for a file on disk. Add the subfolder address as one more case in the new page-compare test."
+  },
+  {
+   "finding": "R6-S-PARITY-01",
+   "severity": "should",
+   "place": ".agents/project/DESIGN.md:69",
+   "problem": "The design note still says that the global set-up's repo-files.json silences the repo's hooks. For Copilot, OpenCode and Codex the session start now does work there: it copies the skills' scripts. AGENTS.md sends every agent to this note before it changes the area, and MANUAL.md now says something else.",
+   "proof": "DESIGN.md:69: 'The global set-up wins on a PC (its `repo-files.json` silences the repo's hooks).' launch.cjs main() now calls prepareSkills() at session-start when repo-files.json exists, and the OpenCode plugin does the same. The commit does not touch DESIGN.md.",
+   "change": "Change the bracket to: its `repo-files.json` silences the repo's guards; the session start of Copilot, OpenCode and Codex only copies the skills' scripts into `tailor-agents/skills`, because those clients take the repo's copy of a skill."
+  }
+ ]
+}

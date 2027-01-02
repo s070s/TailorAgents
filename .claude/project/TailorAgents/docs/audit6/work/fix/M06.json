@@ -1,0 +1,149 @@
+{
+ "batch": "M06",
+ "findings": [
+  {
+   "id": "R6-SK-RUN1-01",
+   "outcome": "fixed",
+   "commits": [
+    "progress-report: a ledger state counts for every ID of a list, and a RESUME line or a condition states nothing",
+    "progress-report: an awaited merge states nothing, and merged before IDs counts only where a sentence part begins"
+   ],
+   "why": "A state now applies to the whole ID list before it, \"merged <ID>\" and Done lines are read, RESUME parts and conditions (once, after, not ...) state nothing, and the output says how many plan items have no state. program-ledger asks for one state word per ID and a \"Done: ID sha, rounds\" line. One deviation from the suggested limit: a Done line counts by its place (newest first, like every state), not only for IDs that have no state word anywhere, because the literal rule leaves an item open when an older \"in-review\" entry stands below its Done line. An ID that carries its own state word on a Done line keeps that word. After review: \"merged <ID>\" counts only after a line start, a bullet, \".\", \";\", \",\" or \"(\" (a lowercase \"merged\" that begins a line counts as the wrapped rest of the line above), so \"not yet merged\", \"to be merged\", \"never merged\" and \"when it is merged\" state nothing; a condition may stand one word further from the list (\"until both\", \"all of\") and \"as soon as\" and \"waits on\" are conditions. \"and\" is left out as an anchor on purpose (\"to be reviewed and merged P-1\").",
+   "tests": [
+    "tests/skills/progress-report.test.mjs: a ledger state counts for every ID of a list; a condition and the RESUME line state nothing",
+    "tests/skills/progress-report.test.mjs: a ledger with its plan is counted when there are no task files"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "The condition words are an English heuristic. A Done line in a section above the entries wins over a later reopening written below it. program-ledger body grows slightly; no every-session byte. \"merged <ID>\" in the middle of a sentence part (\"Today merged P-1\") or after \":\" now stays open; the preferred form \"<ID> merged\" is not affected.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-RUN1-06",
+   "outcome": "fixed",
+   "commits": [
+    "program-ledger: beside task files the ledger keeps no item blocks or statuses, and project-tasks points to it for long work"
+   ],
+   "why": "program-ledger \"Files\" says what stays in the task files and what the ledger holds; the set-up check and the \"progress?\" row follow; project-tasks names program-ledger. The reconciliation-map exception is written in SKILL.md, so references/program-start.md is unchanged.",
+   "tests": [
+    "text only; tests/repo.test.mjs and tests/skills/long-run-skills.test.mjs pass"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "About 450 bytes in two bodies; no description changed. No eval was added (evals.json is not in the batch files).",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-RUN1-07",
+   "outcome": "fixed",
+   "commits": [
+    "program-ledger: without a project value the plan and ledger go into plans/ above the checkout, in a cloud session into the repo"
+   ],
+   "why": "A default folder for a project without a value, the cloud-session place, and both defaults in step 6 of the resume protocol.",
+   "tests": [
+    "text only; tests/repo.test.mjs and tests/skills/long-run-skills.test.mjs pass"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "About 400 bytes in one body.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-RUN1-02",
+   "outcome": "fixed",
+   "commits": [
+    "remove-folder: a single file inside the temp folder is deleted, as the close-out step for log files needs"
+   ],
+   "why": "A plain file is unlinked when it lies strictly inside the temp folder and not in a .git folder; elsewhere it is refused with \"ask the user\". session-closeout step 3 says so.",
+   "tests": [
+    "tests/skills/script-fixes.test.mjs: remove-folder.mjs deletes a single file inside the temp folder only, and none in a .git folder"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "",
+   "windows_checks": [
+    "remove-folder.mjs --path on a log in %TEMP% that a running process holds open: expect a \"locked\" line"
+   ],
+   "options": []
+  },
+  {
+   "id": "R6-SK-WIN1-04",
+   "outcome": "fixed",
+   "commits": [
+    "remove-folder: the temp folder, the client's folder in it and the user's main folders are refused"
+   ],
+   "why": "refusal() also refuses the temp folder and above, the own client folder in it, the never-throw-away folders below home and OneDrive, the OneDrive folders and the own config dir; folders inside them still go. Whether pre-bash should ask for this script stays open for the owner.",
+   "tests": [
+    "tests/skills/script-fixes.test.mjs: remove-folder.mjs refuses the temp folder, this client's folder in it and the user's main folders, not what is inside"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [
+    "windows-dev-env reference.md, Deleting folders item 1: the short list of refusals in the first sentence now points to the full list later in the same item"
+   ],
+   "tradeoffs": "A TEMP/TMP override folder cannot be removed while TEMP still names it (it is the temp folder then); the variable must be restored first.",
+   "windows_checks": [
+    "--path \"%TEMP%\" and \"%TEMP%\\<client>\" in short (8.3) and long spelling: refused",
+    "--path on a Documents folder redirected into OneDrive: refused"
+   ],
+   "options": []
+  },
+  {
+   "id": "R6-SK-WIN1-05",
+   "outcome": "fixed",
+   "commits": [
+    "remove-folder: a throw-away clone in the temp folder goes also when it is named directly"
+   ],
+   "why": "The main-checkout refusal does not apply strictly inside the temp folder; the \"deleted\" line names the repository; the .git folder itself stays refused, and reference.md states the exemption.",
+   "tests": [
+    "tests/skills/script-fixes.test.mjs: remove-folder.mjs deletes a throw-away clone in the temp folder that is named directly, but not its .git folder",
+    "tests/skills/script-fixes.test.mjs: remove-folder.mjs refuses a repo, its .git folder and a bare repo named directly"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "",
+   "windows_checks": [
+    "--path on a fresh clone in %TEMP% (read-only pack files): deleted, exit 0"
+   ],
+   "options": []
+  },
+  {
+   "id": "R6-SK-WIN1-V1",
+   "outcome": "fixed",
+   "commits": [
+    "remove-folder: a linked worktree with uncommitted or branchless work is refused, named or below the folder"
+   ],
+   "why": "Outside the temp folder, every folder with a .git file is checked with git: uncommitted changes, commits on no branch, tag or remote, or a git failure refuse the whole path; only a missing git directory makes it a leftover. --allow-repos lets it go. SKILL.md, reference.md and the script header say so.",
+   "tests": [
+    "tests/skills/script-fixes.test.mjs: remove-folder.mjs refuses a linked worktree with work found nowhere else, also through the folder above it",
+    "tests/skills/script-fixes.test.mjs: remove-folder.mjs still deletes a worktree, a folder that only links to a repo, and a folder with clones inside the temp folder"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "Git-ignored files of a worktree are not checked (worktree.mjs does check them). One to two git calls per worktree found.",
+   "windows_checks": [
+    "a clean worktree with a node_modules junction that .gitignore names: git status stays empty and the folder goes",
+    "a worktree with core.autocrlf=true and no edits: not reported as uncommitted"
+   ],
+   "options": []
+  }
+ ],
+ "changed_skills": [
+  "program-ledger",
+  "progress-report",
+  "project-tasks",
+  "session-closeout",
+  "windows-dev-env"
+ ],
+ "needs_files": [],
+ "notes": "Scoped runs passed the gate: progress-report, script-fixes, long-run-skills, skill-pipeline, isolation/static, repo.test (repo.test needs git safe.directory in the copy of a linked worktree; without it its git ls-files tests fail). No every-session size grew; skill bodies +1129 bytes. No PowerShell file changed. reference.md refusal list: a later change that merges the two copies finds one full list in item 1. open-decisions.mjs must read the same ledger form (one state word per ID). Review round 1: both issues right and fixed in one commit; new test lines were red before it (M06r1-red), progress-report tests and the scoped gate pass (M06r1-green)."
+}

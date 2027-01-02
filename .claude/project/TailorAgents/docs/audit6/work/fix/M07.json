@@ -1,0 +1,96 @@
+{
+ "batch": "M07",
+ "findings": [
+  {
+   "id": "R6-SK-WEB-10",
+   "outcome": "fixed",
+   "commits": [
+    "licensed-asset-sourcing: a credits list has its own route without downloads, and the manifest carries author and credit text that ship with the product",
+    "licensed-asset-sourcing: the credits route also completes manifest rows that lack the author, license or credit text"
+   ],
+   "why": "Added the section 'Credits only (assets already in the project)', and step 6 now records author and the required credit text and says the credits are generated from the manifest and ship with the product. Eval 4 covers the credits request. Text only; the description is unchanged. Review repair: the route also takes rows that lack the author, the license or the asked credit text (manifests made by the earlier step 6 have neither author nor credit text); eval 4 asserts every row behind the credits, existing ones too.",
+   "tests": [
+    "core/skills/licensed-asset-sourcing/evals/evals.json eval 4 (not run: an eval needs a model run)"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "SKILL.md grows on demand only; no every-session text changed.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-WEB-12",
+   "outcome": "fixed",
+   "commits": [
+    "skill-authoring: the TailorAgents page names the packs for cloud sessions and the README places, and reads the description headroom from the test"
+   ],
+   "why": "The 7850 number is gone from the page and eval 1 (the test prints what is left; free characters in a commit before the skill's). packs.json with its two tests and both README places (table of skills by topic, bullet under 'What you get') are named. The bullet is asked only for a feature a user asks for by itself, because many skills have no bullet today.",
+   "tests": [
+    "core/skills/skill-authoring/evals/evals.json eval 1 assertions (not run: an eval needs a model run)"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [
+    "'shorten others only in a separate commit' stays, as 'in the same change, by shortening others in a commit before yours'; the self-set 7850 limit is dropped as the finding asks, the 8000 budget of tests/repo.test.mjs remains"
+   ],
+   "tradeoffs": "",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-WIN1-07",
+   "outcome": "fixed",
+   "commits": [
+    "windows-pc-diagnose: the report holds each start's measured boot time and what slowed it, and an unreadable boot log is never shown as empty"
+   ],
+   "why": "New section bootPerformance (Diagnostics-Performance 100, and 101 to 110 as a separate query), read 90 days back or -Days when longer; only name and delay fields are taken, not the program path. Without elevation an empty result is 'skipped', not 'ok with 0 items'. SKILL.md has the jq line, owner-steps.md the elevated run, eval 2 two assertions. The jq test now expects four quoted queries (was three) because the skill quotes one more.",
+   "tests": [
+    "tests/skills/windows-pc-diagnose.test.mjs: the boot log gives each start (event 100) and what slowed it (101 to 110), further back than -Days",
+    "the jq queries of the skill count the events, name the oldest and the newest time and print no message",
+    "a boot event has its durations or the slow part's name and delay, never its path (skipped here, Windows only)",
+    "without elevation an empty or unreadable boot log is skipped, never \"no slow start\" (skipped here, Windows only)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "One more section and up to 400 more events in an elevated report; skill body bytes grow, on demand only.",
+   "windows_checks": [
+    "changed without a Windows run: core/skills/windows-pc-diagnose/scripts/collect.ps1; run tests/skills/windows-pc-diagnose.test.mjs on Windows (its pwsh tests are skipped here)",
+    "run collect.ps1 without elevation: bootPerformance must be skipped with 'no boot events read without an elevated prompt' (or ok with events when the log is readable)",
+    "run collect.ps1 elevated and check the event field names, which are not verified on an installed PC: event 100 BootTime, MainPathBootTime, BootPostBootTime; events 101 to 110 Name, FriendlyName, TotalTime, DegradationTime; then run the fourth jq query of SKILL.md on that report and record the result"
+   ],
+   "options": []
+  },
+  {
+   "id": "R6-SK-WIN1-08",
+   "outcome": "fixed",
+   "commits": [
+    "windows-pc-diagnose: hardware and disk errors stand in the report, and the way from a blue screen to its driver and the memory test is written down",
+    "windows-pc-diagnose: the dump is copied beside the report, and a Windows or processor name in the analysis is not taken for the driver"
+   ],
+   "why": "systemEvents now also reads every WHEA-Logger event (no id list, so none is missed) and disk 7, 51, 153; Get-CrashEvent accepts a query without Id. owner-steps.md has the minidump, WinDbg (optional toolkit item, ask first; the dump is never uploaded, attached or printed) and mdsched steps, SKILL.md points there and forbids a driver change on a stop code alone, eval 1 asserts it. The first jq query now groups by provider and id, since an id alone does not tell a disk or WHEA event; the jq test's expected output was changed for that. Review repair: nt, ntkrnlmp.exe or a processor name in MODULE_NAME/IMAGE_NAME names no driver, with the next step (STACK_TEXT, further dumps, memory test); the dump is copied to the first report folder, path written out, because an elevated prompt can run as another account.",
+   "tests": [
+    "tests/skills/windows-pc-diagnose.test.mjs: the System queries include the hardware errors (WHEA) and the disk errors, so hardware shows beside a driver",
+    "the jq queries of the skill count the events, name the oldest and the newest time and print no message",
+    "runs without elevation, exits 0 and writes a report ... (new check that no WHEA or disk query is in notRead; skipped here, Windows only)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "A flood of corrected WHEA errors is capped at the newest 200 events of that provider.",
+   "windows_checks": [
+    "changed without a Windows run: core/skills/windows-pc-diagnose/scripts/collect.ps1; run it and check that systemEvents has no notRead entry for Microsoft-Windows-WHEA-Logger (queried without Id) or disk",
+    "check the owner steps on Windows: the Minidump copy from an elevated prompt (also one opened with another administrator account) into the first report folder, that the normal user can open the copy, WinDbg File > Open dump file with !analyze -v, and that the mdsched result stands in the System log under MemoryDiagnostics-Results"
+   ],
+   "options": []
+  }
+ ],
+ "changed_skills": [
+  "licensed-asset-sourcing",
+  "skill-authoring",
+  "windows-pc-diagnose"
+ ],
+ "needs_files": [],
+ "notes": "Scoped results: diagnosis, repo, isolation static, render-fresh and parity tests pass; pwsh tests are skipped on Linux. In a worktree the a6 wrapper makes the git-based tests of tests/repo.test.mjs fail with 'dubious ownership' (run M07-4); the rerun with safe.directory set in the scratch home passed (M07-5). Every-session numbers of the scorecard are unchanged; skill bodies +1813 B per client. One early shell command (a scripted test edit plus test run, deleting nothing) was refused by the harness safety check as unreadable; nothing ran and the edits were made with the editing tool. Later batch R6-X-GAPS-09 can add free space and load to the same report. Review round: scoped run M07-r1b-2 (repo, windows-pc-diagnose, isolation static, render-fresh, parity) 122 pass, 8 skip, 0 fail, gate passed; every-session numbers unchanged, skill bodies now +1909 B per client. The review issue on MODULE_NAME was confirmed against the Microsoft page of bug check 0x7E; the processor names come from the first review of this batch (same sentence). That first review also suggested printing one WHEA or disk message per id (corrected or fatal, which device); it is not in the review of this round and was left as is."
+}

@@ -1,0 +1,23 @@
+{
+  "batch": "H01",
+  "round": "r1b",
+  "verdict": "ok",
+  "issues": [
+    {
+      "finding": "R6-SK-DEPLOY-01",
+      "severity": "should",
+      "place": "core/skills/visual-safe-deploy/scripts/page-compare.mjs:75",
+      "problem": "Only the file name of --sitemap is kept, so a build sitemap in a subfolder (--sitemap <local>/el/sitemap.xml, a documented URL form) is held against the live site's top-level sitemap. Pages that are in the build, in another section's sitemap, are then reported as ONLY LIVE with exit 1; before the change this run passed. A sitemap that exists only below a folder (/sitemaps/pages.xml) is asked for at the live root, gets 404 and is never compared.",
+      "proof": "Trial H01-r1b-t1, live and build the same (/el/a and /en/a, each with /sitemap.xml, /el/sitemap.xml, /en/sitemap.xml): --sitemap http://127.0.0.1:4702/el/sitemap.xml prints '1/1 identical, 1 only on the live site (not a pass)' and 'ONLY LIVE: /en/a (not in the build's sitemap)', exit 1, though the build has /en/a. Without --sitemap the same sites give 2/2 identical, exit 0.",
+      "change": "When --sitemap is an http(s) address, take its whole path for the live one (new URL(options.sitemap).pathname after the live address); keep the file name only for a file path. Add the subfolder case to the new test."
+    },
+    {
+      "finding": "R6-S-PARITY-01",
+      "severity": "should",
+      "place": ".agents/project/DESIGN.md:69",
+      "problem": "The design record still says 'The global set-up wins on a PC (its repo-files.json silences the repo's hooks)'. Since this commit the session-start hook of Copilot and Codex and the OpenCode plugin write into the config dir there. AGENTS.md sends an agent to this section before it changes the area, so a later change could take the copy for a mistake and remove it.",
+      "proof": "launch.cjs main() calls prepareSkills() when hasGlobalSetup() is true and the event is session-start; docs/MANUAL.md lines 52 and 174 were changed from hooks to guards for the same reason, DESIGN.md was not.",
+      "change": "Say there: silences the repo's guards; the session start of Copilot, OpenCode and Codex still copies the skills' scripts into tailor-agents/skills, because these clients take the repo's copy of a skill. (DESIGN.md is outside the batch's file list: add it to needs_files.)"
+    }
+  ]
+}

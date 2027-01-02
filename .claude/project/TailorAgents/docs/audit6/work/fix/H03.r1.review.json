@@ -1,0 +1,31 @@
+{
+ "batch": "H03",
+ "round": "r1",
+ "verdict": "changes",
+ "issues": [
+  {
+   "finding": "R6-S-PWSH-02",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:6122 (credentialsPrinted, one-word branch) and 6375 (isKeptOutput)",
+   "problem": "Values that are kept, not printed, are now refused in PowerShell. Any statement that is one word with a $ in it counts as a lone string that prints, so the new credentialsOfSubstitutions call also fires for an assignment without blanks, a hashtable without blanks, an argument of a method call and an element of a list that stands on its own line. The finding says an assignment and a hashtable for -Headers stay free, DESIGN.md says text that goes to a variable or a program passes, and the fixer's own case $x = \"$($env:API_KEY)\" passes only because of its blanks. These are ordinary ways to hand a token on ($env:GH_TOKEN=\"$(gh auth token)\" before gh or npm). The result file lists none of them under verdict_changes.",
+   "proof": "Trials logs/H03r1-t2.log and H03r1-t3.log (results in scratch/out/H03r1-t2/r.txt and H03r1-t3/r.txt), claude render, hook at the base: exit 0 and silent; hook at HEAD: exit 2 'prints credentials into the chat': $env:GH_TOKEN=\"$(gh auth token)\"; gh api user ; $x=\"Bearer $(gh auth token)\" ; [string]$x=\"Bearer $(gh auth token)\" ; $a['b']=\"Bearer $(gh auth token)\" ; $url=\"https://x:$(gh auth token)@github.com/a/b.git\" ; $x=\"$(docker inspect web)\" ; $x=@\"<newline>k $env:API_KEY<newline>\"@ ; $h=@{Authorization=\"Bearer $(gh auth token)\"}; irm https://example.com -Headers $h ; $c.Headers.Add('Authorization',\"Bearer $($env:API_TOKEN)\") ; $a = @(<newline> '-H'<newline> \"Authorization: Bearer $(gh auth token)\"<newline>) followed by curl.exe @a https://example.com ; the same list with commas at the line ends ; curl.exe @(<newline>'-H'<newline>\"x $(gh auth token)\"<newline>) https://example.com ; $a = '-H',<newline> \"Authorization: Bearer $(gh auth token)\". The same commands with blanks or on one line are silent at HEAD. In the multi-line @( ) list even the plain \"Authorization: Bearer $env:API_KEY\" passes at HEAD, only the $( ) form is refused.",
+   "change": "Before a one-word statement counts as printed, leave out what keeps the value: a word that starts with an assignment target ($x=, $env:X=, [type]$x=, $a.b=, $a['b']=, += too; the value may be a string, a here-string, @{ } or @( )), and a string that is an element inside @( ), ( ) or @{ } of an assignment or an argument, also after a line break, ; or a trailing comma. For a method call ($c.Headers.Add('a',\"...\")) judge at least $( ) as before the change, with [Console]::Write and WriteLine still refused. Add the commands of the proof as expect 0 cases, beside expect 2 for \"$($env:API_KEY)\", @(\"$($env:API_KEY)\") printed on its own if the base refuses its plain form, and $x='a'; \"$($env:API_KEY)\"."
+  },
+  {
+   "finding": "R6-S-PWSH-02",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:6078 (credentialsPrintedBy)",
+   "problem": "Checks that print only True or False inside a Write-Host text were silent and are now refused when they start with ! or with a ( ), or compare a .NET read. The batch note asks for one rule with the True/False forms free; only [bool], [string]::IsNullOr..., -not and $null -ne are. The result file names two of them as accepted.",
+   "proof": "Trials logs/H03r1-t1.log and H03r1-t2.log, base exit 0, HEAD exit 2: Write-Host \"key set: $(!$env:API_KEY)\" ; $(!!$env:API_KEY) ; $(($env:API_KEY) -ne $null) ; $((gh auth token) -ne '') ; $([Environment]::GetEnvironmentVariable('API_KEY') -ne $null). Silent beside them: $($env:API_KEY -ne $null), $(-not $env:API_KEY), $([bool]$env:API_KEY).",
+   "change": "In credentialsPrintedBy, next to the [string]::IsNullOr test, return [] for a statement whose whole text is !, !! or -not before one value, and for a command in ( ) or a .NET read that a comparison (-eq, -ne, -match, -like and their c and i forms) follows. Add the five forms as expect 0 cases."
+  },
+  {
+   "finding": "R6-S-FAILOPEN-01",
+   "severity": "should",
+   "place": ".agents/project/DESIGN.md:70, docs/CLIENT-FACTS.md:251, clients/codex/files/hooks/codex-adapter.mjs:5-8",
+   "problem": "The texts an agent reads before it changes the adapters still say the opposite of the new behaviour: DESIGN's note on the other clients inside repos names TAILOR_AGENTS_REPO_CONFIG as what the launcher sets and not AGENT_SHELL_DIALECT, CLIENT-FACTS says to decide the dialect from client.json shellDialect and not from tool_name, and the head comment of the Codex adapter says that every shell call goes to pre-bash as PowerShell and that any other shell is refused.",
+   "proof": "CLIENT-FACTS.md:251 'Shell tool is called `Bash` but runs PowerShell: decide the dialect from `client.json.shellDialect`, not from `tool_name`.' With AGENT_SHELL_DIALECT=posix inputDialect() takes the tool name. git show 195d8a0 touches none of the three texts.",
+   "change": "Add to DESIGN.md:70 that the launcher sets AGENT_SHELL_DIALECT=posix off Windows, so pre-bash and both adapters read bash there and Codex takes bash, sh and zsh; add 'on Windows; a repo's launcher off Windows sets AGENT_SHELL_DIALECT=posix' to CLIENT-FACTS.md:251 and to the head comment of the adapter."
+  }
+ ]
+}

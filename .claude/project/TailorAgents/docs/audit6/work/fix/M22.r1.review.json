@@ -1,0 +1,23 @@
+{
+ "batch": "M22",
+ "round": "r1",
+ "verdict": "changes",
+ "issues": [
+  {
+   "finding": "R6-SK-RUN1-04",
+   "severity": "must",
+   "place": "clients/claude/files/skills/worktree-item-pipeline/scripts/item-pipeline.js:116",
+   "problem": "The fix round still demands a test whatever the keys say. fixPrompt keeps \"red-then-green for missed defects\" without the condition that implPrompt and reviewPrompt got, and the precedence sentence in RULES (line 62) says a key wins over \"the METHOD and review texts\" only, so the fix text is not covered. With tests=off one prompt says both \"write no new test and demand no test and no red run\" and \"red-then-green\": the scenario of the finding, left at one of its places.",
+   "proof": "By reading, no trial: git diff <base>..HEAD touches implPrompt and reviewPrompt but not fixPrompt; fixPrompt starts with ${RULES}. The new test in tests/claude/config.test.mjs approves in the first review, so the Fix phase never runs and its prompt is not checked.",
+   "change": "fixPrompt: \"red-then-green for missed defects (unless TEST SETTINGS say otherwise)\"; RULES: \"wins over the METHOD, review and fix texts\". In the new test let the first review reject with one major problem and check the Fix prompt too."
+  },
+  {
+   "finding": "R6-SK-RUN1-04",
+   "severity": "should",
+   "place": "core/skills/parallel-helpers/SKILL.md:93",
+   "problem": "Step 4.1 orders a review of every part before its merge and lets review-kind decide which, but review-kind names only the kind, never the moment. With flow=batch or review_at=end the owner asked for one review over the whole diff, with review_at=push for one before the push; the lead who follows the step then reviews each part and the whole again.",
+   "proof": "By reading: core/scripts/workflow.mjs decideReview uses values.review, review_small and the changes; review_at is read only for --range (isOnlyReviewAtPush). core/rules/global.md:6-7 and core/skills/workflow/references/change-settings.md:55-58 place the review of flow=batch, end and push after the last task or before the push.",
+   "change": "Add the condition in the same sentence, for example: \"Before the merge (flow=batch or review_at=end: once over all parts after the last merge; review_at=push: gated-ship does it), give it the review ...\", and keep the test's pattern in step."
+  }
+ ]
+}

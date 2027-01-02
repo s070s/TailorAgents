@@ -1,0 +1,31 @@
+{
+ "batch": "L13",
+ "round": "r1",
+ "verdict": "changes",
+ "issues": [
+  {
+   "finding": "R6-SK-DOM-11",
+   "severity": "must",
+   "place": "core/skills/tailor-cv/SKILL.md:13",
+   "problem": "The letter-only path runs \"steps 0 to 5\", and step 0 now holds the new order of R6-SK-DOM-10 to turn a .pdf master into a .docx and, without Word, to ask for the master's .docx. A letter, messages or interview prep need only the CV's text, which step 1 reads from the PDF with pdftotext.",
+   "proof": "SKILL.md:13 \"steps 0 to 5 and the matching part of step 9, as text; no CV is built\"; SKILL.md:33-34 \"A `.pdf` master needs Word to become a `.docx`: ... convert it (step 7) into scratch before the interview; no Word -> ask in the same message for the master's `.docx`\", with no exception. Case: \"write a cover letter for this posting, my CV is attached\" with a PDF CV and only LibreOffice: the agent asks for a .docx it does not need; with Word it runs a conversion (limit 240 s) that nothing uses.",
+   "change": "Limit the step 0 line to runs that build a CV, for example: \"A CV is to be built from a `.pdf` master: that needs Word. ...\", or say in the letter-only paragraph that the .pdf conversion of step 0 is left out."
+  },
+  {
+   "finding": "R6-SK-DOM-11",
+   "severity": "must",
+   "place": "core/skills/tailor-cv/SKILL.md:13",
+   "problem": "The letter-only path drops the clean-up of step 10. Step 0 creates the scratch folder and step 1 draws the CV's pages into it, but the paragraph names only steps 0 to 5 and part of step 9; step 10 appears only for the case that the user wants a file, and only for its report.",
+   "proof": "SKILL.md:13-14 \"steps 0 to 5 and the matching part of step 9, as text ... The user wants a file: one, ... and step 10 reports that file only\" against step 10 \"Delete this run's scratch folder, only this one, also when the user ends the run early (it holds CV pages and private notes)\". An agent that follows the listed steps for a letter as text ends with pictures or a PDF of the CV left in the temp folder.",
+   "change": "Name the clean-up for both cases, for example: \"steps 0 to 5, the matching part of step 9, as text, and the clean-up of step 10\"."
+  },
+  {
+   "finding": "R6-SK-DOM-10",
+   "severity": "should",
+   "place": "core/skills/tailor-cv/SKILL.md:33",
+   "problem": "\"once it is there, convert it\" is unclear: after \"needs Word to become a .docx\" the word \"it\" reads as Word, as the .docx or as the master. The line also does not say how the agent sees that Word is missing; the finding's fix named the sign (exit 1 of convert.ps1).",
+   "proof": "Text: \"A `.pdf` master needs Word to become a `.docx`: once it is there, convert it (step 7) into scratch before the interview; no Word -> ask in the same message for the master's `.docx`.\" Finding's fix: \"convert it now (step 7) into scratch; exit 1 -> ask in the same message for the master's `.docx`\".",
+   "change": "For example: \"convert the master now (step 7) into scratch, before the interview; exit 1 because Word is missing -> ask for the master's `.docx` in the message above.\" Can go into the same edit as the first issue."
+  }
+ ]
+}

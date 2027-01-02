@@ -1,0 +1,47 @@
+{
+ "batch": "M10",
+ "findings": [
+  {
+   "id": "R6-X-GAPS-03",
+   "outcome": "fixed",
+   "commits": ["debug-protocol: a live system that is down or wrong is brought back with the owner's yes before the cause is searched"],
+   "why": "One bullet before the bug bullet, as in better_fix: save logs, time and last deploy, offer the quickest way back and do it only with the yes, check live, then search the cause. The pointer to visual-safe-deploy step 10 is optional to the sentence, so it works where that skill is not installed. The sentence on leaked keys is left out (owned by another finding). Description unchanged.",
+   "tests": ["tests/repo.test.mjs (every render, all pass)"],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "The skill body grows by 311 B, loaded only when the skill is used; no every-session number changes.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-X-OVERLAP-02",
+   "outcome": "fixed",
+   "commits": ["worktree-item-pipeline: OpenCode, Copilot and Codex give the integration to an agent that may change files, never to the reviewer"],
+   "why": "The slot worktree-item-pipeline-2 of the three clients now says implementer, review = reviewer, integrate = the general agent of the client (OpenCode general, Copilot general-purpose, Codex the default agent) when it runs on the strongest model on this PC, else the main session, never reviewer, planner or releaser. The rule that the integrator never runs below the reviewer tier is kept as that model condition. Claude's slot is unchanged. The parallel-helpers slots and the helper descriptions belong to the related findings of other batches and were not touched.",
+   "tests": ["tests/repo.test.mjs", "tests/skills/long-run-skills.test.mjs", "tests/render-fresh.test.mjs"],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": ["'review and integrate = reviewer tier' is now in the same slot as 'review = reviewer' and 'integrate = <general agent> when it runs on the strongest model on this PC, else the main session'"],
+   "tradeoffs": "About 150 B more per client in a skill body loaded only with the skill.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-X-SCRIPTS-01",
+   "outcome": "fixed",
+   "commits": ["stop-stale-processes: the script finds the hooks in the config dir where the skills are kept elsewhere, as in Codex"],
+   "why": "The script takes the first of: the folder above skills/, the client's config-dir variable, its default config dir, that holds hooks/cc/lib.js; none gives one plain line and exit 1. The same lookup also serves the per-repo set-up, whose skills lie in <config dir>/tailor-agents/skills.",
+   "tests": ["tests/skills/stop-stale-processes.test.mjs: installed as the manifest places it", "hooks that are not beside the skills are found in the config dir the client's variable names", "without hooks anywhere the script says so in one line and exits 1"],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "",
+   "windows_checks": ["changed without a Windows run: core/skills/stop-stale-processes/scripts/stale-processes.mjs, on an installed Codex run the list command (no option) and check that it lists instead of ending with a module error"],
+   "options": []
+  }
+ ],
+ "changed_skills": ["debug-protocol", "stop-stale-processes", "worktree-item-pipeline"],
+ "needs_files": [],
+ "notes": "debug-protocol has no evals; none added here (the live-outage eval from test_idea can go into the evals file that the batch for R6-SK-QUAL1-06 creates; that batch edits the same bullet list). Scoped runs: the four 'Git Bash's table unreadable' tests fail at the base and still do. In the worktree copy the git-using repo tests need git safe.directory; with it repo, render-fresh and parity tests pass (102 pass, 1 skip). Scorecard: no every-session number grows."
+}

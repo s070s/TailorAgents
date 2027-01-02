@@ -1,0 +1,15 @@
+{
+ "batch": "M10",
+ "round": "r1",
+ "verdict": "ok",
+ "issues": [
+  {
+   "finding": "R6-X-OVERLAP-02",
+   "severity": "should",
+   "place": "clients/opencode/phrases.json:206, clients/copilot/phrases.json:190, clients/codex/phrases.json:90",
+   "problem": "The neighbouring slot worktree-item-pipeline-3 still says without condition that the coordinator starts one integrator per item as a subagent. The new slot -2 gives the integration to the main session when the general agent does not run on the strongest model, so the same rendered SKILL.md has two answers for that case.",
+   "proof": "Rendered skill, line 29: \"integrate = ... else the main session\"; Tools table, line 56: \"the coordinator starts one implementer, one reviewer and one integrator per item as subagents\". On a PC whose general agent runs on a weaker model, following line 56 starts the integrator below the level line 29 asks for.",
+   "change": "In slot -3 of the three clients: \"the coordinator starts one implementer and one reviewer per item as subagents (OpenCode: with the `subagent` tool; Codex: `spawn_agent`), and the integrator as named under Stages, using the briefs above\"."
+  }
+ ]
+}

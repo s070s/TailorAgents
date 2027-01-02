@@ -1,0 +1,11 @@
+# Accepted guard-check lines (each goes into STATUS.md at the wave gate)
+- H01: `more skips: tests/skills/skill-scripts.test.mjs`. One new test (page-compare, live sitemap) skips when no browser is installed, the same condition as the five browser tests beside it (`noBrowserHere`). No existing test gained a skip.
+- M07: `more skips: tests/skills/windows-pc-diagnose.test.mjs`. Two new tests (boot events) skip when PowerShell is missing, the same condition (`pwshMissingReason`) as the tests beside them. No existing test gained a skip.
+- M05 (scan): `core/skills/tech-guides/games/godot.md:110` holds a Godot scene tree path (root node, then a name), not a folder of this container.
+- M09: `more skips: tests/skills/long-run-skills.test.mjs` and `tests/skills/skill-scripts.test.mjs`. Four new tests skip when Python or bash is missing (`noPython()`, `bashPath`), the same conditions as the tests beside them. No existing test gained a skip.
+- L08: `more skips: tests/core/re-scripts.test.mjs`. One new test (triage.py, PyInstaller) skips when Python is missing (`SKIP_REASON`), the same condition as the tests beside it. No existing test gained a skip.
+- L03: `more skips: tests/core/re-verify.test.mjs`. One new test skips when Python is missing (`PYTHON_CASES_SKIP`), as the tests beside it. `more skips: tests/repo.test.mjs`: no skip at all; the new test that refuses a skip option without a reason holds the word in its own code.
+- L03 (scan): `tests/repo.test.mjs:136` and `:137` hold invented sample PC names for the new test of the PC name pattern.
+- M13: `more skips: tests/install/shared-plugins.test.mjs`. Two new installer tests skip when PowerShell is missing (`noPwsh`), as every test of that file. No existing test gained a skip.
+- L13: `more skips: tests/skills/tailor-cv-convert.test.mjs`. One new test skips when PowerShell is not installed, as the tests beside it. No existing test gained a skip.
+- M13 (renamed tests): 14 tests of `tests/core/workflow.test.mjs` ("review-kind: <path> is a risky path") now name the new risk group "login, secrets and payments" in place of "guard and hook code". The paths stay risky; the same assertions run under the new names.

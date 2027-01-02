@@ -1,0 +1,31 @@
+{
+  "batch": "M13",
+  "round": "r1",
+  "verdict": "changes",
+  "issues": [
+    {
+      "finding": "R6-SK-GIT-01",
+      "severity": "must",
+      "place": "core/skills/gated-ship/scripts/gated-push.mjs:98",
+      "problem": "CANNOT_FAIL matches only the start of the segment in front of a \";\" or line break, so on /bin/sh a segment that begins with echo, printf, true, :, export, set or unset and goes on with \"&& <check>\" counts as one that cannot fail. The hidden failure of the finding is still pushed in an ordinary form. unseenFailure in core/scripts/git-bash.mjs refuses the same lines (it accepts only a single command there), so the comment \"The limits of unseenFailure\" is also not true here.",
+      "proof": "Run M13r1-probe (logs/M13r1-probe.log), on a scratch repo: gated-push.mjs --step 'export CI=1 && node -e \"process.exit(3)\"; echo done' prints PASS exit=0, \"pushed\":true, and origin/main moved to the failing commit; --step 'echo start && node -e \"process.exit(3)\"; echo done' prints \"all checks passed\". 'true && T; U', 'set -e && T; echo d', 'unset X && T; echo d' and 'echo $(T); U' also return null from hidingSeparator, while unseenFailure returns \";\" for each (scratch/M13r1/probe.mjs).",
+      "change": "Let CANNOT_FAIL match only a whole segment that is one single command: after the name no \"&&\", \"||\", \"|\" or backtick (the stand-in for $(...)), for example (?:echo|printf|true|:|export|set|unset)(?![\\w./-])[^&|`]*$. Add 'export CI=1 && <failing>; <passing>' and 'echo start && <failing>; echo done' to the hidden list of tests/skills/gated-push.test.mjs (sh part); 'echo start; <check>' and 'export CI=1; <check>' stay accepted."
+    },
+    {
+      "finding": "R6-H-BODY-01",
+      "severity": "must",
+      "place": "core/scripts/workflow.mjs:234",
+      "problem": "The new group is labelled \"login, secrets and payments\", change-settings.md:51 now lists \"login\" as a built-in risky path and the commit subject says login code is in the group, but no login word is in SECURITY_NAME_WORDS or the folder pattern. A small change of a login page outside an auth/ folder is still a self-review, which is the case of the finding (login without an independent review), and the reference text is not true.",
+      "proof": "Run M13r1-rk (logs/M13r1-rk.log), review-kind with the default settings: src/login.ts, src/LoginForm.tsx and src/signin.ts each give \"self: 1 changed lines in 1 file (limit 80), no risky path\"; src/auth/login.ts, src/upload.ts and src/Payment.cs give \"agent\". The new test rows hold login only as src/auth/login.txt, which the auth/ folder matches.",
+      "change": "Add the login words to SECURITY_NAME_WORDS (login, logins, logon, signin) and login to the folder pattern, with the rows src/login.ts and src/LoginForm.tsx in RISKY_CASES."
+    },
+    {
+      "finding": "R6-SK-GIT-01",
+      "severity": "should",
+      "place": "core/skills/gated-ship/scripts/gated-push.mjs:93",
+      "problem": "On /bin/sh \"|| cat <log>\", \"|| tail <log>\" and \"|| head <log>\" are accepted, although they end with 0 after a failing check; the cmd.exe list has the counterpart (type), and land.mjs and heavy.mjs refuse these three through unseenFailure. The same check gives two verdicts, against the comment that the limits are the same.",
+      "proof": "Run M13r1-probe: --step 'node -e \"process.exit(3)\" || cat a' prints PASS exit=0 and \"dry run: all checks passed\"; unseenFailure returns \"|| cat\" for the same line.",
+      "change": "Add cat, tail and head to SWALLOWER.sh and one of them to the hidden list of the test."
+    }
+  ]
+}

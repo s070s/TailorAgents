@@ -1,0 +1,15 @@
+{
+ "batch": "H02",
+ "round": "r2",
+ "verdict": "ok",
+ "issues": [
+  {
+   "finding": "R6-C-AUD5A-02",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:5823 (blockMembers)",
+   "problem": "New false block from the repair that fix/H02.json does not list: a secret that a block keeps in a variable and only hands to a program counts as printed, because every later read of the variable counts as shown. The refusal then says that the command prints credentials into the chat, which is not so. DESIGN.md:39 leaves text that goes to a program free.",
+   "proof": "trial H02r2-t1, claude render, batch base | before the repair (e66b3de) | now: aws secretsmanager get-secret-value --secret-id x | ConvertFrom-Json | ForEach-Object { $p = $_.SecretString; docker login -u me -p $p example.com } is free | free | blocked. The direct form { docker login -u me -p $_.SecretString example.com } is free | blocked | blocked, also not listed. Free beside them: (... | ConvertFrom-Json).SecretString | docker login --password-stdin.",
+   "change": "List both forms in verdict_changes and tradeoffs of fix/H02.json, with the free form (.SecretString | docker login --password-stdin). No code change is needed."
+  }
+ ]
+}

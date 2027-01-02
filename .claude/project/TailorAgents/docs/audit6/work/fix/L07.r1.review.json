@@ -1,0 +1,40 @@
+{
+ "batch": "L07", "round": "r1", "verdict": "changes",
+ "issues": [
+  {
+   "finding": "R6-SK-QUAL1-11", "severity": "must",
+   "place": "core/skills/audit/references/areas.md:3-12; core/skills/audit/SKILL.md:20",
+   "problem": "The agent is now told to read only the head of areas.md and then the sections of the chosen domains, but the head does not say which number is which domain. A request by name (\"audit the legal side\", \"UX 7\", \"accessibility\") cannot be mapped to a section from the head, and \"Print which domains and areas it left out\" has no names to print. Before the change the whole file was read, so the headings were known.",
+   "proof": "Lines 1-13 name domains only by number in the auto rule; the names stand only in the 14 `## ` headings (lines 14-278). A search of the head for legal, accessib, complaint or operations finds nothing, while line 3 says a domain may be named \"by its number or name\".",
+   "change": "Give the head the map at low cost: one sentence such as: `rg -n \"^## \" <this file>` lists the 14 domains with their lines; or put the 14 names beside their numbers in the head."
+  },
+  {
+   "finding": "R6-SK-QUAL1-11", "severity": "must",
+   "place": "core/skills/audit/references/areas.md:10; core/skills/audit/SKILL.md:20",
+   "problem": "The same read rule now stands in two files, in two versions that already differ: SKILL.md says to read the sections of the chosen domains, areas.md repeats that and then says the auto rows of domains 5, 9 and 11 to 14 need no whole section.",
+   "proof": "SKILL.md:20 \"Read that file's head (above its first `## `), then only the sections of those domains.\" and areas.md:10 \"Read this head, then only the `## ` sections of the chosen domains.\"",
+   "change": "Keep the rule in SKILL.md (it must be known before the file is opened) and cut the first sentence of areas.md:10; keep there only the line on the rows of domains 5, 9 and 11 to 14."
+  },
+  {
+   "finding": "R6-SK-QUAL1-11", "severity": "should",
+   "place": "core/skills/audit/references/areas.md:10",
+   "problem": "The rg command names `areas.md` without a folder. An audit runs in the project's folder, so the command as written finds no such file.",
+   "proof": "`rg ... areas.md` works only with the skill's references folder as working directory; audit/SKILL.md section 5 writes its own script path with the skills-dir slot for this reason.",
+   "change": "Write the path as the skill does elsewhere (`{{agents:skills-dir}}/audit/references/areas.md`) or say \"<this file>\"."
+  },
+  {
+   "finding": "R6-X-GAPS-08", "severity": "should",
+   "place": "core/skills/tech-guides/cross-cutting/ux-ui-accessibility.md:63",
+   "problem": "`AutomationLiveSetting` on a WinForms label is the name of the enum type, not of the property. The property is `LiveSetting`, so code written from this rule does not compile.",
+   "proof": "The .NET API reference for System.Windows.Forms.Label has `public AutomationLiveSetting LiveSetting { get; set; }` and no property AutomationLiveSetting. The sample on the cited what's-new page writes `label1.AutomationLiveSetting`, which disagrees with the API reference.",
+   "change": "Write \"`LiveSetting` on a WinForms label\" and cite the API page https://learn.microsoft.com/dotnet/api/system.windows.forms.label.livesetting beside or instead of the what's-new page."
+  },
+  {
+   "finding": "R6-X-GAPS-08", "severity": "should",
+   "place": "core/skills/tech-guides/cross-cutting/ux-ui-accessibility.md:3",
+   "problem": "The header says the Apple docs were \"checked 2027-01\", but the fixer could not read that page.",
+   "proof": "fix/L07.json, tradeoffs of this finding: \"the Apple page loads only its title without JavaScript, so its content was not read\".",
+   "change": "Leave Apple out of the checked list, or say in the header that the Apple page was not read."
+  }
+ ]
+}

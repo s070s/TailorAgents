@@ -1,0 +1,125 @@
+{
+ "batch": "L03",
+ "findings": [
+  {
+   "id": "R6-S-PARITY-10",
+   "outcome": "fixed",
+   "commits": [
+    "reverse-engineer: parity.py and re_workspace.py work below the client's own temp folder when --temp-name is left out",
+    "reverse-engineer: the Ghidra folder test gives the source script a temp name, so it makes no folder named after the unfilled slot"
+   ],
+   "why": "Both scripts now take their default temp name from the temp-name slot, in the constant and in the help and header texts. The source-run tests of re-verify.test.mjs now run rendered copies, and a new test runs both scripts without --temp-name in all four renders (before the fix: the opencode render made <temp>/claude). The static.test.mjs idea was not added: the behaviour test covers both scripts in every render. A second test that runs the source script (re-scripts.test.mjs, the Ghidra folder test) had been left without --temp-name: it worked in a folder named after the unfilled slot, whose colon Windows does not take. It now passes --temp-name and checks the folder it got.",
+   "tests": [
+    "tests/core/re-verify.test.mjs: parity run and re_workspace init without --temp-name work below the temp folder of their own client",
+    "tests/core/re-scripts.test.mjs: re_workspace.py init makes the Ghidra project folder in the scratch folder (R4-SKREB-11), red before with the slot as the folder name"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "The source scripts can no longer be run unrendered without --temp-name (they would make a folder named after the slot), as with other slotted scripts.",
+   "windows_checks": [
+    "run tests/core/re-scripts.test.mjs and re-verify.test.mjs on Windows (the folder-name failure was reasoned from the colon, not run)"
+   ],
+   "options": []
+  },
+  {
+   "id": "R6-S-PRIVATE-04",
+   "outcome": "fixed",
+   "commits": [
+    "HANDOFF: the private CV repo and its skill are named by what they are",
+    "HANDOFF: the CV skill that stayed is said to be in the private CV repo"
+   ],
+   "why": "The HANDOFF entry of 2026-12-31 19:05 now says 'the private CV repo' and 'its CV skill'; no other tracked file held either name. The last sentence of that line, which had lost the repo it spoke of, names the private CV repo again.",
+   "tests": [
+    "git grep for both names finds nothing"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "",
+   "windows_checks": [
+    "on the PC: add the private CV repo's name and its CV skill's name to <git dir>/info/private-names (the names are in HANDOFF.md history before this commit)"
+   ],
+   "options": []
+  },
+  {
+   "id": "R6-S-TEXT-06",
+   "outcome": "fixed",
+   "commits": [
+    "HANDOFF: an entry for the repo set-up of all four clients, the spec template and the task plans"
+   ],
+   "why": "One short entry at the top of HANDOFF.md names the repo set-up for all four clients, project-spec's template and the task plans. It states the push only from the origin/main ref of this clone (e0fc6a5) and says test runs, PC installs and a real cloud run are not recorded. The close-out entry of this audit should extend it instead of adding a second one for the same commits.",
+   "tests": [
+    "text only; compared with git log d9cebcc..e0fc6a5"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-S-PRIVATE-02",
+   "outcome": "fixed",
+   "commits": [
+    "records: a PC is named by what it is, and no tracked file outside tests/ may hold a CPU model or a default PC name",
+    "records: the default name of a laptop, LAPTOP- and eight characters, counts as the network name of a PC"
+   ],
+   "why": "The PC name in PLAN.md and the CPU model in six task files are replaced by a description; HANDOFF.md's core count stays. repo.test.mjs now matches CPU models that end in a letter and a digit, adds a case-sensitive default PC name pattern, and runs both over every tracked file outside tests/; the GitHub owner stays limited to core/ and clients/. tasks.mjs check is ok. Git history still holds the old values (rewriting it is the owner's call). The default name is 15 characters in all, so the pattern takes seven after DESKTOP- and eight after LAPTOP- (the finding said seven for both, which missed every laptop); samples of both lengths are pinned, and no tracked file outside tests/ matches the wider pattern.",
+   "tests": [
+    "tests/repo.test.mjs: no tracked file outside tests/ names a CPU model or the network name Windows gave a PC"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-S-TESTS-11",
+   "outcome": "fixed",
+   "commits": [
+    "tests: every skip option says why, and a check refuses a bare condition"
+   ],
+   "why": "The bare skip options now carry a reason, including two in tests/isolation/static.test.mjs, and a new check in repo.test.mjs refuses a skip value that is a comparison or a negation with no && or ?. The affected tests of pre-bash, sweep and land were run by name and report their reasons.",
+   "tests": [
+    "tests/repo.test.mjs: no skip option is a bare condition, so a run says why a test was skipped",
+    "tests/repo.test.mjs: the skip check flags a comparison or a negation without a reason, and no named or explained one"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-S-TEXT-02",
+   "outcome": "fixed",
+   "commits": [
+    "README: the tables name every skill and every installer and tools file, and a test keeps them complete"
+   ],
+   "why": "exact-enumeration is in the skill table, the installer/tools table has rows for repos.ps1, toml-unset.mjs, repo-git.mjs and repo-settings.mjs, and the core/skills/ line says SKILLS-INDEX.md is not a list of all skills. A new test looks for each skill folder and each installer/ and tools/ entry in its own README table.",
+   "tests": [
+    "tests/repo.test.mjs: the README tables name every skill and every file of installer/ and tools/"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "",
+   "windows_checks": [],
+   "options": []
+  }
+ ],
+ "changed_skills": [
+  "reverse-engineer"
+ ],
+ "needs_files": [
+  "tests/isolation/static.test.mjs (two bare skip options got a reason; the new check would fail without it)",
+  "tests/core/re-verify.test.mjs (test file of the changed scripts)",
+  "tests/core/re-scripts.test.mjs (the other test that runs the source re_workspace.py)"
+ ],
+ "notes": "No .ps1 changed. tests/repo.test.mjs fails in a6-test.sh's plain files mode in this worktree with git 'dubious ownership', so it was run through --cmd with safe.directory set, and gate-compare read that run's ndjson. pre-bash, sweep and land test files were not run whole (only skip texts changed; the affected tests were run by name). Fix round: both new checks seen red first (log L03-fx-red); re-scripts (L03-fx-3) and repo plus re-verify (L03-fx-2) pass the gate comparison."
+}

@@ -1,0 +1,34 @@
+{
+ "R6-C-REPOJS-V1": {
+  "route": "fix-here-win",
+  "why": "owner's answer 2027-01-02: option A; the settings merge of the installer is checked on Windows (OAP-AUD6-WIN)"
+ },
+ "R6-S-FAILOPEN-02": {
+  "route": "fix-here-win",
+  "why": "owner's answer 2027-01-02: option A; the Claude hook line is checked on Windows (OAP-AUD6-WIN)"
+ },
+ "R6-SK-GIT-06": {
+  "route": "fix-here",
+  "why": "owner's answer 2027-01-02: option B; the text fix is made, the strict check stays (accepted gap)"
+ },
+ "R6-SK-WIN1-12": {
+  "route": "fix-here",
+  "why": "owner's answer 2027-01-02: option A; the single editor is made"
+ },
+ "R6-C-AUD5B-07": {
+  "route": "fix-here",
+  "why": "owner's answer 2027-01-02: option A"
+ },
+ "R6-H-CLIENT-06": {
+  "route": "fix-here",
+  "why": "owner's answer 2027-01-02: option A"
+ },
+ "R6-H-CLIENT-08": {
+  "route": "fix-here",
+  "why": "owner's answer 2027-01-02: option A"
+ },
+ "R6-S-WIRED-03": {
+  "route": "fix-here-win",
+  "why": "owner's answer 2027-01-02: option A; the install test runs on Windows (OAP-AUD6-WIN)"
+ }
+}

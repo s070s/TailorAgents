@@ -1,0 +1,462 @@
+{
+ "R6-005": {
+  "state": "fixed",
+  "commit": "79304b9",
+  "note": "part left open: Windows session: let --remove-pc-copies (tools/install-repo.mjs removePcCopies) also clean tailor-agents/skills where repo-files.json exists, and let uninstall.ps1 remove these copies with the set-up"
+ },
+ "R6-007": {
+  "state": "fixed",
+  "commit": "f53d0a2",
+  "note": ""
+ },
+ "R6-023": {
+  "state": "fixed",
+  "commit": "0b8ae2d",
+  "note": ""
+ },
+ "R6-025": {
+  "state": "fixed",
+  "commit": "a390c4f",
+  "note": ""
+ },
+ "R6-026": {
+  "state": "fixed",
+  "commit": "adb6536",
+  "note": ""
+ },
+ "R6-046": {
+  "state": "fixed",
+  "commit": "1bbeb59 449ee10",
+  "note": ""
+ },
+ "R6-105": {
+  "state": "fixed",
+  "commit": "309e442",
+  "note": ""
+ },
+ "R6-096": {
+  "state": "fixed",
+  "commit": "2309d8b 1bebe46",
+  "note": ""
+ },
+ "R6-101": {
+  "state": "fixed",
+  "commit": "dbd48b3",
+  "note": ""
+ },
+ "R6-102": {
+  "state": "fixed",
+  "commit": "92ee998",
+  "note": ""
+ },
+ "R6-097": {
+  "state": "fixed",
+  "commit": "2f539e7",
+  "note": ""
+ },
+ "R6-117": {
+  "state": "fixed",
+  "commit": "664c160",
+  "note": ""
+ },
+ "R6-118": {
+  "state": "fixed",
+  "commit": "09593c2",
+  "note": ""
+ },
+ "R6-122": {
+  "state": "fixed",
+  "commit": "aff8366",
+  "note": ""
+ },
+ "R6-127": {
+  "state": "fixed",
+  "commit": "0bce286",
+  "note": ""
+ },
+ "R6-129": {
+  "state": "fixed",
+  "commit": "1529e1b",
+  "note": ""
+ },
+ "R6-130": {
+  "state": "fixed",
+  "commit": "f7fc020",
+  "note": ""
+ },
+ "R6-074": {
+  "state": "fixed",
+  "commit": "c7d31bf",
+  "note": ""
+ },
+ "R6-075": {
+  "state": "fixed",
+  "commit": "db4fc02 3af1609",
+  "note": ""
+ },
+ "R6-076": {
+  "state": "fixed",
+  "commit": "f5d2562",
+  "note": ""
+ },
+ "R6-079": {
+  "state": "fixed",
+  "commit": "843bd2f a068904",
+  "note": ""
+ },
+ "R6-114": {
+  "state": "fixed",
+  "commit": "34bf529 eb1f6ff",
+  "note": ""
+ },
+ "R6-115": {
+  "state": "fixed",
+  "commit": "0dfdd94",
+  "note": ""
+ },
+ "R6-120": {
+  "state": "fixed",
+  "commit": "68f100b",
+  "note": ""
+ },
+ "R6-121": {
+  "state": "fixed",
+  "commit": "4ddf1df 65afc64",
+  "note": ""
+ },
+ "R6-080": {
+  "state": "fixed",
+  "commit": "96ed0fc 4bb919e",
+  "note": ""
+ },
+ "R6-078": {
+  "state": "fixed",
+  "commit": "c53febd",
+  "note": ""
+ },
+ "R6-081": {
+  "state": "fixed",
+  "commit": "ec9d8b0 d9a5e5a",
+  "note": ""
+ },
+ "R6-082": {
+  "state": "fixed",
+  "commit": "6a13836 d36d5b1",
+  "note": ""
+ },
+ "R6-083": {
+  "state": "fixed",
+  "commit": "e87ab25 0f31b72",
+  "note": ""
+ },
+ "R6-086": {
+  "state": "fixed",
+  "commit": "7a5ab9a",
+  "note": ""
+ },
+ "R6-087": {
+  "state": "fixed",
+  "commit": "c943cfd c9c53f2",
+  "note": ""
+ },
+ "R6-091": {
+  "state": "fixed",
+  "commit": "f3a0436 6e53415",
+  "note": ""
+ },
+ "R6-089": {
+  "state": "fixed",
+  "commit": "6395d38 6afde38",
+  "note": ""
+ },
+ "R6-090": {
+  "state": "fixed",
+  "commit": "26ee327 71b61cd",
+  "note": ""
+ },
+ "R6-092": {
+  "state": "fixed",
+  "commit": "b8a4cc3 5b4efe4",
+  "note": ""
+ },
+ "R6-095": {
+  "state": "fixed",
+  "commit": "5e48b02",
+  "note": ""
+ },
+ "R6-001": {
+  "state": "fixed",
+  "commit": "dd36b5b 0bd5792",
+  "note": ""
+ },
+ "R6-003": {
+  "state": "fixed",
+  "commit": "e6bd02b e75a546",
+  "note": ""
+ },
+ "R6-002": {
+  "state": "fixed",
+  "commit": "243cc3f 37181e0 5f7dc22",
+  "note": ""
+ },
+ "R6-350": {
+  "state": "fixed",
+  "commit": "f621aa4",
+  "note": ""
+ },
+ "R6-351": {
+  "state": "fixed",
+  "commit": "b04d768",
+  "note": ""
+ },
+ "R6-352": {
+  "state": "fixed",
+  "commit": "ebf5a3d",
+  "note": ""
+ },
+ "R6-353": {
+  "state": "fixed",
+  "commit": "0bbbbb2",
+  "note": ""
+ },
+ "R6-354": {
+  "state": "fixed",
+  "commit": "9041699 b8007bf",
+  "note": ""
+ },
+ "R6-359": {
+  "state": "fixed",
+  "commit": "e7806d5",
+  "note": ""
+ },
+ "R6-356": {
+  "state": "fixed",
+  "commit": "617c0c4",
+  "note": ""
+ },
+ "R6-357": {
+  "state": "fixed",
+  "commit": "a7393e6",
+  "note": ""
+ },
+ "R6-358": {
+  "state": "fixed",
+  "commit": "08e962e",
+  "note": ""
+ },
+ "R6-414": {
+  "state": "open",
+  "commit": "",
+  "note": "The verified fix belongs in core/agents/finance-analyst.md, which is not among the batch files. The first proposal (a part in python-data.md plus a table row) is not usable: the guides have fixed ## headings, objective rules with an https source each and no procedures, and the description of tech-guides says it is for code, so it does not load for a data question. No change made."
+ },
+ "R6-109": {
+  "state": "fixed",
+  "commit": "12c4c07",
+  "note": ""
+ },
+ "R6-111": {
+  "state": "fixed",
+  "commit": "45175af 77672ca",
+  "note": ""
+ },
+ "R6-112": {
+  "state": "fixed",
+  "commit": "c96600f",
+  "note": ""
+ },
+ "R6-113": {
+  "state": "fixed",
+  "commit": "a3c6484",
+  "note": ""
+ },
+ "R6-128": {
+  "state": "fixed",
+  "commit": "0ce7e0e af14ba4",
+  "note": ""
+ },
+ "R6-132": {
+  "state": "fixed",
+  "commit": "ef0eec4",
+  "note": ""
+ },
+ "R6-250": {
+  "state": "fixed",
+  "commit": "e62ee99 d7356e1",
+  "note": ""
+ },
+ "R6-256": {
+  "state": "fixed",
+  "commit": "6217c3e 44388c0",
+  "note": ""
+ },
+ "R6-278": {
+  "state": "fixed",
+  "commit": "610d983",
+  "note": ""
+ },
+ "R6-254": {
+  "state": "fixed",
+  "commit": "d30d57c 9173bef",
+  "note": ""
+ },
+ "R6-273": {
+  "state": "fixed",
+  "commit": "4f0f3ad",
+  "note": ""
+ },
+ "R6-274": {
+  "state": "fixed",
+  "commit": "3697bd6",
+  "note": ""
+ },
+ "R6-016": {
+  "state": "fixed",
+  "commit": "2f8b265 f924d10",
+  "note": ""
+ },
+ "R6-077": {
+  "state": "fixed",
+  "commit": "88e177d 52f7989",
+  "note": ""
+ },
+ "R6-018": {
+  "state": "fixed",
+  "commit": "2d0fd92",
+  "note": ""
+ },
+ "R6-021": {
+  "state": "fixed",
+  "commit": "f7f7f81",
+  "note": ""
+ },
+ "R6-044": {
+  "state": "fixed",
+  "commit": "d3cc5c3 8a8eafb",
+  "note": ""
+ },
+ "R6-297": {
+  "state": "fixed",
+  "commit": "26948d2 ca6c836",
+  "note": ""
+ },
+ "R6-298": {
+  "state": "fixed",
+  "commit": "e37971b ca6c836 d3f8084",
+  "note": ""
+ },
+ "R6-299": {
+  "state": "fixed",
+  "commit": "7d51249",
+  "note": ""
+ },
+ "R6-300": {
+  "state": "fixed",
+  "commit": "a4a84aa",
+  "note": ""
+ },
+ "R6-292": {
+  "state": "fixed",
+  "commit": "50d2e3a",
+  "note": ""
+ },
+ "R6-302": {
+  "state": "fixed",
+  "commit": "c9413d6",
+  "note": ""
+ },
+ "R6-303": {
+  "state": "fixed",
+  "commit": "976eae0",
+  "note": ""
+ },
+ "R6-304": {
+  "state": "fixed",
+  "commit": "70b674f",
+  "note": ""
+ },
+ "R6-106": {
+  "state": "fixed",
+  "commit": "45138a2",
+  "note": ""
+ },
+ "R6-110": {
+  "state": "fixed",
+  "commit": "8c4e83a",
+  "note": ""
+ },
+ "R6-067": {
+  "state": "fixed",
+  "commit": "4bc7773 907f8a7",
+  "note": ""
+ },
+ "R6-068": {
+  "state": "fixed",
+  "commit": "d9262a5",
+  "note": ""
+ },
+ "R6-069": {
+  "state": "fixed",
+  "commit": "e27dd70",
+  "note": ""
+ },
+ "R6-070": {
+  "state": "fixed",
+  "commit": "1acb98c",
+  "note": ""
+ },
+ "R6-126": {
+  "state": "fixed",
+  "commit": "ff96bc4 0b3f575",
+  "note": ""
+ },
+ "R6-071": {
+  "state": "fixed",
+  "commit": "c158862",
+  "note": ""
+ },
+ "R6-072": {
+  "state": "fixed",
+  "commit": "bce1138",
+  "note": ""
+ },
+ "R6-293": {
+  "state": "fixed",
+  "commit": "05abd27",
+  "note": ""
+ },
+ "R6-328": {
+  "state": "fixed",
+  "commit": "6ceaf32 bc603ed",
+  "note": ""
+ },
+ "R6-411": {
+  "state": "fixed",
+  "commit": "7e62ab3 c792a49",
+  "note": ""
+ },
+ "R6-415": {
+  "state": "fixed",
+  "commit": "03f1ed1",
+  "note": ""
+ },
+ "R6-294": {
+  "state": "fixed",
+  "commit": "e365009",
+  "note": ""
+ },
+ "R6-295": {
+  "state": "fixed",
+  "commit": "bd988ec",
+  "note": ""
+ },
+ "R6-296": {
+  "state": "fixed",
+  "commit": "c44869f",
+  "note": ""
+ },
+ "R6-291": {
+  "state": "fixed",
+  "commit": "69aa146",
+  "note": ""
+ }
+}

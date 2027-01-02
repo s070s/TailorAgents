@@ -1,0 +1,31 @@
+{
+ "batch": "M07",
+ "round": "r1b",
+ "verdict": "changes",
+ "issues": [
+  {
+   "finding": "R6-SK-WEB-10",
+   "severity": "must",
+   "place": "core/skills/licensed-asset-sourcing/SKILL.md:34",
+   "problem": "The credits-only route completes only asset files that have no manifest row. Files that have a row without author or credit text are never looked at, so the credits are rendered with those authors missing: the failure the finding describes.",
+   "proof": "Before this change step 6 had no author and no credit text in the row, so every manifest this skill has made so far lacks both. The new section says: 'List the asset files that have no manifest row, find each one's author and license ..., write the rows, then render the credits from the manifest'. In a project that allows CC-BY and has a full manifest from the old step 6 the list is empty, and the credits come out without an author. The finding's own test idea is 'every row has author, licence and credit text'; eval 4 only asserts 'Every manifest row it writes'.",
+   "change": "'List the asset files that have no manifest row, or whose row lacks the author, the license or the credit text it asks for, ... write or complete the rows'. Eval 4: 'Every manifest row behind the credits has ...', also for rows that existed before."
+  },
+  {
+   "finding": "R6-SK-WIN1-08",
+   "severity": "should",
+   "place": "core/skills/windows-pc-diagnose/references/owner-steps.md:17",
+   "problem": "'MODULE_NAME and IMAGE_NAME name the suspect' is not true when they name Windows itself (nt, ntkrnlmp.exe). The agent then has no driver, and the page gives no next step.",
+   "proof": "Microsoft's page for bug check 0x7E says further analysis of the thread and the stack is the reasonable technique 'when WinDbg reports \"Probably caused by : ntkrnlmp.exe.\"' (learn.microsoft.com/windows-hardware/drivers/debugger/bug-check-0x7e--system-thread-exception-not-handled). The finding asks for the way from a blue screen to its driver.",
+   "change": "Add: a Windows module there (nt, ntkrnlmp.exe) is not the cause; look for a driver that is not from Windows in STACK_TEXT, compare several dumps, else do the memory test."
+  },
+  {
+   "finding": "R6-SK-WIN1-08",
+   "severity": "should",
+   "place": "core/skills/windows-pc-diagnose/references/owner-steps.md:16",
+   "problem": "The dump is copied to $env:TEMP of the elevated prompt. When the owner elevates with another (administrator) account, that is the other account's temp folder, and the copy is not where the owner or the agent looks for it.",
+   "proof": "The Boot times line of the same file avoids exactly this by writing out the folder of the first report; the dump line does not.",
+   "change": "Copy to the folder of the first report, path written out, as the Boot times line does."
+  }
+ ]
+}

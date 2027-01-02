@@ -1,0 +1,115 @@
+{
+ "batch": "M05",
+ "findings": [
+  {
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "Description is 127 characters instead of 130: 'or release a game' became 'release', 'engine code' became 'coding', 'reversing' became 'RE'. The guide grew by about 100 bytes, read on demand.",
+   "windows_checks": [],
+   "options": [],
+   "red_first": false,
+   "tests": [
+    "core/skills/game-dev/evals/evals.json eval 4",
+    "tests/repo.test.mjs",
+    "tests/skills/game-dev.test.mjs",
+    "tests/skills/tech-guides.test.mjs"
+   ],
+   "id": "R6-SK-DOM-02",
+   "outcome": "fixed",
+   "commits": [
+    "game-dev: reviewing gameplay code is in the description, and the game guide points to the review list"
+   ],
+   "why": "The description now names code review and excludes only coding; games/game-dev.md points to game-dev references/code-review.md in its opening paragraph; the topic row also names AI and save code; eval 4 added."
+  },
+  {
+   "verdict_changes": [],
+   "moved_rules": [
+    "freed object captured by a lambda: godot.md Correctness",
+    "RefCounted cycle and --verbose leak list: godot.md Correctness",
+    "set_process(false) before ready: godot.md Correctness",
+    "set_meta identifier names: godot.md Correctness",
+    "autoload names in a -s run: godot.md Edge cases",
+    "Transform3D basis by rows: godot.md Edge cases",
+    "Compatibility renderer limits and hint_screen_texture: godot.md Edge cases",
+    "CPUParticles3D without a mesh: godot.md Edge cases",
+    "headless frame sleep: godot.md Verify (code-review.md measuring section points to the engine guide)",
+    "headless dummy renderer proves nothing about shaders: godot.md Verify",
+    "project.godot while the editor is open: not in godot.md; its general form is game-dev references/code-review.md, Changing engine settings step 3"
+   ],
+   "tradeoffs": "godot.md grows from 18,978 to 22,033 bytes for Godot work; code-review.md shrinks from 8,226 to 6,773 bytes. A Godot review now needs the engine guide open, which code-review.md tells the agent to do. The project.godot rule is read only with the engine-settings steps of game-dev, not in the Godot guide.",
+   "windows_checks": [],
+   "options": [],
+   "red_first": true,
+   "tests": [
+    "tests/skills/game-dev.test.mjs: no topic file keeps engine rules under an engine heading",
+    "tests/repo.test.mjs: every rule bullet has an https source",
+    "M05-r1-tests: repo, render-fresh, parity, game-dev and tech-guides tests, 310 pass, 1 skip, gate passed"
+   ],
+   "id": "R6-SK-DOM-03",
+   "outcome": "fixed",
+   "commits": [
+    "game-dev: the Godot engine traps are in the Godot guide with their sources, not in the gameplay review list",
+    "tech-guides: the project.godot bullet its cited page did not support is gone from the Godot guide; the engine-settings step keeps the rule"
+   ],
+   "why": "Ten of the eleven bullets are in tech-guides/games/godot.md, each with a source; the eleventh (hand edits of project.godot) is covered by Changing engine settings step 3 and was not moved a second time: the ProjectSettings class page does not say it, and the manual page tutorials/editor/project_settings describes the hand edit as possible and recommends the Project Settings window. The claims were read in the Godot 4.5 docs and source. Where the class docs do not state a fact, the link is the engine source at tag 4.5-stable; those files were read through raw.githubusercontent.com (github.com blob pages answer 403 through this proxy). The CPUParticles3D class reference says particles are spheres without a mesh, while the 4.5 source draws nothing and warns so; the bullet follows the source. code-review.md needs no trap section."
+  },
+  {
+   "verdict_changes": [],
+   "moved_rules": [
+    "'ask whether to install Poppler, install only after a yes, going on without' moved from without-poppler.md into the slot tailor-cv-no-poppler of all four phrases.json (Claude: same rule, applied when the Read of a PDF fails)"
+   ],
+   "tradeoffs": "The same three-line ask text now sits in three phrases.json files.",
+   "windows_checks": [
+    "not run on Windows: in Claude Code on a PC without Poppler, Read a CV PDF without the pages option and check that the pages show"
+   ],
+   "options": [],
+   "red_first": false,
+   "tests": [
+    "tests/repo.test.mjs",
+    "tests/render-fresh.test.mjs",
+    "tests/parity.test.mjs"
+   ],
+   "id": "R6-SK-DOM-09",
+   "outcome": "fixed",
+   "commits": [
+    "tailor-cv: without Poppler, Claude Code looks at the PDF pages with its Read tool and asks about Poppler only when that fails"
+   ],
+   "why": "New slot tailor-cv-no-poppler: Claude reads each PDF whole with the Read tool and asks about Poppler only when that read fails; the other three clients keep the former text word for word. Client fact recorded in docs/CLIENT-FACTS.md (tools reference 'Read PDFs', 2027-01-02); a two-page PDF read here returned text and both page pictures. README line updated to match."
+  },
+  {
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "git-gh description dropped the words 'commands' and 'shell' to pay for 'pull requests' (105 characters instead of 108). The reference is 2,089 bytes (about 600 more than first written), read only for pull-request work. No git-gh evals were added: the skill has no evals folder and that file is not in this batch.",
+   "windows_checks": [],
+   "options": [],
+   "red_first": false,
+   "tests": [
+    "tests/render-fresh.test.mjs",
+    "tests/repo.test.mjs",
+    "tests/parity.test.mjs",
+    "tests/tools/install-repo.test.mjs",
+    "M05-r1-tests: repo, render-fresh, parity, game-dev and tech-guides tests, 310 pass, 1 skip, gate passed",
+    "M05-r1-guard: pre-bash verdicts of the pull-request commands"
+   ],
+   "id": "R6-SK-GIT-03",
+   "outcome": "fixed",
+   "commits": [
+    "git-gh: a reference file gives the pull-request steps, and gated-ship points to it for a target that takes only pull requests",
+    "git-gh: the pull-request steps merge the target before the gate, follow the ci setting and read every page of line comments"
+   ],
+   "why": "New core/skills/git-gh/references/pull-requests.md (open, answer a review, merge), one pointer in git-gh and one in gated-ship step 2, git-gh description now says pull requests, four render path lists updated. Open merges the target into the feature branch before the gate and covers gated-ship steps 0 to 5 plus step 7 when a server was started; the line comments are read with --paginate; Merge checks that the head is the tested commit and the target has not moved, and follows the ci setting (with ci=off no run is waited for); the pull-request sentence in gated-ship now follows the sentence about both routes. Guard trial for claude in Bash and PowerShell: the paginated comments GET, git fetch, git merge of the target, git rev-list, gh pr view and gh pr checks pass, gh pr merge asks."
+  }
+ ],
+ "changed_skills": [
+  "game-dev",
+  "tech-guides",
+  "tailor-cv",
+  "git-gh",
+  "gated-ship"
+ ],
+ "needs_files": [
+  "README.md (one line, the tailor-cv entry: it said the skill asks about Poppler when missing, which is no longer so for Claude Code; changed in the tailor-cv commit)",
+  "tests/skills/game-dev.test.mjs (the test of the changed skill; one test added)"
+ ],
+ "notes": "Scoped runs M05-3 and M05-4 pass the gate compare. Plain test-file runs in a linked worktree fail the git ls-files tests of tests/repo.test.mjs with 'dubious ownership', so those runs set safe.directory inside the sandbox. M05-4 shows 4 failures in tests/tools/repo-clients.test.mjs that also fail in the baseline run. Descriptions total went from 7857 to 7851; every-session size -6 for each client. Evals for git-gh pull requests (open, answer review, push to main goes to gated-ship) are still to be written. Review round 1: all six issues were checked against the code and sources, all were right and are repaired. One wording differs from the proposed one: a branch without checks under ci=github-actions is reported as CI unchecked, not as off by setting. The project.godot bullet was dropped, not re-cited. Scoped run M05-r1-tests passes the gate compare; every-session size is unchanged by these two commits."
+}

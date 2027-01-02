@@ -1,0 +1,55 @@
+{
+ "batch": "H03",
+ "findings": [
+  {
+   "id": "R6-S-FAILOPEN-01",
+   "outcome": "fixed",
+   "commits": [
+    "repo guards: off Windows the guards of Copilot and Codex read commands as bash, so a broken line or a file name in a variable hides nothing"
+   ],
+   "why": "The repo launcher now sets AGENT_SHELL_DIALECT=posix for the guards it starts off Windows; pre-bash and both adapters then read commands as bash, Codex takes bash, sh and zsh and refuses pwsh, and the hints name rm and cd. On Windows and in installed clients nothing changes.",
+   "tests": [
+    "tests/tools/repo-clients.test.mjs: off Windows the guards of Copilot and Codex read bash: a broken line or a file name in a variable hides nothing",
+    "tests/codex/adapter.test.mjs: where a repo launcher says the machine runs bash, a call is read as bash and only bash, sh and zsh are taken",
+    "tests/copilot/adapter.test.mjs: where a repo launcher says the machine runs bash, the shell tool is read as bash and the hints name its commands"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "Copilot and Codex, repo set-up off Windows only: now refused: git \\<newline> push, cat \\<newline> .env, f=.env; cat $f, git reset \\<newline> --hard, cat $'.env', echo `git push`, echo 'it'\\''s'; git push",
+    "Codex, same case: a shell call naming bash, sh or zsh (or none) is read and judged; one naming pwsh or powershell is refused (was the other way round)",
+    "Codex, same case: write_stdin input is unfinished on a trailing backslash-newline, |, &&, ( or {, or an open heredoc or quote, by bash rules"
+   ],
+   "moved_rules": [],
+   "tradeoffs": "The launcher's variable is the only switch, so a hand-made Linux install of the adapters without the launcher still reads PowerShell. zsh is taken as a shell name but is not in the bare-interpreter list (core/hooks/cc/bare-interpreter.js, outside the batch).",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-S-PWSH-02",
+   "outcome": "fixed",
+   "commits": [
+    "guard: a $( ), backtick or here-string that an echo, Write-Host or lone string prints is judged for credentials like a value named there"
+   ],
+   "why": "What a $( ), a backtick or a ( ) hands to an echo, printf, Write-Output, Write-Host or a lone PowerShell string (here-strings too) is now followed through its own pipe and then the outer one; a kept value (variable, argument, condition, redirection, pipe into a program) stays free.",
+   "tests": [
+    "tests/core/pre-bash.cases.json: the credential cases added after the env > /tmp case (run by tests/hooks/pre-bash.test.mjs for claude and opencode)"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "Now refused (PowerShell): \"$($env:GITHUB_TOKEN)\", Write-Host \"key $($env:API_KEY)\", \"Bearer $($env:API_KEY)\" | Out-Host, \"key: $(gh auth token)\", Write-Output \"token: $(gh auth token)\", echo $(gh auth token), Write-Host (gh auth token), \"$(gci env:)\", @\"<newline>$env:API_KEY<newline>\"@, Write-Host @\"<newline>$($env:API_KEY)<newline>\"@",
+    "Now refused (Bash): echo \"$(printenv GITHUB_TOKEN)\", echo \"$(gh auth token)\", echo $(gh auth token), echo a $(gh auth token) b, printf '%s\\n' \"$(gh auth token)\", echo \"$(echo $(gh auth token))\", echo `gh auth token`, echo \"$(env)\", echo \"$(gh auth token)\" | head -c 4, echo \"$(echo \"$API_KEY\" | head -c 4)\"",
+    "Now refused inside \"$( )\" as their standalone form already was: $(!$env:API_KEY), $(($env:API_KEY) -ne $null); and echo \"$(gh auth token)\" with 2>/dev/null, in a { } group before a pipe, in a for loop or behind xargs, like echo \"$GITHUB_TOKEN\" there"
+   ],
+   "moved_rules": [],
+   "tradeoffs": "A program's credential output taken through $( ) is filtered without the program's indent shapes. \"k \" + $env:API_KEY is not covered (another finding).",
+   "windows_checks": [],
+   "options": []
+  }
+ ],
+ "changed_skills": [],
+ "needs_files": [
+  "tests/codex/adapter.test.mjs",
+  "tests/copilot/adapter.test.mjs"
+ ],
+ "notes": "A worktree fails every secret_use case under a6-test.sh (git: dubious ownership of the outer gitdir), so the final scoped run used a standalone git copy of the tree."
+}

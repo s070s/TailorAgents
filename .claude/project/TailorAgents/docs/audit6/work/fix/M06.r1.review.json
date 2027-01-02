@@ -1,0 +1,23 @@
+{
+ "batch": "M06",
+ "round": "r1",
+ "verdict": "changes",
+ "issues": [
+  {
+   "finding": "R6-SK-RUN1-01",
+   "severity": "must",
+   "place": "core/skills/progress-report/scripts/task-sources.mjs:34",
+   "problem": "The new \"merged <ID>\" form counts items as done that the ledger says are not merged. CONDITION_BEFORE looks only at the one word directly before \"merged\", so \"Not yet merged: P-1, P-2\", \"To be merged: P-1\", \"still to be merged P-1\", \"never merged P-1\" and \"When it is merged P-2 rebases\" all count as done. Before the change these lines stated nothing and the items stayed open, so this is a new false \"done\", the error the finding is about, and nothing in the output flags it (\"no state in the ledger\" does not name them either).",
+   "proof": "Trial M06r1-a (logs/M06r1-a.log), old and new task-sources.mjs on the same plan P-1..P-3: \"Not yet merged: P-1, P-2.\" old open,open,open, new done,done,open; \"To be merged: P-1\" old open, new done; \"still to be merged P-1\" old open, new done; \"never merged P-1\" old open, new done; \"When it is merged P-2 rebases.\" old P-2 open, new P-2 done. The new test covers only \"not merged P-6\".",
+   "change": "Accept \"merged <ID>\" only where it states a fact: for example only at the start of a line, entry or sentence part (after the line start, a bullet, \".\", \";\", \",\" or \"and\"), or refuse it when the same sentence part before it holds not, never, yet, to, be, is, once, when, after, until. Add \"Not yet merged: P-x, P-y\" and \"To be merged: P-x\" to the ledger test as items that stay open."
+  },
+  {
+   "finding": "R6-SK-RUN1-01",
+   "severity": "should",
+   "place": "core/skills/progress-report/scripts/task-sources.mjs:34",
+   "problem": "Outside a RESUME line a condition with one more word before the ID list still counts as done, and now for the whole list: \"Gate waits until both P-1 and P-2 merged\", \"P-3 starts as soon as P-1 merged\", \"waits on P-1 merged\".",
+   "proof": "Same trial: \"Gate waits until both P-1 and P-2 merged.\" old open,done,open, new done,done,open; \"P-3 starts as soon as P-1 merged.\" and \"P-3 in-progress, waits on P-1 merged.\" count P-1 as done in both versions.",
+   "change": "Let CONDITION_BEFORE allow \"both\" or \"all of\" between the condition word and the list, and add \"as soon as\" and \"waits on\" / \"waiting on\"; one line of each in the same test."
+  }
+ ]
+}

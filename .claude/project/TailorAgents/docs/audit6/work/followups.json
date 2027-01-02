@@ -1,0 +1,14 @@
+[
+ {
+  "finding": "R6-X-GAPS-11",
+  "from": "L08",
+  "file": "core/agents/finance-analyst.md",
+  "what": "the verified better fix: one sentence in the helper body; the batch list did not hold the file"
+ },
+ {
+  "finding": "R6-SK-WEB (M03, lighthouse)",
+  "from": "M03",
+  "file": "core/skills/finish-checklist/SKILL.md",
+  "what": "the line \"Lighthouse only when I ask or the task is page performance\" should read \"page performance or SEO\", as the lighthouse body and description now do"
+ }
+]

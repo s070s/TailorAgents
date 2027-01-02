@@ -1,0 +1,171 @@
+{
+ "batch": "L13",
+ "findings": [
+  {
+   "id": "R6-SK-DOM-10",
+   "outcome": "fixed",
+   "commits": [
+    "tailor-cv: a PDF master is converted before the interview, and without Word the master's .docx is asked for at once",
+    "tailor-cv: only a run that builds a CV converts a PDF master, and a missing Word is told by exit 1"
+   ],
+   "why": "A CV built from a .pdf master converts it before the interview; exit 1 because Word is missing asks for the master's .docx in step 0's message; step 7's exit 1 text says a PDF master needs Word, step 7 reuses the step 0 copy, README says the same.",
+   "tests": [
+    "text only; L13-10 (tailor-cv-convert, skill-scripts with --browser) and L13-11 (repo, render-fresh): no gated test of those files fails"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "About 220 bytes more in SKILL.md. A .docx master with neither Word nor LibreOffice is not covered by new text: the step 1 page count already converts it before the interview.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-DOM-11",
+   "outcome": "fixed",
+   "commits": [
+    "tailor-cv: a letter, messages or interview prep asked alone build no CV, and the description names the triggers instead of the products",
+    "tailor-cv: only a run that builds a CV converts a PDF master, and a missing Word is told by exit 1",
+    "tailor-cv: a letter, messages or interview prep asked alone still delete the run's scratch folder"
+   ],
+   "why": "A short paragraph before step 0 covers a letter, messages or interview prep alone (no CV, one file only when wanted, step 10 reports it and still deletes the scratch folder) and a request without a posting; the PDF conversion of step 0 applies only to a run that builds a CV; the description went from 115 to 75 characters; eval 8 covers the letter-only request.",
+   "tests": [
+    "core/skills/tailor-cv/evals/evals.json id 8",
+    "tests/repo.test.mjs description budget and evals form (L13-11)"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "About 420 bytes more in SKILL.md (on demand); every-session description text is 40 characters shorter.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-DOM-12",
+   "outcome": "fixed",
+   "commits": [
+    "tailor-cv: a check-only script names the hidden parts left in the CV .docx, and step 8 runs it"
+   ],
+   "why": "New scripts/docx-hidden.ps1 (check only, no packages) names unused pictures, comments and their marks, reviewers' names, thumbnail, tracked changes and relationships to missing parts; step 8 runs it and docx-cleanup.md says what to take out. No -Clean switch, as the verifier advised.",
+   "tests": [
+    "tests/skills/tailor-cv-convert.test.mjs > every render has docx-hidden.ps1, and step 8 of its SKILL.md runs it (seen red without the script)",
+    "tests/skills/tailor-cv-convert.test.mjs > docx-hidden.ps1 names each hidden part of a .docx, passes a clean one and changes neither (skips here: no pwsh)",
+    "tests/render-fresh.test.mjs"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [
+    "SKILL.md step 8 'list the zip; media, comments, people, thumbnail, tracked changes' -> scripts/docx-hidden.ps1",
+    "docx-cleanup.md 'look in every .rels under word/ and keep a picture whose relationship id a part still has' -> the use check of scripts/docx-hidden.ps1; the file keeps 'one a header, footer, bullet or theme still uses is not named and stays'"
+   ],
+   "tradeoffs": "One more script file in each render; step 8 needs pwsh, which convert.ps1 already needs.",
+   "windows_checks": [
+    "changed without a Windows run: core/skills/tailor-cv/scripts/docx-hidden.ps1 (parsed only), run node --test tests/skills/tailor-cv-convert.test.mjs and check that the docx-hidden test passes and does not skip; run the script on a CV .docx saved by Word with a photo, a comment and a tracked change"
+   ],
+   "options": []
+  },
+  {
+   "id": "R6-SK-DOM-13",
+   "outcome": "fixed",
+   "commits": [
+    "tailor-cv: each writing rule has one home, SKILL.md holds the limits and reference.md how to write"
+   ],
+   "why": "Step 6 keeps limits and decisions, reference.md keeps how to write; the never-in-the-CV list is one hard rule in SKILL.md, widened by the reference's extra items before its line was cut.",
+   "tests": [
+    "text only; read of both files"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [
+    "summary is a pitch to the employer's problem with the 2-3 strongest must-have proofs -> reference.md 'Summary as pitch'",
+    "bullets: posting words where true -> reference.md 'Posting words'",
+    "bullets: action + scope + measurable result -> reference.md 'Bullet'",
+    "bullets: most relevant first in each role -> reference.md 'Order inside a section'",
+    "bullets: remove those that do not help this job -> reference.md 'Trim'",
+    "skills: posting terms first and no skill without evidence -> stay in SKILL.md step 6 only",
+    "never in the CV: health, family plans, politics or religion, references' details -> SKILL.md Hard rules",
+    "birth date and old graduation years out -> SKILL.md step 6, the red-flag row points to it"
+   ],
+   "tradeoffs": "",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-DOM-04",
+   "outcome": "fixed",
+   "commits": [
+    "game-dev: single level, quest, dialogue, sound or animation work and real helpers per role are handed to the orchestrator"
+   ],
+   "why": "A 'Not here' row hands single-expert work and real helpers per role to the orchestrator, disciplines.md says the same in section 1 and that single-discipline work still takes its section's checks.",
+   "tests": [
+    "tests/skills/game-dev.test.mjs"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "About 360 bytes on demand. No eval added: game-dev's evals.json is not in the batch's files.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-GIT-05",
+   "outcome": "fixed",
+   "commits": [
+    "branch-merge: a remote branch is deleted only when the remote's target holds it, so an unpushed target deletes none"
+   ],
+   "why": "Section 6 step 3 compares with <remote>/<target> and says that an unpushed target leaves the remote branches. The check is stricter than before.",
+   "tests": [
+    "tests/skills/branch-merge.test.mjs > the clean-up compares a remote branch with the remote's target, never with the local one"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-GIT-06",
+   "outcome": "fixed",
+   "commits": [
+    "branch-merge: a squash-merged remote branch stays and the report names it with the delete command"
+   ],
+   "why": "Per the coordinator's note (owner's option B): the check before a remote delete is unchanged by this commit; the lead sentence of section 6 allows squash-merged where a step says so, the report names the remaining remote branch with the command, and DESIGN.md records the accepted gap dated 2027-01-02.",
+   "tests": [
+    "text only"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "A squash-merged remote branch stays for the user to delete.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-GIT-07",
+   "outcome": "fixed",
+   "commits": [
+    "branch-merge: a local branch behind its remote copy is merged from the remote, and the plan names the commit"
+   ],
+   "why": "SKILL.md section 2 has the rule for a local branch that lacks commits of its remote copy; step 2 of the reference merges the branch and commit the plan names.",
+   "tests": [
+    "text only"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "About 170 bytes in SKILL.md. No eval added: branch-merge's evals.json is not in the batch's files.",
+   "windows_checks": [],
+   "options": []
+  }
+ ],
+ "changed_skills": [
+  "tailor-cv",
+  "game-dev",
+  "branch-merge"
+ ],
+ "needs_files": [
+  ".agents/project/DESIGN.md (edited: one accepted-gap line, ordered by the note of R6-SK-GIT-06)",
+  "tests/skills/branch-merge.test.mjs (edited: test of the changed skill text)"
+ ],
+ "notes": "Fix round 1: both must issues and the should issue of review r1 were right and are fixed in two commits. Scoped runs: L13-10 (tailor-cv-convert, skill-scripts with --browser) and L13-11 (repo, render-fresh): no gated test of those files fails; the other failures of L13-10 are baseline ones (pwsh missing, verdict.sh cases). In L13-10 the repo and render-fresh tests failed only because git refuses the copied worktree (dubious ownership), so L13-11 reran them with safe.directory set in the scratch home: GATE PASSED. Every-session bytes did not grow. The should issues of review r1b for R6-SK-DOM-12 and R6-SK-GIT-07 were not in this round's review files and are unchanged."
+}

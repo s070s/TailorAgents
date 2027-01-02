@@ -1,0 +1,135 @@
+{
+ "R6-005": {
+  "batch": "H01",
+  "checks": [
+   "run node --test tests/tools/repo-clients.test.mjs on Windows (the new tests start the hook lines with pwsh there)",
+   "on a PC with the Copilot, OpenCode or Codex set-up, start a session in a repo that carries its set-up and check that <config>/tailor-agents/skills fills and no guard of the repo answers"
+  ]
+ },
+ "R6-097": {
+  "batch": "M06",
+  "checks": [
+   "remove-folder.mjs --path on a log in %TEMP% that a running process holds open: expect a \"locked\" line"
+  ]
+ },
+ "R6-117": {
+  "batch": "M06",
+  "checks": [
+   "--path \"%TEMP%\" and \"%TEMP%\\<client>\" in short (8.3) and long spelling: refused",
+   "--path on a Documents folder redirected into OneDrive: refused"
+  ]
+ },
+ "R6-118": {
+  "batch": "M06",
+  "checks": [
+   "--path on a fresh clone in %TEMP% (read-only pack files): deleted, exit 0"
+  ]
+ },
+ "R6-122": {
+  "batch": "M06",
+  "checks": [
+   "a clean worktree with a node_modules junction that .gitignore names: git status stays empty and the folder goes",
+   "a worktree with core.autocrlf=true and no edits: not reported as uncommitted"
+  ]
+ },
+ "R6-130": {
+  "batch": "M10",
+  "checks": [
+   "changed without a Windows run: core/skills/stop-stale-processes/scripts/stale-processes.mjs, on an installed Codex run the list command (no option) and check that it lists instead of ending with a module error"
+  ]
+ },
+ "R6-076": {
+  "batch": "M05",
+  "checks": [
+   "not run on Windows: in Claude Code on a PC without Poppler, Read a CV PDF without the pages option and check that the pages show"
+  ]
+ },
+ "R6-120": {
+  "batch": "M07",
+  "checks": [
+   "changed without a Windows run: core/skills/windows-pc-diagnose/scripts/collect.ps1; run tests/skills/windows-pc-diagnose.test.mjs on Windows (its pwsh tests are skipped here)",
+   "run collect.ps1 without elevation: bootPerformance must be skipped with 'no boot events read without an elevated prompt' (or ok with events when the log is readable)",
+   "run collect.ps1 elevated and check the event field names, which are not verified on an installed PC: event 100 BootTime, MainPathBootTime, BootPostBootTime; events 101 to 110 Name, FriendlyName, TotalTime, DegradationTime; then run the fourth jq query of SKILL.md on that report and record the result"
+  ]
+ },
+ "R6-121": {
+  "batch": "M07",
+  "checks": [
+   "changed without a Windows run: core/skills/windows-pc-diagnose/scripts/collect.ps1; run it and check that systemEvents has no notRead entry for Microsoft-Windows-WHEA-Logger (queried without Id) or disk",
+   "check the owner steps on Windows: the Minidump copy from an elevated prompt (also one opened with another administrator account) into the first report folder, that the normal user can open the copy, WinDbg File > Open dump file with !analyze -v, and that the mdsched result stands in the System log under MemoryDiagnostics-Results"
+  ]
+ },
+ "R6-080": {
+  "batch": "M04",
+  "checks": [
+   "changed without a Windows run: core/scripts/heavy.mjs, in a clean checkout run heavy.mjs --cache -- \"node -e \\\"process.exit(3)\\\"; echo done\" twice (no \"cached\" line) and the same with --gate (exit 2)",
+   "changed without a Windows run: core/scripts/git-bash.mjs, in a clean checkout run heavy.mjs --gate -- \"cd nowhere || exit 1; echo x\" (runs, exit 1) and heavy.mjs --gate -- \"node -e \\\"process.exit(3)\\\" || tail -1 README.md\" (exit 2)"
+  ]
+ },
+ "R6-350": {
+  "batch": "L08",
+  "checks": [
+   "not run on Windows: one raw import through analyzeHeadless.bat with the example options of references/ghidra-headless.md"
+  ]
+ },
+ "R6-352": {
+  "batch": "L08",
+  "checks": [
+   "not run on Windows: uv run --no-project --with pyinstxtractor-ng python -I -m pyinstxtractor_ng on a copy of a PyInstaller exe"
+  ]
+ },
+ "R6-353": {
+  "batch": "L08",
+  "checks": [
+   "not run: wsl dumpimage -l on a uImage (package u-boot-tools)"
+  ]
+ },
+ "R6-250": {
+  "batch": "L03",
+  "checks": [
+   "run tests/core/re-scripts.test.mjs and re-verify.test.mjs on Windows (the folder-name failure was reasoned from the colon, not run)"
+  ]
+ },
+ "R6-256": {
+  "batch": "L03",
+  "checks": [
+   "on the PC: add the private CV repo's name and its CV skill's name to <git dir>/info/private-names (the names are in HANDOFF.md history before this commit)"
+  ]
+ },
+ "R6-077": {
+  "batch": "M13",
+  "checks": [
+   "tests/skills/gated-push.test.mjs on Windows: the cmd.exe forms of hidingSeparator did not run here"
+  ]
+ },
+ "R6-018": {
+  "batch": "M13",
+  "checks": [
+   "changed without a Windows run: installer/common.ps1, run tests/install/shared-plugins.test.mjs, and install.ps1 -Clients codex,copilot -Optional gamedev -DryRun (expect 'left out: unity@...') and -Optional unity (expect the add line)"
+  ]
+ },
+ "R6-299": {
+  "batch": "L13",
+  "checks": [
+   "changed without a Windows run: core/skills/tailor-cv/scripts/docx-hidden.ps1 (parsed only), run node --test tests/skills/tailor-cv-convert.test.mjs and check that the docx-hidden test passes and does not skip; run the script on a CV .docx saved by Word with a photo, a comment and a tracked change"
+  ]
+ },
+ "R6-069": {
+  "batch": "M11",
+  "checks": [
+   "In Git Bash, run the step 3 command with --root-redirect /el and --prefixes /el,/en and no prefix: node must find heavy.mjs and the script must read /el."
+  ]
+ },
+ "R6-070": {
+  "batch": "M11",
+  "checks": [
+   "Run page-compare with --local-root <out folder> --root-redirect /el from PowerShell and Git Bash, with a relative folder too; the process must end on its own."
+  ]
+ },
+ "R6-071": {
+  "batch": "M11",
+  "checks": [
+   "Run the guardContext test with an installed Chrome or Edge: it relies on --host-resolver-rules, which a forced system proxy could bypass."
+  ]
+ }
+}

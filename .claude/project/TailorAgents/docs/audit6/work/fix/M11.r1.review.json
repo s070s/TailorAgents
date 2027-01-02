@@ -1,0 +1,39 @@
+{
+ "batch": "M11",
+ "round": "r1",
+ "verdict": "changes",
+ "issues": [
+  {
+   "finding": "R6-SK-DEPLOY-02",
+   "severity": "must",
+   "place": "core/skills/visual-safe-deploy/reference.md:42",
+   "problem": "The new wording makes NEW PAGE an exception to \"never a pass\", so it reads as a pass. That weakens the strictest rule of the skill and contradicts the script and SKILL.md step 4, where a NEW PAGE is a content change that keeps exit 1.",
+   "proof": "reference.md: \"`NOT LOADED` = status 0 or 4xx/5xx on one side; it is never a pass. The one exception is `NEW PAGE`, a live 404 for a page the build loads\". page-compare.mjs prints \"1 NEW PAGE (not live yet; not a pass)\" and exits 1.",
+   "change": "For example: \"`NOT LOADED` = status 0 or 4xx/5xx on one side; it is never a pass. `NEW PAGE` = live answers 404 and the build's page loads: also not a pass, but a content change for the approved list (SKILL.md step 4).\""
+  },
+  {
+   "finding": "R6-X-GAPS-02",
+   "severity": "must",
+   "place": "core/skills/gated-ship/SKILL.md:31",
+   "problem": "The database rule now stands in full in two skills, in two wordings. The better fix asked for one home and a pointer. The reason given (the core pack has gated-ship without visual-safe-deploy) rules out a pointer from gated-ship to visual-safe-deploy only, not the other direction.",
+   "proof": "visual-safe-deploy/SKILL.md step 1 and gated-ship/SKILL.md step 1 both state: old code runs on the new structure, restore of a backup tried, way back names both, otherwise stop and ask. They already differ: only one names the guide for the how. tools/install-repo.mjs:195 always adds the pack core, which holds gated-ship, so gated-ship is present wherever visual-safe-deploy is.",
+   "change": "Keep the full rule once, in gated-ship step 1 (with the guide pointer tech-guides `databases/sql`), and let visual-safe-deploy step 1 say only: \"A migration in the diff (database structure or stored data): do the database check of gated-ship step 1 before it goes live.\" Step 10 of visual-safe-deploy and releaser.md stay as they are."
+  },
+  {
+   "finding": "R6-X-GAPS-02",
+   "severity": "should",
+   "place": "core/skills/visual-safe-deploy/reference.md:52",
+   "problem": "The go question still promises the Owner a code-only way back, and its \"If yes\" line must be used word for word, also for a release with a migration. Step 10 now says that the revert alone is then no way back.",
+   "proof": "reference.md template: \"If live differs, I prepare an undo (`git revert -m 1 <merge sha>`)\", followed by \"The \\\"If yes\\\" line is fixed: every go question carries it word for word\"; SKILL.md step 6 repeats \"word for word\".",
+   "change": "Add one sentence below the template: with a migration, the undo in the \"If yes\" line also names the data step (the tried restore or the down migration)."
+  },
+  {
+   "finding": "R6-SK-DEPLOY-02",
+   "severity": "should",
+   "place": "core/skills/visual-safe-deploy/SKILL.md:39",
+   "problem": "Step 3 tells the agent which lines to look up in the log when heavy.mjs cuts the output, and the new line kind is missing there. On a real site the NEW PAGE lines are cut off and the summary gives only their number, while step 4 asks to name each new page.",
+   "proof": "SKILL.md step 3: \"heavy.mjs prints only the last 10 lines (20 on failure): with more pages and widths than that, read the `DIFF` and `FAIL` lines in the log it names\". The script prints new pages as \"NEW PAGE  <path>@<width> (not live yet)\", one line each in page order, and the summary has only \"<n> NEW PAGE\".",
+   "change": "\"read the `DIFF`, `FAIL` and `NEW PAGE` lines in the log it names\"."
+  }
+ ]
+}

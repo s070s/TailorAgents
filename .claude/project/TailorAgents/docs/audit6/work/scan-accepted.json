@@ -1,0 +1,27 @@
+[
+ {
+  "file": "core/skills/tech-guides/games/godot.md",
+  "line": "- Functional: autoload names do not resolve in scripts compiled by a `-s` run: use `get_node_or_null(\"<home>/Name\")` there, and keep gameplay class names out of autoload scripts that would close a cycle. [engine start source (4.5)][main-source]",
+  "why": "a Godot scene tree path (<home>/Name), not a folder of this container"
+ },
+ {
+  "file": "tests/repo.test.mjs",
+  "line": "for (const sample of ['DESKTOP-<name> is off', 'LAPTOP-<name>']) assert.match(sample, DEFAULT_PC_NAME);",
+  "why": "invented sample names for the new test of the PC name pattern"
+ },
+ {
+  "file": "tests/repo.test.mjs",
+  "line": "for (const sample of ['desktop-app-1', 'DESKTOP-<name>', 'DESKTOP-<name>', 'LAPTOP-<name>']) assert.doesNotMatch(sample, DEFAULT_PC_NAME);",
+  "why": "invented sample names for the new test of the PC name pattern"
+ },
+ {
+  "file": ".claude/project/TailorAgents/docs/audit6/work/baseline.json",
+  "line": "\"tests/hooks/pre-bash.test.mjs > claude > cases > Bash \\\"ssh -T git@github.com\\\" -> 0\",",
+  "why": "the name of a test of the repo, which holds the SSH form of a GitHub address"
+ },
+ {
+  "file": ".claude/project/TailorAgents/docs/audit6/work/baseline.json",
+  "line": "\"tests/hooks/pre-bash.test.mjs > opencode > cases > Bash \\\"ssh -T git@github.com\\\" -> 0\",",
+  "why": "the name of a test of the repo, which holds the SSH form of a GitHub address"
+ }
+]

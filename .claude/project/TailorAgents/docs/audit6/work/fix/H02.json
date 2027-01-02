@@ -1,0 +1,99 @@
+{
+ "batch": "H02",
+ "findings": [
+  {
+   "outcome": "fixed",
+   "red_first": true,
+   "moved_rules": [],
+   "windows_checks": [],
+   "options": [],
+   "id": "R6-C-AUD5A-01",
+   "commits": [
+    "guard: a filter behind a printed credential is tried on the usual secret names in env, YAML and JSON lines, and a search with context or passthru counts as showing all",
+    "guard: a search for a name that says it is a credential, or one anchored to the indented or quoted lines a program prints, counts as showing it"
+   ],
+   "tests": [
+    "tests/core/pre-bash.cases.json run by tests/hooks/pre-bash.test.mjs, tests/copilot/adapter.test.mjs, tests/codex/adapter.test.mjs (run H02fix3-g1, gate passed: 22219 gated, 0 failed, 466 new tests, 0 fail)"
+   ],
+   "why": "Samples now hold DB_PASSWORD, POSTGRES_PASSWORD, MYSQL_ROOT_PASSWORD, REDIS_PASSWORD, AWS_SECRET_ACCESS_KEY, JWT_SECRET and STRIPE_SECRET_KEY. Output of another program is also tried as name: x and \"name\": \"x\", in upper and lower case. A search with -A, -B, -C, -<n>, --context, --after-context, --before-context or --passthru counts as showing every line. Review repair: another program's lines are now tried in the shapes it prints (NAME=x, \"NAME=x\", name: x, \"name\": \"x\", name = x; at the start and indented by 6, 8 and 16, kubectl also by 2), and a search or a non-negated Where-Object there that names a credential (db-password, MYSQL_PASSWORD) shows it whether or not it is a sample.",
+   "verdict_changes": [
+    "allow -> block: docker exec web env | grep DB_ (| rg -i postgres), docker compose config | grep -i postgres",
+    "allow -> block: any grep or rg with context or passthru behind a credential output, whatever the pattern: docker compose config | grep -A10 environment, | grep -A3 ports, | rg -C 2 image, | rg --passthru image, docker inspect web | grep -A20 Env (also -A5 State), env | grep -A20 PATH, env | grep -A3 proxy",
+    "allow -> block: kubectl get secret db -o yaml | grep password, heroku config -a app | grep 'DB_PASSWORD: ', terraform output -json | grep '\"db_password\": '",
+    "allow -> block (local environment too, also where no such variable exists): env | grep ROOT, env | grep -i db|redis|aws|jwt|stripe|postgres|mysql, gci env:*ROOT*, gci env:AWS*",
+    "unchanged free: docker compose config | rg image, docker inspect web | rg IPAddress, env | grep -i proxy, docker exec web env | grep -i proxy, docker compose config | grep -c -A2 password",
+    "allow -> block (review repair): behind another program's credential output, a search whose pattern has a word that names a credential: grep MYSQL_PASSWORD, GITHUB_TOKEN, OPENAI_API_KEY, SMTP_PASSWORD, db-password, -E '^MYSQL_(USER|PASSWORD)', and PowerShell | Where-Object { $_ -match 'GITHUB_TOKEN' }",
+    "allow -> block (review repair): patterns anchored or quoted to the printed lines: compose config '^\\s+POSTGRES_', ' DB_', '^      DB_', '^ +[A-Z_]+:'; docker inspect '^\\s+\"DB_', '\"[A-Z_]+=', -o '\"[A-Z_]*=[^\"]*\"'; kubectl -o yaml '^  password', '^  [a-z_]+:'; dotnet user-secrets list 'password =', '^[A-Z_]+ = '",
+    "unchanged free: docker compose config | grep -E '^  [a-z]+:' (service names), '^    [a-z]+:', docker inspect web | grep '\"Name\":', env | grep -i proxy"
+   ],
+   "tradeoffs": "Friction: a sample name can match a harmless filter on the local environment (env | grep ROOT hits MYSQL_ROOT_PASSWORD). The batch's better_fix asked for the wider samples there too; giving the local environment only its real names plus the four old samples would remove this. Context flags block free forms such as grep -A3 ports; the refusal still only speaks about env (the hint is another finding, not in this batch). A search for a word such as secrets, secretName or CredentialSpec behind a program's output is refused although its lines may hold no value."
+  },
+  {
+   "outcome": "fixed",
+   "red_first": true,
+   "moved_rules": [],
+   "windows_checks": [],
+   "options": [],
+   "id": "R6-C-AUD5A-V1",
+   "commits": [
+    "guard: a path or template that ends above the secrets, as a compose service, list items, object metadata or docker's json format, is refused like the secrets themselves",
+    "guard: a single annotation with its own key reads again, and a long run of brackets in a kubectl template is judged in time"
+   ],
+   "tests": [
+    "tests/core/pre-bash.cases.json run by tests/hooks/pre-bash.test.mjs, tests/copilot/adapter.test.mjs, tests/codex/adapter.test.mjs (run H02fix3-g1, gate passed: 22219 gated, 0 failed, 466 new tests, 0 fail)"
+   ],
+   "why": "One list PARENT_OF_SECRETS serves jq/yq paths and kubectl templates (services, services.<name>, items, metadata, annotations, *). docker inspect takes the format json, .Config or .ContainerConfig with no member after it, and a bare . @ $ in an action as the whole object. kubectl templates are read inside their braces (strings and range left out), custom-columns whole, and --template is read as well. Review repair: the items and metadata groups no longer backtrack exponentially, and annotations count as a parent only as a whole or with the last-applied key.",
+   "verdict_changes": [
+    "allow -> block: docker compose config | yq .services.web, .services, '.services[]'; docker compose config --format json | jq .services.web; kubectl get secrets -o json | jq .items, '.items[0]'",
+    "allow -> block: kubectl get secret(s) with -o jsonpath '{.items[0]}', '{.items[*]}', '{.metadata}', '{.metadata.annotations}' (also the single last-applied annotation and inside range), jsonpath-as-json '{.items[*]}', go-template '{{.items}}' or '{{printf \"%v\" .}}', custom-columns=A:.metadata.annotations (also without the dot), --template='{{.metadata.annotations}}'",
+    "allow -> block: docker inspect --format json web, -f json web, -f '{{printf \"%v\" .Config}}', '{{println .}}', '{{with .Config}}...{{end}}'",
+    "allow -> block by the same rule: terraform output -json | jq .services.value (an output that happens to be named services)",
+    "unchanged free: yq .services.web.ports and .image, '.services[].image', jq '.[0].State', docker inspect -f '{{json .Config.Labels}}', '{{.Config.Image}}', range over .NetworkSettings.Networks, jsonpath {.metadata.name}, {.items[0].metadata.name}, {range .items[*]}{.metadata.name}{end}, go-template range over .items printing .metadata.name, custom-columns=NAME:.metadata.name,TYPE:.type",
+    "block -> allow again (free before the batch): kubectl get secret db -o jsonpath='{.metadata.annotations.cert-manager\\.io/issuer-name}' and other dotted single annotations",
+    "unchanged block: {.items[[[...x} with 30 brackets (now judged at once, it took 47 s)"
+   ],
+   "tradeoffs": "{{with .metadata}}{{.name}}{{end}}, {{(index .items 0).metadata.name}} and {.metadata['name']} are refused although they show only a name; the dotted forms stay free. A single annotation written with a quoted bracket key or go-template's index stays refused."
+  },
+  {
+   "outcome": "fixed",
+   "red_first": true,
+   "moved_rules": [],
+   "windows_checks": [],
+   "options": [],
+   "id": "R6-C-AUD5A-02",
+   "commits": [
+    "guard: a printed credential that python -m json.tool or ConvertFrom-Json hands on stays shown, and only the members read of it that name no secret are free",
+    "guard: a parsed or filtered credential is judged by the whole path read so far, and listing every value, a kept variable or Get-Member shows it",
+    "guard: a parsed credential's whole Config, every script block of ForEach-Object and a printed or chained assignment are judged like the secrets they hold"
+   ],
+   "tests": [
+    "tests/core/pre-bash.cases.json run by tests/hooks/pre-bash.test.mjs, tests/copilot/adapter.test.mjs, tests/codex/adapter.test.mjs (run H02fix3-g1, gate passed: 22219 gated, 0 failed, 466 new tests, 0 fail)"
+   ],
+   "why": "python -m json.tool counts as a reader that shows the text. ConvertFrom-Json keeps the credential and marks it parsed; the member path after ), ForEach-Object (block, -Process, member name), Select-Object and Format-Table/List/Wide properties are then judged with picksNoSecret. Names-only members (.PSObject.Properties.Name, .Keys, .Count, .Length) and metadata's name, namespace, uid, creationTimestamp and labels stay free. Review repair: the path read so far is kept (state.path) through ), ForEach-Object, Select-Object -ExpandProperty and jq or yq; .PSObject, .PSObject.Properties(.Value), .Values and .GetEnumerator count as every value; a member kept in a block variable is judged when the variable is read again; Write-Output, Write-Host, Group-Object and json_pp show the text, and after ConvertFrom-Json also echo, write, group, gm and Get-Member. Second repair: an index after .Config, .ContainerConfig or a leading .value still counts as the whole of it, so .Config.PSObject.Properties, .Config.Values and .Config[] are refused; jq -s takes its first index out of the joined path; .PSObject.Members counts as .PSObject.Properties; every block of ForEach-Object is read (-Begin { } -Process { } -End { }, and a list of blocks) and the pipe is followed from the last one; an assignment in ( ) prints what it keeps, except in the condition of if or while, and each target of a chained assignment holds the value.",
+   "verdict_changes": [
+    "allow -> block (PowerShell): (kubectl get secret db -o json | ConvertFrom-Json).data.password, (docker inspect web | ConvertFrom-Json)[0].Config.Env, docker inspect web | ConvertFrom-Json (also | ConvertTo-Json, | Format-List, | Out-File, | Select-Object -ExpandProperty Config), (terraform output -json | ConvertFrom-Json).db_password.value, (docker compose config --format json | ConvertFrom-Json).services.web, (az keyvault secret show ... | ConvertFrom-Json).value, | ForEach-Object { $_.data }",
+    "allow -> block (PowerShell), by the same words jq already refuses: a member such as .database_url.value",
+    "allow -> block (Bash): kubectl get secret db -o json | python3 -m json.tool, docker inspect web | python3 -m json.tool",
+    "unchanged free: (docker inspect web | ConvertFrom-Json)[0].State.Status, $t = terraform output -json | ConvertFrom-Json, $x = (...).Config.Env, .metadata.name, .url.value, | Select-Object Name, State, | Format-Table Name, | ForEach-Object { $env:DB = $_.SecretString }, python3 -c code that reads the pipe",
+    "allow -> block (review repair, PowerShell): ... | Select-Object -ExpandProperty services | Select-Object -ExpandProperty web, (...).services | ForEach-Object { $_.web }, | % services | % web, (...).data | Select-Object -ExpandProperty connstr, (...).data | Format-List username, url",
+    "allow -> block (review repair, Bash): jq .services | jq .web and other chains that add up to a parent or a secret",
+    "allow -> block (review repair): (terraform output -json | ConvertFrom-Json).PSObject.Properties, .Properties.Value, | Select-Object Name, Value, -AsHashtable .Values, (...).services.PSObject.Properties.Value",
+    "allow -> block (review repair): % { $c = $_.Config; $c.Env }, % { $d = $_.data; $d.password }",
+    "allow -> block (review repair): | Get-Member or gm, Write-Output, echo, write, Group-Object, group behind a parsed credential; Write-Output, Write-Host, Group-Object and json_pp behind any printed credential",
+    "block -> allow (review repair, free before the batch): % { $x = $_; $x.Name }, and % { $x = $_ } whose variable the block does not read",
+    "unchanged free: (...).PSObject.Properties.Name, .PSObject.Properties | Select-Object Name, | ForEach-Object { $_.Name }, -AsHashtable .Keys, .items | Select-Object -ExpandProperty metadata | Select-Object name, [0] | Select-Object -ExpandProperty Config | Select-Object Image, jq .services | jq .web.ports, jq .metadata | jq .name",
+    "allow -> block (second repair, PowerShell): (docker inspect web | ConvertFrom-Json)[0].Config.PSObject.Properties, .Value of it, | Select-Object Name, Value, | ForEach-Object { \"$($_.Name)=$($_.Value)\" }, -AsHashtable .Config.Values, .Config[0], .ContainerConfig",
+    "allow -> block (second repair, Bash): docker inspect web | jq '.[0].Config[]', jq '.[0].ContainerConfig', jq .[0].Config | jq -s .[0] and az keyvault secret show | jq .value | jq -s .[0] (both blocked before the batch), docker compose config --format json | jq .services | jq -s .[0].web",
+    "allow -> block (second repair): (terraform output -json | ConvertFrom-Json).PSObject.Members, .Members.Value, .Members | Format-Table Name, Value",
+    "allow -> block (second repair): ForEach-Object -Begin { } -Process { $_.Config.Env } (also with -End, and -Process { }, { }); % { ($x = $_) }, % { ($c = $_.Config.Env) }, % { $x = $y = $_; $y }",
+    "block -> allow (second repair, free before the batch): | ForEach-Object -Process { $_ } | Select-Object Name, -Process { $_.Config } | Select-Object Image (the pipe behind the block is now followed)",
+    "unchanged free: .Config.PSObject.Properties.Name, .Config.PSObject.Members.Name, .Config.Labels, .Config.Image, jq .[0].Config | jq .Image, jq .services | jq -s .[0].web.ports, % { if ($c = $_.Config) { $c.Image } }, % { $x = $y = $_.Config; $x.Image }, { $env:DB = $_.SecretString }, -Begin { $n = 0 } -Process { $n++; $_.Name } -End { $n }",
+    "block -> allow against the state before the batch, prints nothing (the filter fails or gives null): jq .[0].Config | jq .value, az keyvault secret show | jq .value | jq .value"
+   ],
+   "tradeoffs": "OWN_METADATA frees metadata names for the PowerShell member path only (they were free before); jq .metadata.name is still refused and belongs to the finding about jq false blocks, which can reuse PARENT_OF_SECRETS. A calculated property of Select-Object or Format-Table (@{n='S';e={$_.State.Status}}) is refused whatever it reads (free before the batch); ForEach-Object { [pscustomobject]@{...} } is the free form. The lexer splits such a hashtable, so reading it was not a few lines. An assignment in parentheses inside a block counts as printed also where another command or target takes it ([void]($x = $_), $y = ($x = $_))."
+  }
+ ],
+ "changed_skills": [],
+ "needs_files": [],
+ "notes": "Scoped tests run on a standalone clone of branch a6/H02 (on the worktree itself the trial user does not own the git dir, so git fails). Exit 1 of the run is the known Linux failures; gate-compare passed. All review must and should issues were right and are repaired, except the calculated property of Select-Object, which is listed in verdict_changes and tradeoffs as the review allowed. The new cases fail on the batch code before the repair (run H02fix-red: 38 of 56). Seen, unchanged and outside this batch: a one-value output is tried on the sample names only, so az keyvault secret show | grep value, terraform output -json | grep value and gcloud auth print-access-token | grep <token prefix> pass. The refusal hint should name yq .services.<name>.ports or .image and docker inspect -f '{{json .State}}' (finding on the message text). tools/replay-pre-bash.mjs needs the transcripts of a real PC and was not run. Second repair round (review r2b): the must issue and all three should issues were right and are repaired in one commit. The review's own cases run against the code before and after show new blocks only for the listed forms (runs H02fix3-a and -b); a comparison with the code before the batch over 602 commands, with 208 jq chains, leaves only filters that print nothing free (run H02fix3-c)."
+}

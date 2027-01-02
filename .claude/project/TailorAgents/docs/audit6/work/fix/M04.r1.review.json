@@ -1,0 +1,79 @@
+{
+ "batch": "M04",
+ "round": "r1",
+ "verdict": "changes",
+ "issues": [
+  {
+   "finding": "R6-SK-PLAN-02",
+   "severity": "must",
+   "place": "core/skills/clarify-form/scripts/open-decisions.mjs:201",
+   "problem": "A status word in the RESUME: line (a plan) or in an OWNER quote of a newer entry counts as the new state of the item, so a question that is still open is dropped without a word. The comment of QUOTE_OR_PLAN says such text tells no state, and the better_fix says a quote or the resume line is neither text nor answer.",
+   "proof": "scratch/out/M04-r1-t2/od.txt (trial M04-r1-t2, old script beside the new one): newest entry \"P-4 in-progress. ... RESUME: P-4 -> P-3 todo once the owner answered -> gate.\" above \"P-3 blocked (owner): which host gets the files?\": old lists P-3, new prints no open decision (case resumeTodo). Same with OWNER (10:00, verbatim): \"I want P-3 done this week\" (case ownerQuote).",
+   "change": "After the first OWNER or RESUME: label take only blocked (owner) mentions into `states` (if (item.isBlocked && !states.has(item.id)) ...); a non-blocked word there sets no state. Add both entries to the ledger test."
+  },
+  {
+   "finding": "R6-SK-PLAN-02",
+   "severity": "must",
+   "place": "core/skills/clarify-form/scripts/open-decisions.mjs:49",
+   "problem": "The bare word \"blocked\" is in ITEM_STATE and counts as a newer state that is not the owner's. It is no status of the ledger list (todo, in-progress, in-review, done, merged, dropped, stale, wrong, blocked (owner)), and agents write it as the short form of \"blocked (owner)\". A later entry that only repeats the block closes the question silently.",
+   "proof": "scratch/out/M04-r1-t2/od.txt (trial M04-r1-t2, old script beside the new one): \"P-4 merged abc1234; P-3 blocked, owner reminded.\" or \"P-3 blocked by the owner decision on the host.\" above \"P-3 blocked (owner): which host gets the files?\": old lists P-3, new lists nothing (cases bareBlocked, bareStill).",
+   "change": "A bare \"blocked\" must not replace an older \"blocked (owner)\": leave it out of the states an entry tells (it may still end the text of the item before it). Add the case."
+  },
+  {
+   "finding": "R6-SK-PLAN-V2",
+   "severity": "must",
+   "place": "core/skills/clarify-form/scripts/open-decisions.mjs:240",
+   "problem": "Table rows are no longer searched for \"<ID> blocked (owner)\". Before, such a mark in any cell was listed; now only a State, Status or Route cell that starts with it is. The mark in the Result column of the ledger's own Batches table, in a Next step cell or in a wip.md table is lost silently.",
+   "proof": "scratch/out/M04-r1-t2/od.txt (trial M04-r1-t2, old script beside the new one): row \"| 1 | P-2, P-3 | w1 | P-2 merged; P-3 blocked (owner): which host gets the files? |\" under the template's Batches header: old lists P-3, new nothing (case batchTable); the same for a Next step cell in wip.md (case wipTable).",
+   "change": "For a row that is not open by its State cell, read its cells with ledgerEntry too (each blocked item its own decision, text ending at the cell border). Name it in the header comment and add a case."
+  },
+  {
+   "finding": "R6-SK-PLAN-03",
+   "severity": "should",
+   "place": "core/skills/clarify-form/scripts/open-decisions.mjs:245",
+   "problem": "The assumption filter drops every entry with an ID A-<number>, also a ledger item \"A-7 blocked (owner)\" and an audit row A-7 routed to the owner. There A-7 is an item ID, not an assumption, and both were listed before.",
+   "proof": "scratch/out/M04-r1-t2/od.txt (trial M04-r1-t2, old script beside the new one): cases aItem and aRow: old lists A-7, new lists nothing.",
+   "change": "Apply the filter only to entries that are open by their section or by an OPEN:/TBD mark, not to \"blocked (owner)\" items and rows with an owner cell."
+  },
+  {
+   "finding": "R6-SK-PLAN-01",
+   "severity": "should",
+   "place": "core/skills/clarify-form/scripts/open-decisions.mjs:185",
+   "problem": "The compared words include \"why it matters\" and \"who answers\", which project-requirements prescribes for each question. These shared words push two different short questions over the 0.6 share, so they are merged as before: one is hidden and one answer closes both.",
+   "proof": "scratch/out/M04-r1-t2/od.txt (trial M04-r1-t2, old script beside the new one): REQUIREMENTS \"| Q-001 | Which tax rate? | blocks the price page | owner |\" and SPEC \"| Q-001 | Which currency? | blocks the price page | owner |\" give one decision with 2 sources (case whyWho); \"Q-001: Which host? It changes the monthly cost. The owner answers.\" and an answered \"Q-001: Which database? It changes the monthly cost. The owner answers.\" give no open decision (case whyWho2).",
+   "change": "Compare only the question: in a row the Question, Topic or Title cell when there is one, in an item the text up to the first \"?\" (all of it when there is none). changesSince compares stored texts, so cut those the same way. Add the two cases."
+  },
+  {
+   "finding": "R6-SK-PLAN-01",
+   "severity": "should",
+   "place": "core/skills/project-conventions/SKILL.md:24",
+   "problem": "The new text makes each conventions file number its questions Q-###, but neither this file nor the list in project-requirements (REQUIREMENTS, SPEC, DESIGN, STACK-EVALUATION) says that these numbers go on from the others. It adds new documents that each start at Q-001, the root cause of this finding.",
+   "proof": "Line 24: \"End each file with a section ## Open questions, items Q-###\"; project-requirements line 21 names four other files only. A task naming Q-001 then waits for both questions.",
+   "change": "Add a few words here, such as \"items Q-###, numbered on from the highest Q- in .agents/project/\"."
+  },
+  {
+   "finding": "R6-SK-PLAN-02",
+   "severity": "should",
+   "place": "core/skills/clarify-form/references/collected-decisions.md:31",
+   "problem": "The write-back line covers \"Ledger or wip.md\", but the newest state counts only in a file named ledger or with a RESUME: line. The wip.md that program-ledger describes has neither, so a new line \"P-3 todo\" leaves the Blockers line open, and the owner is asked again.",
+   "proof": "scratch/out/M04-r1-t2/od.txt (trial M04-r1-t2, old script beside the new one): wip.md with \"P-3 todo: the owner answered\" above \"## Blockers - P-3 blocked (owner): ...\": P-3 is still listed (case wipWriteBack).",
+   "change": "Say it for wip.md, which is edited in place: change or remove its blocked line (the ledger gets the D-nn row and the new entry)."
+  },
+  {
+   "finding": "R6-SK-GIT-V1",
+   "severity": "should",
+   "place": "core/scripts/git-bash.mjs:243",
+   "problem": "--gate refuses common correct forms with a false reason: \"cd web || exit 1; npm test\" and \"npm test > t.log 2>&1 || { tail -5 t.log; exit 1; }\". No failure is hidden in either: the first ends the shell, the second always ends with 1. The result file lists \"|| exit 1\" as unchanged, which holds only at the end of the line.",
+   "proof": "scratch/out/M04-r1-t2/h.txt: both end with exit 2 \"a failure before \";\" would not show in the exit code\"; scratch/out/M04-r1-t1/sep.txt has the variants (line break, several \"|| exit 1;\").",
+   "change": "Count a separator as safe when the list before it ends in \"|| exit\" with no 0 (and holds no other unsafe part), and when the next command is exit with a number other than 0, or false as the last one. Add both to `showing`, and \"cd web || exit 0; t\" to `hiding`."
+  },
+  {
+   "finding": "R6-SK-GIT-V1",
+   "severity": "should",
+   "place": "core/scripts/git-bash.mjs:27",
+   "problem": "\"npm test > t.log 2>&1 || tail -40 t.log\" and \"npm test || cat t.log\" end with 0 after a failed suite and are still stored and accepted by --gate. Showing the log after a failure is as usual as \"|| echo failed\", so the false pass of the finding remains in this form.",
+   "proof": "scratch/out/M04-r1-t2/h.txt: --gate --cache -- \"(exit 3) || cat a.txt\" gives exit 0, the second call \"exit 0 (cached: this command passed on the same clean tree ...)\".",
+   "change": "Add the commands that only print (cat, tail, head) to the set used after \"||\", but not to SAFE_COMMANDS, and cases for them."
+  }
+ ]
+}

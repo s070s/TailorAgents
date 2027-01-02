@@ -1,0 +1,31 @@
+{
+ "batch": "M03",
+ "round": "r1",
+ "verdict": "changes",
+ "issues": [
+  {
+   "finding": "R6-SK-WEB-06",
+   "severity": "must",
+   "place": "core/skills/web-quality-audit/SKILL.md:81",
+   "problem": "Step 6 sends every colour proposal through --pair and for faded text (opacity below 1) only remarks that the scan's pair is the painted colour and `css` is what the code sets. It does not say what to do then. Neither input gives a usable answer: the painted colour gives a colour that is worse once it is set in the CSS, the css colour is reported as passing. The verifier's better_fix named this case as the trap.",
+   "proof": "Run M03-rev2 (logs/M03-rev2.log): text #333 at opacity .6 on white scans as #858585, 3.71:1, css rgb(51, 51, 51). --pair \"#858585,#fff\" proposes #767676 at 4.54:1; the page with #767676 set scans at 2.25:1. --pair \"#333,#fff\" prints 12.63:1 passes. So a report would hold \"3.71 -> 4.54:1\", which is false, and the change makes the text harder to read.",
+   "change": "Replace the remark by an instruction, for example: \"faded text (painted colour differs from `css`): not with --pair; propose a higher opacity or another colour and take the new ratio from preview-css\". Keep it in the same two lines."
+  },
+  {
+   "finding": "R6-X-GAPS-04",
+   "severity": "should",
+   "place": "core/skills/lighthouse/SKILL.md:3",
+   "problem": "The \"only when\" rule now has three versions: the description says \"Only when asked or for page speed\", the body \"page performance or SEO\", and finish-checklist still \"page performance\". The description is what decides whether the skill loads, and it excludes the SEO task the body was opened for.",
+   "proof": "core/skills/lighthouse/SKILL.md:3 and :6; core/skills/finish-checklist/SKILL.md:7 (\"Lighthouse only when I ask or the task is page performance\"). Scorecard: description characters are 7,850 against 7,857 at the base, so 7 characters are free within this batch.",
+   "change": "End the description with \"Only when asked or for page speed or SEO.\" (7 characters more, total 7,857 as before). In finish-checklist write \"page performance or SEO\" too, or name the file in needs_files for the batch that owns it."
+  },
+  {
+   "finding": "R6-X-GAPS-04",
+   "severity": "should",
+   "place": "core/skills/tech-guides/full-stack/html-css.md:40",
+   "problem": "The sitemap rule ends with \"and no dead or redirected ones\" under the source [Google sitemaps], but that page does not say it. The guides promise that each rule is backed by the source it cites.",
+   "proof": "The cited page (build-sitemap, fetched in this review) asks for absolute addresses, canonical ones and those you want to see in the results; it has no statement on 404 or redirected addresses.",
+   "change": "Add a Google page that states it as a second source, or end the rule after \"that should be found\" and leave the status check to the Verify bullet, which already asks for the status of every sitemap page."
+  }
+ ]
+}

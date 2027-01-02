@@ -1,0 +1,155 @@
+{
+ "batch": "M04",
+ "findings": [
+  {
+   "id": "R6-SK-GIT-V1",
+   "outcome": "fixed",
+   "commits": [
+    "heavy.mjs: a command that can hide a failure behind \";\", \"&\" or \"||\" is not cached, and --gate refuses it",
+    "heavy.mjs: a list that ends in \"|| exit\" passes the check, and \"|| cat\", \"|| tail\" or \"|| head\" counts as hiding a failure"
+   ],
+   "why": "New unseenFailure() in core/scripts/git-bash.mjs reads the bash line; heavy.mjs refuses such a command with --gate and neither stores nor reuses its pass with --cache. --pwsh and runs without both options are unchanged. Existing tests whose --cache commands used \";\" now join them with \"&&\" (no assertion loosened). Review round: \"|| exit\" (also a { } group ending in \"exit <n>\") and a separator before \"exit <n>\" or a last \"false\" no longer count as hiding; \"|| cat|tail|head\" do.",
+   "tests": [
+    "heavy: a command whose failure would not show is not stored with --cache, and refused with --gate",
+    "heavy: the separator check counts only what can hide a failure"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "heavy.mjs --gate: exit 2, not run, for a command with \";\" or a line break before a further command, a single \"&\", or \"|| echo|printf|true|:|cat|tail|head|exit 0\" (also a group of only these, with a following \"exit\" or \"exit $?\") outside quotes",
+    "heavy.mjs --cache: the same forms run, but \"cache off for this run (a failure before ... would not show; join the commands with &&)\": no pass stored or reused",
+    "accepted: \"&&\", \"|\", quoted or escaped separators, redirects (2>&1, &>, >|), comments, here-document bodies, \";\" inside if/for/while/case/function, after set -e without \"&&\", \"t; rc=$?; ...; exit $rc\", \"t; exit $?\", \"t; exit\", after echo/export/set/NAME=value, \"a || exit\", \"a || exit 1\", \"a || exit $?\" and \"a || { ...; exit 1; }\" also with commands after them, a separator in front of \"exit <n>\" or of a last \"false\", --pwsh, runs without --cache and --gate"
+   ],
+   "moved_rules": [],
+   "tradeoffs": "Refused although sometimes meant: \"cd dir; t\", \"rm -rf x || true && t\", \"server & t; exit $rc\", \"x || cat y\" as a real fallback, \"if ! t; then exit 1; fi; u\" and \"{ t || exit 1; }; u\" (join with && or use a script). A command line quoted inside the command (bash -c \"a; b\") stays unseen. Loaded by heavy.mjs only for the check, no session text.",
+   "windows_checks": [
+    "changed without a Windows run: core/scripts/heavy.mjs, in a clean checkout run heavy.mjs --cache -- \"node -e \\\"process.exit(3)\\\"; echo done\" twice (no \"cached\" line) and the same with --gate (exit 2)",
+    "changed without a Windows run: core/scripts/git-bash.mjs, in a clean checkout run heavy.mjs --gate -- \"cd nowhere || exit 1; echo x\" (runs, exit 1) and heavy.mjs --gate -- \"node -e \\\"process.exit(3)\\\" || tail -1 README.md\" (exit 2)"
+   ],
+   "options": []
+  },
+  {
+   "id": "R6-SK-GIT-02",
+   "outcome": "fixed",
+   "commits": [
+    "branch-merge: the merge worktree gets its dependencies and one check run before the first merge"
+   ],
+   "why": "Step 1 of the merge reference now adds --node-modules copy when <repo>/node_modules exists, else installs dependencies as the docs or profile say, and runs build and related tests once before the first merge.",
+   "tests": [
+    "text only; no test pins it"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "About 300 bytes in a reference that is opened only after the yes.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-PLAN-01",
+   "outcome": "fixed",
+   "commits": [
+    "open-decisions.mjs: one Q- number over different questions stays two, and the numbers run across the documents",
+    "open-decisions.mjs: two entries with one Q- number are told apart by the question alone, and project-conventions numbers its questions on"
+   ],
+   "why": "Entries with one Q- ID and a low share (under 0.6) of common content words stay two decisions with the hint \"same ID, other words\"; --since matches them by words too. project-requirements says Q- and A- numbers run across the four documents. Review round: only the Question/Topic/Title cell or the text up to the first \"?\" is compared; project-conventions says its Q- numbers go on from the highest one in .agents/project/.",
+   "tests": [
+    "two questions with one Q- number stay two; the same question in two places stays one",
+    "only the question tells two entries with one Q- number apart, not why it matters or who answers"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "Word overlap is a heuristic: one question phrased very differently in two places shows twice with the hint, and a task naming the ID waits for both. A question made of small words only is compared with all its text.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-PLAN-02",
+   "outcome": "fixed",
+   "commits": [
+    "open-decisions.mjs: the newest state of a ledger item counts, and a blocked row of the in-flight table is listed",
+    "open-decisions.mjs: a bare \"blocked\", a quote or the resume line closes no item the owner blocks, and an answer in wip.md changes its blocked line"
+   ],
+   "why": "In a ledger (name holds \"ledger\", or a RESUME: line) the newest entry naming an ID with a status decides; a State/Status cell \"blocked (owner)\" or \"blocked_owner\" is listed. A D-nn mention closes nothing. The write-back table now asks for the new status in the entry, without which the item stays open. Review round: a status after the first OWNER or RESUME: label and a bare \"blocked\" tell no new state; the write-back table has its own wip.md row (change or remove the blocked line).",
+   "tests": [
+    "in a ledger the newest state of an item counts, and a blocked row of the in-flight table is open"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "A status written only in a quote or the resume line, or a bare \"blocked\", closes nothing: the question is shown again and collect step 3 drops it (the safe direction).",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-PLAN-03",
+   "outcome": "fixed",
+   "commits": [
+    "open-decisions.mjs: risks and assumptions are no open questions, a bold \"Open questions\" line heads a section, and the templates give the questions a heading of their own",
+    "open-decisions.mjs: a blocked item or a row sent to the owner stays listed when its ID looks like an assumption number"
+   ],
+   "why": "The templates are split (design-template: \"13. Risks\" and \"14. Open questions\"; project-requirements: Open questions under its own heading; project-conventions: \"## Open questions\" with Q-### items); the script never counts an A- item and reads a bold-only \"Open questions\" line as a heading. Review round: the A- filter applies only to entries open by their section or an OPEN:/TBD mark.",
+   "tests": [
+    "an assumption is no open question, and a bold line \"Open questions\" heads a section",
+    "a design written from the template of system-design lists its question, not its risks"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [
+    "design-template section 13 \"Risk, effect, what reduces it. Q-### with who answers.\" is now section 13 \"Risks\" and section 14 \"Open questions\"",
+    "project-conventions \"End each file with **Open questions**\" is now \"End each file with a section ## Open questions, items Q-###\""
+   ],
+   "tradeoffs": "An A- item under an open heading or with an open mark never counts. A DESIGN.md already written with the old single section still lists its risk rows.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-PLAN-V1",
+   "outcome": "fixed",
+   "commits": [
+    "open-decisions.mjs: a placeholder answer cell or an answer word inside a question leaves the question open"
+   ],
+   "why": "Cells \"\", \"-\", \"?\", \"TBD\", \"open\", \"none yet\" are no answer; a Decision column answers only beside a Question/Topic/Title column; an undated answer word counts only where a sentence, cell or bracket starts and not in a question; dated forms, strikes and ticks as before.",
+   "tests": [
+    "a placeholder answer and an answer word inside a question leave it open"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "An undated \"... decided: x\" in the middle of a sentence is no longer taken as an answer and shows as open (the safe direction).",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-PLAN-V2",
+   "outcome": "fixed",
+   "commits": [
+    "open-decisions.mjs: each blocked item of a ledger entry is a decision of its own, with its own text and answer",
+    "open-decisions.mjs: an item the owner blocks is listed when it is written into a table cell"
+   ],
+   "why": "A ledger entry is split at each \"<ID> <status word>\" and ends at Decisions:, OWNER, In flight:, RESUME:; each blocked item is its own decision, answered only by words in its part (or a tick or strike around it). Review round: \"<ID> blocked (owner)\" in a table cell is listed again (Batches Result, a Next step cell, a wip.md table), text ending at the cell border.",
+   "tests": [
+    "a ledger entry is read item by item: each blocked one is listed with its own text",
+    "a blocked item written into a table cell is listed, unless the row holds an answer"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "In a ledger a cell mark is left out when an entry above names the item with a status; a row with a filled answer cell closes its cell marks.",
+   "windows_checks": [],
+   "options": []
+  }
+ ],
+ "changed_skills": [
+  "branch-merge",
+  "clarify-form",
+  "project-requirements",
+  "project-conventions",
+  "system-design"
+ ],
+ "needs_files": [
+  "core/skills/system-design/references/design-template.md: changed (R6-SK-PLAN-03); its one section \"Risks and open questions\" made every risk row a decision. A later batch also lists this file.",
+  "core/skills/clarify-form/references/collected-decisions.md: changed (R6-SK-PLAN-02, two lines); the write-back must name the new status or the item stays open."
+ ],
+ "notes": "For R6-SK-GIT-01 (another batch): import { unseenFailure } from core/scripts/git-bash.mjs; it returns the separator as message text or null, bash form only. Scoped runs: heavy, open-decisions and land gates passed (their remaining failures are baseline ones); repo, render-fresh, isolation, engineering-skills, rule-size and codex budget tests pass. Review round r1: all nine issues were right and are fixed. Last runs: tests/skills/open-decisions.test.mjs 13/13; repo, render-fresh, rule-size, codex budget and isolation static 112 pass 1 skip (in a trial with git safe.directory set, since the copied worktree points to a git folder of another user); tests/scripts/heavy.test.mjs fails only tests that fail at the base."
+}

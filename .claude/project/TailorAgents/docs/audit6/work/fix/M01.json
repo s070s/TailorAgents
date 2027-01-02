@@ -1,0 +1,105 @@
+{
+ "batch": "M01",
+ "findings": [
+  {
+   "id": "R6-C-ORG-01",
+   "outcome": "fixed",
+   "commits": [
+    "Orchestrator: role cards that deliver code or files run as a helper that edits, and check refuses a built result on one that does not"
+   ],
+   "why": "runs: set per card from its skill lines (department 20 defaults to implementer, 10 design cards stay planner; engineer cards of 24 and 25; the cards the finding names); step 3 and role-format.md say how to pick; org.mjs check refuses code, a script or a working flow on a helper that may not edit.",
+   "tests": [
+    "tests/skills/orchestrator.test.mjs: check refuses a built result on a helper that may not edit files, and accepts a plan or a design",
+    "tests/skills/orchestrator.test.mjs: a card runs as the helper that can deliver its results",
+    "tests/skills/orchestrator.test.mjs: the shipped cards pass the check"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "Many department 20 cards move from the planner (strongest model) to the implementer (cheaper model); design cards keep the planner. About 200 B more in the orchestrator body, opened on use.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-C-ORG-05",
+   "outcome": "fixed",
+   "commits": [
+    "Orchestrator: the release brief names the push level, the owner's yes and each stop besides the approvals"
+   ],
+   "why": "Only step 8 changed (verified better fix and coordinator note): the condition in releaser.md is left as it is.",
+   "tests": [],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "About 130 B more in a body opened on use.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-C-ORG-06",
+   "outcome": "fixed",
+   "commits": [
+    "Orchestrator: parts that change code and run side by side each get a worktree, and the two skills point to each other"
+   ],
+   "why": "Step 5 gives code parts that run at once their own worktree; the When list and parallel-helpers point to each other. No description changed.",
+   "tests": [],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "About 300 B in two bodies opened on use.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-H-CLIENT-04",
+   "outcome": "fixed",
+   "commits": [
+    "Releaser: it does the gate, the landing merge and push and the live check, and leaves the change, the server, the review and questions to the main session",
+    "Parallel helpers: in an orchestrator job the parts merge into the job's branch, not main, and the releaser lands it"
+   ],
+   "why": "releaser.md says which steps of gated-ship and visual-safe-deploy are its own (with the commit of prepared version files and the tag); step 8 names the server address and push review; merge wording settled as the note says in step 8, authority.md, parallel-helpers section 4 and releaser.md; visual-safe-deploy step 7 names the releaser. Edit-no-file and the three conditions are unchanged. Review round 1: section 4 of parallel-helpers still merged the parts into main; its head, read before the merge step, now says that in an orchestrator job the job's branch takes the place of main (part worktrees based on it, a worktree of it when the main checkout holds another branch) and the releaser does the landing merge and push.",
+   "tests": [
+    "sandbox git trial of the new steps: the part lands in the job branch, main and the main checkout stay as they were",
+    "tests/skills/skill-pipeline.test.mjs and tests/repo.test.mjs: 284 pass, 1 skip"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [
+    "In an orchestrator job you merge the parts and the releaser pushes: from the end of parallel-helpers section 4 step 4 to the head of section 4"
+   ],
+   "tradeoffs": "About 370 B in the releaser body, loaded only when a release runs, and about 240 B in the parallel-helpers body; no every-session number grows.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-RUN2-09",
+   "outcome": "fixed",
+   "commits": [
+    "Persona roles: saved profiles stay here, a role that checks a part now belongs to orchestrator, and each skill names the other"
+   ],
+   "why": "Row added to the persona-roles table, row 13 narrowed to personas, orchestrator When names persona-roles, one line above the role catalogue. No description changed, no merge.",
+   "tests": [
+    "tests/skills/persona-skills.test.mjs: orchestrator and persona-roles each name the other, so one request has one owner"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "About 350 B in two bodies and one reference.",
+   "windows_checks": [],
+   "options": []
+  }
+ ],
+ "changed_skills": [
+  "orchestrator",
+  "parallel-helpers",
+  "persona-roles",
+  "visual-safe-deploy"
+ ],
+ "needs_files": [
+  "core/skills/orchestrator/scripts/org.mjs: the check compares the helper with the deliverable (root cause of R6-C-ORG-01)",
+  "core/skills/orchestrator/org/music/02-theory-and-analysis.md: atonal-math delivers a script and ran as planner; the new check would refuse the shipped card",
+  "core/skills/orchestrator/references/authority.md: releaser row wording, as the coordinator note on R6-H-CLIENT-04 asks",
+  "core/skills/visual-safe-deploy/SKILL.md: step 7 names the releaser (verified better fix of R6-H-CLIENT-04)"
+ ],
+ "notes": "Not changed, outside the batch files and the cards R6-C-ORG-01 names, and not caught by the narrow check (step 3 covers them at run time): release-manager, deployment-automation-engineer, software-distribution-specialist, software-update-specialist (releaser), security-operations-analyst (security-reviewer, detection rules), editor-and-proofreader (reviewer, edited draft), financial-memory-manager (finance-analyst, schema and backup), customer-behavior-analyst (researcher, needs a shell). No new evals: the orchestrator has none and persona-roles evals.json is not in the batch."
+}

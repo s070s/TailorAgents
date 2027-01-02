@@ -1,0 +1,15 @@
+{
+ "batch": "H02",
+ "round": "r3",
+ "verdict": "ok",
+ "issues": [
+  {
+   "finding": "R6-C-AUD5A-02",
+   "severity": "should",
+   "place": "fix/H02.json (verdict_changes and tradeoffs of R6-C-AUD5A-02)",
+   "problem": "The issue of review r2 is still open: the result file does not list that a parsed secret which a ForEach-Object block only hands to a program is now refused as printed. The last commit adds two more new blocks that are not listed by name: a member read of an assignment in parentheses, and such an assignment inside a negated condition, although neither shows a secret.",
+   "proof": "Trial logs/H02r3-a.log (claude render; batch base | 9d78b70 | 89e017d; table in scratch/H02r3/res.txt). aws secretsmanager get-secret-value --secret-id x | ConvertFrom-Json | ForEach-Object { $p = $_.SecretString; docker login -u me -p $p example.com } and the form with -p $_.SecretString: free | blocked | blocked. docker inspect web | ConvertFrom-Json | % { ($c = $_.Config).Image } and % { if (-not ($c = $_.Config)) { 'none' } }: free | free | blocked. grep 'docker login' fix/H02.json finds nothing.",
+   "change": "Add the four forms to verdict_changes and tradeoffs, with the free ways: (...).SecretString | docker login --password-stdin, and $c = $_.Config; $c.Image. No code change is needed."
+  }
+ ]
+}

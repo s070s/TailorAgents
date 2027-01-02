@@ -1,0 +1,23 @@
+{
+ "batch": "L13",
+ "round": "r2b",
+ "verdict": "ok",
+ "issues": [
+  {
+   "finding": "R6-SK-DOM-12",
+   "severity": "should",
+   "place": "core/skills/tailor-cv/scripts/docx-hidden.ps1:65",
+   "problem": "Issue of r1b, still open (the result file says it was not in that fix round): tracked formatting and table-cell changes are not found, so a .docx that still holds them with the reviewer's name gets exit 0, which SKILL.md step 8 calls 'clean'.",
+   "proof": "The script's pattern <w:(del|ins|moveFrom|moveTo)[\\s/>], tried again in Node, gives false for '<w:rPrChange w:id=\"3\" w:author=\"Reviewer\">', '<w:pPrChange ...>' and '<w:cellIns .../>', and true for '<w:ins w:id=\"1\">'. No other check of the script reads w:author or a *Change element.",
+   "change": "Extend the pattern, for example <w:(del|ins|moveFrom|moveTo|cellIns|cellDel|cellMerge|numberingChange|\\w+PrChange|tblGridChange)[\\s/>], add one w:rPrChange to the test fixture, and say in docx-cleanup.md that of a formatting change only the ...Change element goes."
+  },
+  {
+   "finding": "R6-SK-GIT-07",
+   "severity": "should",
+   "place": "core/skills/branch-merge/SKILL.md:52",
+   "problem": "Issue of r1b, still open: step 5 changes the commit that is merged to the remote one, after the evidence and the predicted conflicts were taken for the local commit, and does not say that they must be taken again for it.",
+   "proof": "branches.mjs describeBranch runs the trial merge, files and commits on group.commit (the local commit), and categorize accepts evidence when branch.commit starts with the recorded commit and returns 'explicitly approved' although findUnseenWork reports commits the local branch lacks. Step 5 only says 'The plan names that commit', while the category table asks for approval and checks 'for this commit'.",
+   "change": "Add to step 5: 'Evidence and conflicts then count for that commit, not the local one: take them again for it.'"
+  }
+ ]
+}

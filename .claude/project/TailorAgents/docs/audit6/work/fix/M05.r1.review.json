@@ -1,0 +1,55 @@
+{
+ "batch": "M05",
+ "round": "r1",
+ "verdict": "changes",
+ "issues": [
+  {
+   "finding": "R6-SK-GIT-03",
+   "severity": "must",
+   "place": "core/skills/git-gh/references/pull-requests.md:19",
+   "problem": "Merge step 1 asks for `gh pr checks <n>` \"all green\" without the CI setting. With the default setting `ci=off` this contradicts the always-loaded rule and the two skills it names, and in a repo without CI the condition can never be met.",
+   "proof": "core/rules/global.md:4-5 (default `ci=off`; every check runs locally, no CI watch), core/skills/gated-ship/SKILL.md step 6 and core/skills/gate-and-ci-verdict/reference.md:16 (\"with `ci=off` the answer is \\\"CI: off by setting\\\"\"). `gh pr checks` exits non-zero with \"no checks reported\" when the branch has no checks. The file names neither case, so an agent is stuck or breaks the setting.",
+   "change": "Make it conditional in the same line, for example: \"With `ci=github-actions`: `gh pr checks <n>` all green (...). With `ci=off`, or a repo without checks: the local gate is the check, report \\\"CI: off by setting\\\"; a red check that the repo requires is still named to the user.\" Keep the `headRefOid` check for both."
+  },
+  {
+   "finding": "R6-SK-GIT-03",
+   "severity": "should",
+   "place": "core/skills/git-gh/references/pull-requests.md:6",
+   "problem": "\"skill gated-ship steps 0 to 4\" leaves out step 7. Step 3, inside that range, starts an e2e server and adds the worktree <Repo>-wt-e2e; step 7 is what stops and removes them. Step 5 (gate failed) is left out as well.",
+   "proof": "core/skills/gated-ship/SKILL.md step 3 (start the server from a second worktree), step 5 (on failure), step 7 (stop the server by PID, remove its worktree). An agent that follows the range literally leaves both behind.",
+   "change": "Say \"steps 0 to 5, and step 7 when step 3 started a server\"."
+  },
+  {
+   "finding": "R6-SK-GIT-03",
+   "severity": "should",
+   "place": "core/skills/git-gh/references/pull-requests.md:6",
+   "problem": "No step brings the target into the feature branch before the gate, so the gate can pass on a branch that lacks newer commits of the target, and the pull request then merges a combination nobody tested. `--match-head-commit` guards only the head.",
+   "proof": "The two existing routes test the merged tree: land.mjs \"merges main in\" before its gate (gated-ship reference.md \"land.mjs\"), gated-ship step 2 merges `--no-ff` before the gate. gated-push.mjs movedRemoteProblem (line 118) fetches only `refs/heads/<--branch>`, here the feature branch, so it does not notice a newer target.",
+   "change": "In Open step 1: fetch and merge `origin/<target>` into the feature branch, then gate. In Merge step 1: when the target has moved since, do it again."
+  },
+  {
+   "finding": "R6-SK-GIT-03",
+   "severity": "should",
+   "place": "core/skills/git-gh/references/pull-requests.md:13",
+   "problem": "The command for the line comments returns only the first page, so an agent answers a long review partly and believes it is complete.",
+   "proof": "GitHub REST \"List review comments on a pull request\": 30 results per page by default; `gh api` fetches further pages only with `--paginate`, which the command does not have.",
+   "change": "Add `--paginate` to that `gh api` call (it stays a GET, so no ask; check it in the same guard trial)."
+  },
+  {
+   "finding": "R6-SK-GIT-03",
+   "severity": "should",
+   "place": "core/skills/gated-ship/SKILL.md:43-46",
+   "problem": "The new sentence stands between the two routes and the sentence \"Both: pass the profile's chain as land's `--gate`\", so \"Both\" no longer points at land.mjs and gated-push.mjs but seems to cover the pull-request route.",
+   "proof": "Before: \"Route: ... `land.mjs` ...; ... `gated-push.mjs` (step 4). Both: pass ...\". Now: \"... `gated-push.mjs` (step 4). A target that takes only pull requests: push the feature branch instead and open one (...). Both: pass ...\".",
+   "change": "Move the pull-request sentence behind the \"Both: ... plus the suite's minutes.\" sentence."
+  },
+  {
+   "finding": "R6-SK-DOM-03",
+   "severity": "should",
+   "place": "core/skills/tech-guides/games/godot.md:52",
+   "problem": "The project.godot bullet cites the ProjectSettings class page, which does not say what the bullet says, and the batch text asked not to move this line because \"Changing engine settings\" step 3 has the rule. The rule now has a home in two skills.",
+   "proof": "doc/classes/ProjectSettings.xml (4.5-stable) says nothing about hand edits of project.godot or an open editor. The manual page tutorials/editor/project_settings (\"Manually editing project.godot\") describes the hand edit as possible and recommends the Project Settings window. code-review.md \"Changing engine settings\" step 3: \"an open editor can overwrite a hand edit of its config file\". The result file says every bullet has a source.",
+   "change": "Drop the bullet from godot.md (the rule stays in code-review.md step 3). If it is kept as the Godot form, cite https://docs.godotengine.org/en/stable/tutorials/editor/project_settings.html and word it as that page does (prefer the window), with the open-editor reason left to code-review.md."
+  }
+ ]
+}

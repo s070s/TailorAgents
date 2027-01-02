@@ -1,0 +1,15 @@
+{
+ "batch": "M03",
+ "round": "r2",
+ "verdict": "ok",
+ "issues": [
+  {
+   "finding": "R6-SK-WEB-06",
+   "severity": "should",
+   "place": "core/skills/web-quality-audit/SKILL.md:81",
+   "problem": "The repaired rule holds for normal text, but the scan now also marks faded placeholders with `opacity`, and step 6 sends every such line to preview-css for the new ratio. preview-css never measures a placeholder (its sample calls paintOf without the ::placeholder style): it prints the colour of the field's own text, which is the same before and after and usually passes.",
+   "proof": "Run M03-rev3 (logs/M03-rev3.log): a placeholder #000 at opacity .3 scans as #b3b3b3, 2.11:1, opacity 0.3. preview-css --focus '#i' --css '#i::placeholder{opacity:.35}' prints before 21:1 and after 21:1, though the placeholder still fails. For the faded paragraph #333 at opacity .6 the same step is right: 3.71:1 before, 6.71:1 after with opacity .8, as the scan measures it.",
+   "change": "Either let the sample of preview-css measure the placeholder of a field that shows one (as contrast-scan does with paintOf(element, placeholder)), or add to step 6 that the ratio of a placeholder comes from a new contrast-scan of the changed local build, not from preview-css."
+  }
+ ]
+}

@@ -8563,7 +8563,7 @@
     {
       "task_id": "OAP-AUD6-B-M03",
       "execution_order": 7060,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [],
       "title": "Audit 6 fix batch M03: 6 Medium findings (round 1)"
@@ -8627,7 +8627,7 @@
     {
       "task_id": "OAP-AUD6-B-M11",
       "execution_order": 7140,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [],
       "title": "Audit 6 fix batch M11: 7 Medium findings (round 2)"
@@ -8643,7 +8643,7 @@
     {
       "task_id": "OAP-AUD6-B-M13",
       "execution_order": 7160,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [],
       "title": "Audit 6 fix batch M13: 5 Medium findings (round 2)"
@@ -8683,7 +8683,7 @@
     {
       "task_id": "OAP-AUD6-B-M18",
       "execution_order": 7210,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [],
       "title": "Audit 6 fix batch M18: 2 Medium findings (round 2)"
@@ -8771,7 +8771,7 @@
     {
       "task_id": "OAP-AUD6-B-L03",
       "execution_order": 7320,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [],
       "title": "Audit 6 fix batch L03: 6 Low findings (round 1)"
@@ -8803,7 +8803,7 @@
     {
       "task_id": "OAP-AUD6-B-L07",
       "execution_order": 7360,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [],
       "title": "Audit 6 fix batch L07: 8 Low findings (round 1)"
@@ -8811,7 +8811,7 @@
     {
       "task_id": "OAP-AUD6-B-L08",
       "execution_order": 7370,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [],
       "title": "Audit 6 fix batch L08: 10 Low findings (round 1)"
@@ -8851,7 +8851,7 @@
     {
       "task_id": "OAP-AUD6-B-L13",
       "execution_order": 7420,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [],
       "title": "Audit 6 fix batch L13: 8 Low findings (round 1)"
@@ -9119,7 +9119,7 @@
     {
       "task_id": "OAP-AUD6-OWN-07",
       "execution_order": 7970,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [
         "OAP-AUD6-B-L13"
@@ -9135,6 +9135,42 @@
         "OAP-AUD6-B-L02"
       ],
       "title": "Owner decision (answered A): one script for edits that keep line endings"
+    },
+    {
+      "task_id": "OAP-AUD6-FOLLOW",
+      "execution_order": 7985,
+      "status": "todo",
+      "owner_required": false,
+      "depends_on": [],
+      "title": "Audit 6: 2 small leftovers of landed fix batches"
+    },
+    {
+      "task_id": "OAP-AUD6-EVAL",
+      "execution_order": 7990,
+      "status": "todo",
+      "owner_required": false,
+      "depends_on": [],
+      "title": "Audit 6: evals of the changed skills and the scorecard after the fixes"
+    },
+    {
+      "task_id": "OAP-AUD6-R2",
+      "execution_order": 7992,
+      "status": "todo",
+      "owner_required": false,
+      "depends_on": [],
+      "title": "Audit 6: audit round 2, the last round (owner's limit)"
+    },
+    {
+      "task_id": "OAP-AUD6-CLOSE",
+      "execution_order": 7995,
+      "status": "todo",
+      "owner_required": false,
+      "depends_on": [
+        "OAP-AUD6-R2",
+        "OAP-AUD6-EVAL",
+        "OAP-AUD6-FOLLOW"
+      ],
+      "title": "Audit 6: close-out"
     }
   ]
 }

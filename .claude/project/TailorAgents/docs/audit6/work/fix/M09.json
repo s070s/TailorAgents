@@ -1,0 +1,128 @@
+{
+ "batch": "M09",
+ "findings": [
+  {
+   "id": "R6-SK-QUAL1-07",
+   "outcome": "fixed",
+   "commits": [
+    "wired-one-end-hunter: a --tests value may start with \"./\" or the repo folder, one that matches no file is warned about, and the summary names the test files",
+    "wired-one-end-hunter: a relative --root in front of a --tests value is dropped too, unless the root holds a folder of that name"
+   ],
+   "why": "--tests values are normalised (./, doubled slashes, the --root folder in front). A value without a match gets one warning line on stderr, no exit 2, so a repo without tests and --json still work. The summary ends with the number of test files after the unchanged '(N files scanned)'. Review repair: a relative --root given in front of a value is dropped as well (the absolute form alone was). A root that holds a folder of that name keeps the value, so a root-relative path in a name/name layout still matches.",
+   "tests": [
+    "tests/skills/long-run-skills.test.mjs: pair_scan.py reads \"./\" and the --root folder in front of a --tests value, names the test files and warns for a value without a match",
+    "tests/skills/long-run-skills.test.mjs: pair_scan.py drops a relative --root given in front of a --tests value, unless the root holds a folder of that name"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "--root <relative> --tests <relative>/<folder>: warning and no TEST-ONLY row -> the same rows as with an absolute root"
+   ],
+   "moved_rules": [],
+   "tradeoffs": "Where --root holds a folder of its own name, a value that repeats the --root argument is read as a path under the root; if nothing is there it only gets the warning line.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-QUAL1-02",
+   "outcome": "fixed",
+   "commits": [
+    "security-audit, code-health: a request that only asks to check or list gets the findings and changes no file, and the fix runs when asked",
+    "security-audit, code-health: the report of a check-only request also names what could not run"
+   ],
+   "why": "Both bodies have a stop line after the baseline; code-health step 3 no longer fixes a failing test on a check-only request, and security-audit keeps the secret note and the trufflehog deletion in that path. Descriptions say 'fix when asked'; security-audit points to audit. Their description characters shrink by 1 in total. Review repair: both stop lines name the scanners or tools that could not run, which only the skipped report step did.",
+   "tests": [
+    "text only; description budget and pinned texts: tests/repo.test.mjs, tests/skills/performance-engineering.test.mjs, tests/skills/engineering-skills.test.mjs (evals of the test_idea are not in this batch's files and need a model run)",
+    "tests/skills/performance-engineering.test.mjs, tests/skills/engineering-skills.test.mjs, tests/repo.test.mjs, tests/isolation/static.test.mjs, tests/render-fresh.test.mjs (pass)"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "security-audit leads with 'Security check:' instead of 'Use for a security check or audit'; 'audit' stays in the name and the pointer. Both bodies grow by about 300-430 bytes, loaded only on use.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-QUAL1-05",
+   "outcome": "fixed",
+   "commits": [
+    "finish-checklist: numbered steps in the order of the workflow settings, with the docs and push steps and the end run on the committed tree",
+    "finish-checklist: the push review and its fixes come before the test_gate=push run, so the tree that is pushed has passed the gate"
+   ],
+   "why": "Numbered list in the real order with docs and push steps, test_gate=commit before the commit, test_gate=push and the push review before the push, the end run after the commits and audits, processes stopped after review and audits. The strings pinned by workflow.test.mjs and long-run-skills.test.mjs are unchanged. Review repair: step 8 runs the push review and commits its fixes first, then the test_gate=push run on that tree, as skill gated-ship step 1 does.",
+   "tests": [
+    "tests/core/workflow.test.mjs (review base, push base, audit_rounds clause)",
+    "tests/skills/long-run-skills.test.mjs: the finish, upgrade and clean-up skills agree with the rules they rest on"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [
+    "no rule dropped; all are now numbered steps of finish-checklist: re-read request 1, checks and fix-every-issue 3, review and the --base <commit before the first task> range 4, push base \"$(git merge-base HEAD <upstream>)\" 8 (was in the review clause), commit 5, audit_rounds 6, stop every process 9 (was before the review), wip memory and report 10; 'Done/passed means' stays as the closing paragraph",
+    "step 8: the push review now stands before test_gate=push; both still run once with push=never, and the --base string is unchanged"
+   ],
+   "tradeoffs": "SKILL.md grows by 774 bytes (the finding estimated 150), loaded once per task; no every-session number grows.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-QUAL2-01",
+   "outcome": "fixed",
+   "commits": [
+    "gate-and-ci-verdict: a cargo or go run that ran no test fails, unless another package in the log ran tests",
+    "gate-and-ci-verdict: a cargo bench run and a go run behind a task runner's prefix count as tests that ran"
+   ],
+   "why": "'0 passed;', '[no tests to run]' and '[no test files]' count as zero; go's 'ok <package> <time|(cached)> [coverage]' line and, for go test -json, a pass event of a test count as positive (without the latter a passing -json run with one package without tests would have failed). The expectation that a lone cargo '0 passed;' line passes was the defect and now needs a second target with tests. Review repair: 'N measured;' (cargo bench) is a positive count, and go's 'ok' line counts behind a prefix too, there only with go's two spaces after 'ok' so that prose such as 'cache ok after 3s' does not.",
+   "tests": [
+    "tests/skills/skill-scripts.test.mjs: verdict.sh fails a cargo or go run that ran no test, and passes one where another package ran tests",
+    "tests/skills/skill-scripts.test.mjs: verdict.sh keeps passing runs that ran tests and keeps -p and -e working",
+    "tests/skills/skill-scripts.test.mjs: the bench log and the prefixed go log pass, the prose line beside a package without tests fails"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "lone cargo 'test result: ok. 0 passed; ...': PASS -> FAIL",
+    "only go '[no tests to run]' lines: PASS -> FAIL",
+    "only go '[no test files]' lines: PASS -> FAIL",
+    "the same beside a go ok line, a cargo 'N passed' line or a go -json test pass event: stays PASS",
+    "any of them with -z: stays PASS",
+    "cargo bench '0 passed; ...; N measured;' alone: stays PASS as at the base (failed between the two commits)",
+    "go lines behind a task runner's prefix, one package with tests: stays PASS as at the base (failed between the two commits)"
+   ],
+   "moved_rules": [],
+   "tradeoffs": "A crate or module without tests now needs -z, its documented use.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-QUAL2-V1",
+   "outcome": "fixed",
+   "commits": [
+    "gate-and-ci-verdict: a Jest or Vitest run in which every test was skipped fails unless -z allows it"
+   ],
+   "why": "A Jest or Vitest totals line with only skipped and todo counts is zero; the script header and the SKILL.md sentence about -z say so. gate-and-ci-verdict/SKILL.md is not in the batch's files; one sentence changed because it describes this verdict.",
+   "tests": [
+    "tests/skills/skill-scripts.test.mjs: verdict.sh fails a Jest or Vitest run in which every test was skipped, unless -z"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "'Tests: N skipped[, M todo], K total' (Jest) alone: PASS -> FAIL",
+    "'Tests  N skipped [| M todo] (K)' (Vitest) alone: PASS -> FAIL",
+    "a totals line with a passed count: stays PASS",
+    "with -z: stays PASS"
+   ],
+   "moved_rules": [],
+   "tradeoffs": "Known rest: a Jest file that also has a todo test may still print 'Test Suites: 1 passed', which the positive pattern accepts.",
+   "windows_checks": [],
+   "options": []
+  }
+ ],
+ "changed_skills": [
+  "wired-one-end-hunter",
+  "security-audit",
+  "code-health",
+  "finish-checklist",
+  "gate-and-ci-verdict"
+ ],
+ "needs_files": [
+  "core/skills/gate-and-ci-verdict/SKILL.md (changed: one sentence, the script's verdict on only skipped tests)"
+ ],
+ "notes": "Review round r1: all 4 issues were right and are repaired by 4 new commits. Final scoped run of skill-scripts.test.mjs with --browser, long-run-skills, workflow, performance-engineering, engineering-skills, repo, isolation and render-fresh: no gated test fails. skill-scripts.test.mjs keeps 2 tests x 4 clients failing here, the same as the baseline. tests/repo.test.mjs needs git safe.directory in the worktree copy. Scorecard: no every-session number grew."
+}

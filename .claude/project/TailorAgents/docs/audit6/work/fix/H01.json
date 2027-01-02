@@ -1,0 +1,34 @@
+{
+  "batch": "H01",
+  "findings": [
+    {
+      "id": "R6-S-PARITY-01",
+      "outcome": "fixed",
+      "commits": ["Per-repo installer: on a PC with the global set-up the session start still copies the scripts the repo's skills name"],
+      "why": "On a PC with the set-up the Copilot and Codex session-start hook and the OpenCode plugin now copy only the [skills root, tailor-agents/skills] part, without pc-profile.json; guards stay silent and a failed copy only writes to stderr (no refusal, no guard registered). The three rules prefaces name the repo's skills folder as the fallback while hooks are not yet approved. Not made: the cleanup part of the proposed fix (--remove-pc-copies cleaning where repo-files.json exists, and uninstall.ps1 removing these copies), which is deletion logic on the PC and needs a Windows session; until then the copies stay until --remove-pc-copies runs on a PC without that set-up, as MANUAL.md now says. Claude Code's cloud-hook.cjs is unchanged (not in the finding's clients).",
+      "tests": ["tests/tools/repo-clients.test.mjs: 'with the global set-up of a client its repo guards are silent; only the scripts its skills name are copied'", "tests/tools/repo-clients.test.mjs: 'with the global set-up a skills copy that fails refuses nothing and registers no guard'"],
+      "red_first": true,
+      "verdict_changes": [],
+      "moved_rules": [],
+      "tradeoffs": "One hash compare of the repo's skill files per session start; one line more in three repo rules prefaces; copies remain in <config>/tailor-agents/skills after an uninstall of the set-up until --remove-pc-copies runs.",
+      "windows_checks": ["run node --test tests/tools/repo-clients.test.mjs on Windows (the new tests start the hook lines with pwsh there)", "on a PC with the Copilot, OpenCode or Codex set-up, start a session in a repo that carries its set-up and check that <config>/tailor-agents/skills fills and no guard of the repo answers"],
+      "options": ["Windows session: let --remove-pc-copies (tools/install-repo.mjs removePcCopies) also clean tailor-agents/skills where repo-files.json exists, and let uninstall.ps1 remove these copies with the set-up"]
+    },
+    {
+      "id": "R6-SK-DEPLOY-01",
+      "outcome": "fixed",
+      "commits": ["visual-safe-deploy: page-compare names a page the live sitemap lists and the build's does not, and fails"],
+      "why": "Unless --paths chose the pages, page-compare also reads the live sitemap of the same name (cache-busting query, passed on to child sitemaps, same --prefixes); pages only it lists give a count in the summary line, an 'ONLY LIVE:' line and exit 1. A live sitemap that cannot be read is one line at the end and leaves the exit code. SKILL.md step 4 says that a removed page needs the explicit OK like any content change. A slash at the end does not make another page.",
+      "tests": ["tests/skills/skill-scripts.test.mjs: 'page-compare: a page of the live sitemap that the build no longer lists is named and fails' (needs --browser)", "tests/skills/skill-scripts.test.mjs: '<skill>: the child sitemaps of an index are read with the index's query, which passes an edge cache'"],
+      "red_first": true,
+      "verdict_changes": [],
+      "moved_rules": [],
+      "tradeoffs": "One more GET of the live sitemap (and its children) per run; SKILL.md body +about 370 B, no every-session text.",
+      "windows_checks": [],
+      "options": []
+    }
+  ],
+  "changed_skills": ["visual-safe-deploy", "web-quality-audit"],
+  "needs_files": ["tools/repo-launcher/copy-parts.cjs (changed outside the batch list: the better fix requires copyParts to leave pc-profile.json alone)", "clients/codex/repo/rules-preface.md, clients/copilot/repo/rules-preface.md, clients/opencode/repo/rules-preface.md (changed outside the batch list: the one fallback line each that the better fix names)"],
+  "notes": "Scoped runs: skill-scripts (with --browser), repo-clients and install-repo pass the gate set; the other failures in them fail at the base too (pwsh, verdict.sh). tests/repo.test.mjs and rule-size pass when git's safe.directory is set in the sandbox (without it the worktree copy fails with 'dubious ownership'). tools/install-repo.mjs was not changed."
+}

@@ -1,0 +1,10 @@
+[
+ "more skips: tests/skills/skill-scripts.test.mjs",
+ "more skips: tests/core/re-verify.test.mjs",
+ "more skips: tests/repo.test.mjs",
+ "more skips: tests/core/re-scripts.test.mjs",
+ "more skips: tests/skills/tailor-cv-convert.test.mjs",
+ "more skips: tests/skills/windows-pc-diagnose.test.mjs",
+ "more skips: tests/skills/long-run-skills.test.mjs",
+ "more skips: tests/install/shared-plugins.test.mjs"
+]

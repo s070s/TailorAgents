@@ -1,0 +1,15 @@
+{
+ "batch": "M07",
+ "round": "r2",
+ "verdict": "ok",
+ "issues": [
+  {
+   "finding": "R6-SK-WIN1-08",
+   "severity": "should",
+   "place": "core/skills/windows-pc-diagnose/SKILL.md:23",
+   "problem": "The third issue of the first review is still open: every disk or WHEA-Logger event is said to put the hardware in question first, and the agent is not told to look whether the error was corrected or fatal and which device it names.",
+   "proof": "Neither fix commit (0ebbe58, cf2cfcf) changes SKILL.md of this skill. collect.ps1 reads every WHEA-Logger event without an id or level filter, the report item has no level field, and the quoted jq query prints only provider, id, count, first and last. M07.json notes that the point was left as is because the second review did not repeat it; no reason against it is given.",
+   "change": "Add to the sentence: print one message per WHEA-Logger or disk id first: corrected or fatal, and which device or disk it names (possibly a removable one)."
+  }
+ ]
+}

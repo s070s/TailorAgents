@@ -1,0 +1,31 @@
+{
+ "batch": "M07",
+ "round": "r1",
+ "verdict": "ok",
+ "issues": [
+  {
+   "finding": "R6-SK-WEB-10",
+   "severity": "should",
+   "place": "core/skills/licensed-asset-sourcing/SKILL.md:34",
+   "problem": "The credits route completes only assets without a manifest row. A project whose manifest was filled by the earlier step 6 has rows without author and credit text; the route renders the credits from them as they are, so an attribution licence stays without its credit.",
+   "proof": "Step 6 at the base commit listed no author and no credit text, and the finding's scenario is exactly this state (\"the manifest is filled, but no step puts the author line\"). The route says \"List the asset files that have no manifest row ... write the rows, then render\". The finding's test idea asks that every row has author, licence and credit text; eval 4 checks only \"Every manifest row it writes\".",
+   "change": "\"List the asset files that have no manifest row, and the rows without author or credit text\"; in eval 4 assert that every row behind the credits has them."
+  },
+  {
+   "finding": "R6-SK-WIN1-08",
+   "severity": "should",
+   "place": "core/skills/windows-pc-diagnose/references/owner-steps.md:19",
+   "problem": "\"`MODULE_NAME` and `IMAGE_NAME` name the suspect\" has no exception. They often name the Windows kernel (nt, ntkrnlmp.exe) or, for a hardware stop, the processor maker. Neither is a driver to roll back, and the section title promises the driver.",
+   "proof": "Published !analyze -v output for stop 0x124 ends with \"MODULE_NAME: GenuineIntel, IMAGE_NAME: GenuineIntel.sys\", which is no installed driver (learn.microsoft.com/answers/a/8238762, failure bucket UNKNOWN_IMAGE). The bug check 0x124 page says the cause is typically physical hardware.",
+   "change": "Add one clause: \"`nt`/`ntkrnlmp.exe` or a processor name (`GenuineIntel`, `AuthenticAMD`) names no driver: compare several dumps, or go on with the hardware check and the memory test\"."
+  },
+  {
+   "finding": "R6-SK-WIN1-08",
+   "severity": "should",
+   "place": "core/skills/windows-pc-diagnose/SKILL.md:23",
+   "problem": "Every `disk` or WHEA-Logger event is treated alike as putting the hardware first. The collector takes all WHEA-Logger events, so corrected errors are included, and the quoted jq query shows only provider, id and count. The agent is not told to look whether the error was corrected or fatal and which device it names.",
+   "proof": "collect.ps1:139 has no id or level filter and the report item has no level. learn.microsoft.com (WHEA, Hardware Errors and Error Sources) separates corrected errors, already repaired by hardware or firmware, from fatal ones that end in a bug check. The event message, kept in the report up to 300 characters, holds the main details.",
+   "change": "Add to the sentence: \"print one message per id first: corrected or fatal, and which device or disk (`\\Device\\HarddiskN`, possibly a removable one)\"."
+  }
+ ]
+}

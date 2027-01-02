@@ -1,0 +1,238 @@
+# Decision register for audit 4
+
+Owner decisions and accepted gaps. A finding that only restates one of these is "proved wrong (accepted decision D-nn)"; changing one of them is an owner decision, in either direction. Sources: HANDOFF.md, docs/audit3 (STATUS.md, registry.md), the repo's .agents/project/DESIGN.md (all of it is binding design; read the section of your area).
+
+## Owner decisions
+
+- D-01 No CI and no GitHub Actions: every check runs locally (tests/install/analyzer.test.mjs pins it).
+- D-02 Plan mode approves every dialog on Claude Code, MCP tools included; questions and plan approval still show (2026-11-24).
+- D-03 All four clients run every shell command without asking outside plan mode; the guards still ask for or refuse the ask-first list (2026-11-24).
+- D-04 Self-review for small low-risk changes, the reviewer agent for large or guard changes, one agent review before a push; all configurable (2026-11-24).
+- D-05 Reviewer rounds that only find narrow edge cases end the loop; the class is recorded as an accepted gap. (Audit 4 files its own leftovers as tasks instead.)
+- D-06 An agent does not widen its own permissions; the owner installs changes that drop deny entries.
+- D-07 The PC-wide limit on heavy jobs and the calm-PC wait of heavy.mjs are wanted (commit 6aff334).
+- D-08 OpenCode does not hold edits back while a parent lookup has not answered (RR-AD-01); Copilot lets `ssh -T host` run (RR-AD-02); OpenCode `git clean -n` runs without asking, chained forms denied (RR-AD-05); a narrowed Grep is not cached (RR-FG-02).
+- D-09 LE and K1-05 of audit 3 were dropped by the owner.
+- D-10 Installer backups (.bak-*) stay after a renamed skill is retired; the folder with only backups stays (2026-12-22).
+- D-11 `/workflow` default is tests=after; `tdd` is opt-in; core/rules/global.md has no tdd wording (2026-12-22).
+- D-12 `/workflow` strategies and keys as of 653af59; removed names have no aliases.
+- D-13 tests/core/pre-bash.cases.json may still type `preset strict` in guard cases.
+- D-14 The Codex main model is the owner's choice (`gpt-5.6-sol` in the PC's own config).
+- D-15 stop-stale-processes: closed and open sessions, agent tooling only, unsure ones listed and asked.
+- D-16 Old names (OptimizeAgentsForPc, optimize-agents) stay only where the installer migrates them and in archives.
+
+## Accepted gaps recorded in DESIGN.md
+
+- D-17 DESIGN.md:19 Reviewer write access (audit3 RULES-08), accepted: every reviewer can still write through its shell (Claude's Bash, Copilot's shell, OpenCode's shell beside its edit deny, Codex's whole tool set); only its body says "change no file; build and test output excepted". Codex's `sandbox_mode = "read-only"` was not used: it would also stop the builds, the `heavy.mjs` logs and the `--cache` records a review runs.
+- D-18 DESIGN.md:25 Agentic-work feedback (OAP-FB-01, 2026-11-18). Background tasks: `client.json` `backgroundTasks {launched[], finished[]}` holds regex texts whose first group is a task id, matched in the transcript's user entries; the Stop check skips its wip and uncommitted checks while a launched id has no finish notice, and SubagentStop (Claude) refuses once while the agent's own tasks run. Claude only: Copilot's async shells, OpenCode and Codex show no launch/notice text in the transcript stop.js gets, so they keep the plain checks (accepted gap; their rules text says to stop background commands before reporting). Also accepted: a task resumed by SendMessage after its notice counts as finished; a launch older than the 256 KB transcript tail is not seen; no hook stops a background shell by PID (a background shell's command line carries no task id, so a kill could hit another agent's run with the same  ... (read the full line there)
+- D-19 DESIGN.md:31 Accepted gaps of the pre-bash asks (T10 review): a variable or computed name holding a command whose ask needs no particular arguments (`$r = 'Remove-Item'; & $r x`, `& $c x` with `$c = 'rm'`), a computed word for the python module (`python -m pip $x`), `$env:ComSpec /c git push`, a quoted target after `.`, aliases made through the alias drive (`Set-Item alias:g git`, `New-Item alias:g -Value git`), functions defined in an earlier tool call of the same shell session, `Invoke-Command`/`Start-Job` script blocks only as far as their braces are checked, `[Diagnostics.ProcessStartInfo]`, `Add-Type` code, deletes from other interpreters (`python -c "os.remove(...)"`, `node -e "fs.rmSync(...)"`), a computed target with a computed word (`& $cmd $arg`, `& $g @('push')`), `[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile(` and `$p::Delete(`. Asked on purpose (possible false asks): any `.Delet ... (read the full line there)
+- D-20 DESIGN.md:35 Done in T7: hooks take the temp name from `client.json` (`tempName`; OpenCode `opencode`), scripts and documents from the `temp`, `temp-git-bash` and `temp-name` slots, Git Bash from `gitBashEnv` (`AGENT_GIT_BASH_PATH` first, then the client's own variable), the sweep from `AGENT_SWEEP_*`. `foreignRoots` entries are `~/<path>`, `<temp>/<path>` or `$NAME[/<path>]` (`foreign.js`, spellings and path joins from `spellings.js`; a folder holding the client's own folders is skipped); every client lists every other client's config dir defaults, config-dir variable, temp folder and `ownedPaths` (data, state and cache folders, `~/.claude.json`), checked by the static test. pre-bash checks every word, redirect, input and interpreter heredoc as text and as a path resolved the way the shell would (variables, `~user`, `.`/`..`, globs, 8.3 short names, relative to the start folder and the last `cd`/`Se ... (read the full line there)
+
+## Owner-only rows of audit 3 (not changed then)
+
+- D-21 Z2-15 (Low): owner-only: feature-dev is tier 'essential' by owner choice (clients/claude/phrases.json inventory, plugins.json); disabling it reverses an owner decision
+- D-22 Z2-16 (Low): owner-only (moving or deleting SKILLS-INDEX.md and dropping the OpenCode deny rule); not changed.
+- D-23 F6-03 (Low): owner-only: the strict built-in extension list is the recorded design of 2c8b6b2, and an allow list in a file the agent can edit would widen its permission (allow:["**"] switches the guard off). Not changed.
+- D-24 W23-11 (Low): final_class owner-only: it asks whether check should report or rewrite task files that are still on an older schema on disk. That is the owner's choice about churn in tracked files, so it is not changed.
+- D-25 W23-13 (Low): final_class owner-only: it asks to either drop attempt_count/max_attempts (a schema 2.3 change) or enforce a retry cap. That changes the task schema, so the owner decides.
+- D-26 W23-16 (Low): final_class owner-only: keeping the fixed texts only in the template is a schema 2.3 design change that the owner decides.
+- D-27 W23-17 (Low): final_class owner-only: removing the `template` command and its README lines and tests is the owner's decision. A command and its documented output would be deleted.
+- D-28 PERM-03 (Medium): Owner-only. It would reverse the owner's 2026-11-24 decision that plan mode approves every dialog, MCP tools included (hook header and tests/claude/permission-modes.test.mjs:56-60). permission-request.js is unchanged.
+- D-29 PERM-13 (Low): Repo part only: setup.ps1 Write-UserPathRaw and the user-scope environment variable write now throw when AGENTS_INSTALL_TEST=1 (Process scope allowed). toolkit.test.mjs 'a test run refuses the real user PATH write' passe
+- D-30 G4G5-05 (Low): owner-only: removing the wc refusal reverses an owner spec choice (archived SPEC.md:57). At HEAD the wc hint already says 'rg -c '' <file> or <command> / rg -c '' (line count), tokei', so lines are counted without wc.
+- D-31 G3X2-05 (Medium): owner-only (final_class from the verifier): skipping the ask for rm/Remove-Item inside the client's own temp folder widens the agent's delete permission, and the guard cannot tell whether this session created the files.
+- D-32 F3F4-13 (Medium): final_class is owner-only. The owner must pick one rule for MCP prose on all four clients.
+- D-33 Z6-06 (Low): owner-only: designed calm-PC rule; advertising the CPU override would reverse it (gate side is FEEDBACK.md item 2)
+- D-34 R5-08 (Medium): gate-and-ci-verdict 'Reading CI' now points to ci-check.mjs; site-engine.md no longer prefers gh run watch over a script silently and gets the ci=github-actions condition; game-a.md gets the same condition. Existing test
+- D-35 R1-01 (Low): owner-only: a lone job waiting for a calm PC is the recorded owner rule (commit 6aff334); exit-75 text already names the CPU. Only the phrases wording 'exit 75 = no slot' (clients/*/phrases.json, e.g. claude:216) could s
+- D-36 Z7-04 (Low): Owner-only: turning ci_watch.sh into a wrapper or deleting it changes an existing file and contract. Docs now name one watcher (ci-check.mjs); reference.md of gate-and-ci-verdict states the different exit codes of ci_wat
+- D-37 CLCFG-12 (Low): owner-only (class owner-only): the owner must run 'claude plugin marketplace remove superpowers-dev' on the PC first; removing the entry from settings.json and plugins.json before that would be re-added by sync.
+- D-38 TESTS-11 (Low): final_class owner-only (adding a sweep of test-* folders older than 6 h under the temp folder deletes folders this session did not create); not changed.
+- D-39 W1456-05 (Medium): owner-only: the fix deletes or moves tracked task files and archive, or hides them from search; DESIGN.md in the same folder must stay searchable.
+- D-40 S3-06 (Low): owner-only: the headings 'Human Clarification Questions' / 'Human Only Steps' in owner-report are the owner's own legacy wording (moved unchanged in 2b992cd and 2d9f6e6); which headings the owner sees is the owner's choi
+- D-41 S45-23 (Low): refuted by verifier, owner-only; no change
+- D-42 S45-25 (Low): owner-only: dropping the dated incident stamps reverses the owner's deliberate dated-incident style (global CLAUDE.md uses it on purpose); verifier also says the saving is about 150 B, not 1 kB
+- D-43 LIVE-01 (Medium): 
+- D-44 LIVE-02 (Medium): 
+- D-45 LIVE-04 (Low): 
+- D-46 LIVE-06 (Low): 
+- D-47 LIVE-09 (Low): 
+- D-48 LIVE-10 (Low): 
+
+## Trade-offs of audit 3 (the kept variant is accepted)
+
+- D-49 Z4-05 (Low): (cost: node on PATH stays first. A missing node is still let through with the note, but OpenCode's own native asks now stay dialogs (PERM-01), so rm and push are no longer silent. Read, edit and foreign-folder checks re
+- D-50 Z4-06 (Medium): A Monitor tool call counts as a background run whose timeout_ms bounds it: tail -f and an unbounded wait loop are allowed there, and every other check still runs. Cases (tool Monitor): tail -f temp.log / grep --line-buff
+- D-51 Z1-02 (Medium): test 'permission-request reuses what pre-tool let through for the same shell call...': PascalCase Bash pre-tool then raw powershell permission-request hits the cache (log line 'checked by pre-tool'). Another command, ses
+- D-52 Z1-04 (Low): codex-hooks.json matcher is case-blind like Copilot's; EDIT_TOOLS exported; matcher test checks lower/Pascal/upper of every EDIT_TOOLS name plus EDIT and APPLY_PATH against toolKind; passes
+- D-53 Z2-03 (Medium): trade-off variant: tests 'prints only the branch line and the commits after the native 5' and 'prints the full status and log when the native block is switched off' (Claude render) pass; the other clients skip them (cost
+- D-54 Z2-05 (Medium): trade-off variant (wording only): test 'the wip block names the wip file and the ways out' passes (cost: Only the advice text changed (stop/answered-a-question/deadline way out). A status question or 'stop for now' still
+- D-55 Z2-09 (Low): trade-off variant: global.md:10 groups the subset as 'Git and outside actions: push, force, reset, ... global config'; global.md:61 says 'Git and outside actions (Ask-first items) are ask-first unless a standing instruct
+- D-56 Z2-11 (Low): the two dated anecdotes are moved to .agents/project/DESIGN.md (Render model section); global.md keeps short reasons ('a resumed agent carries its whole context', 'rebuilding them is slow') (cost: the dated evidence for
+- D-57 Z2-17 (Low): trade-off: OpenCode and Codex `exclude` rules/csharp.md and rules/justfile.md and inline their bodies into global-8 through the generated slots rule-csharp-body and rule-justfile-body (tools/generators.mjs ruleBody), so
+- D-58 F6-08 (Low): (cost: A commit in an RE repo (not other repos) now runs one extra git diff --cached (about 90 ms), also for -a, path and pathspec-file commits. A commit <paths> also checks the whole index (slightly over-cautious, only
+- D-59 F6-09 (Low): (cost: Hook side done: a target with a 64-hex sha256 AND an integer size is matched by stat, hashing only files of equal size (chunked read; a big same-size file costs its read time). Targets without size behave as befo
+- D-60 F6-10 (Low): lookup runs only after an alias is found, only git-<name>.exe or extension-less, in git --exec-path and PATH, statSync throwIfNoEntry:false; F6-10 test now has a .cmd-only PATH folder (alias still refused) and an extensi
+- D-61 I7-03 (Low): Done as the trade-off variant, no dedicated test. Get-InstalledPackage no longer reads PowerShell modules and Claude plugins unless the toolkit part asks (-Toolkit; Get-ToolkitCandidate does). Backup files are searched o
+- D-62 I7-08 (Low): Done as the trade-off variant. Test 'a running Claude Code leaves its plugins alone from a terminal ...' passes. With claude running and CLAUDECODE empty: the issue, exit 1 and no 'dry-run: claude plugin uninstall' line.
+- D-63 I7-09 (Low): Trade-off: the fix needs a record written at install time (which config values and list items the install added) in the three install steps of clients/*/install.ps1. Those files are outside this chain's area. The install
+- D-64 L5-01 (Medium): tests/hooks/hook-lib.test.mjs bin wrapper case; pass
+- D-65 L5-07 (Low): worker process.on('uncaughtException') posts ERR_RUNNER and sets DONE (finish guarded against double call); test 'run() reports ERR_RUNNER at once when its worker thread throws' (<10 s of a 20 s timeout) (cost: Only the
+- D-66 L5-09 (Low): Trade-off whose protection-keeping variant is the current code. Per the verifier, a .exe shim in node_modules/.bin is a launcher. Trying it first would use a plain spawnSync, which at a timeout kills only the shim and le
+- D-67 L5-10 (Low): worker reuse cannot be terminated after a timeout, so a stuck spawn would block the next request and endanger the OAP-P1-FLAKE timeout logic; it would save ~35 ms per extra .cmd run beside formatters taking hundreds of m
+- D-68 L4-08 (Low): Trade-off. The switches still work. Every sweep run that sees AGENT_SWEEP_STATE_FILE, MSYS_FILE, DRY, NO_CHILD or QUERY_TIMEOUT_MS writes 'test switches set: ...' to hooks.log, so a leftover is no longer silent. Test: sw
+- D-69 W23-01 (Low): Proof: workflow.test.mjs 'a file name that only holds a risky word inside another word is not risky' (authors.md, tokenizer.js, Author.cs, secretary.ts, Release-notes.md, deployment-notes.txt give self). New RISKY_CASES
+- D-70 W23-02 (Medium): Proof: new group 'agent instructions' (CLAUDE.md, AGENTS.md, .claude/ .codex/ .copilot/ .opencode/, .github/copilot-instructions.md, skills/*/SKILL.md). RISKY_CASES in workflow.test.mjs cover five of those paths. Trade-o
+- D-71 W23-05 (Low): Proof: workflow.test.mjs 'a clean merge is not counted again' (merge is none, lines are 4 not 5, the push review lists only the main commit) and 'a merge that resolves a conflict is judged on that file' (merge is agent w
+- D-72 W23-07 (Low): Proof: tasks.test.mjs 'show and next print what a blocked task stored, and the guidance and scope of a task'. show prints resume_note, last_error, owner step, git base/branch, guidance, out_of_scope, restricted_paths and
+- D-73 W23-14 (Low): Proof: tasks.test.mjs 'set checks --commit and --base against the project's repository': a bad sha exits 1 with nothing written; a real sha is stored. Trade-off, see tradeoffs. (cost: --commit and --base are checked only
+- D-74 PERM-08 (Low): (cost: Subagents started from a plan session may now write files only inside this client's own temp folder (%TEMP%\opencode, canonical path with junctions resolved, every file of a patch). Project files, the config dir
+- D-75 PERM-10 (Low): (cost: execute (Code Mode) stays refused, because no live OpenCode 2.3 Code Mode run could be probed here (it needs a model provider). The A4 reading of the binary is now noted beside CODE_TOOLS. Each Code Mode attempt
+- D-76 PERM-12 (Low): Trade-off, kept as it is: the protection-keeping option is the per-call child process. Running guards in-process inside opencode-cli.exe loses the timeout and process isolation, and it needs a lib.main refactor of the sh
+- D-77 ADAPT-05 (Medium): test 'permission-request prints nothing for an edit the guards accept': edit, create and apply_patch return null, both through the process and handleEvent. Passed. (cost: Every Copilot edit now shows Copilot's own permis
+- D-78 ADAPT-10 (Low): statementStart() in codex-adapter.mjs is quote-aware (single quotes, @'..'@, quoted heredoc literal; double quotes and @".."@ still split); new allowed cases (here-string, quoted heredoc, ; and parentheses in single quot
+- D-79 S7-07 (Low): test 'triage.py finds Windows paths...' (clean PE plus ELECTRON_RUN_AS_NODE=, InstallShield or UnityPlayer.dll keeps native-pe with a '(possible)' fingerprint; electron.asar+Electron still routes to asar) (cost: Only the
+- D-80 S7-11 (Medium): parity run gives programs an allow-listed environment (PATH, PATHEXT, SystemRoot, windir, COMSPEC, ..., TEMP/TMP/TMPDIR = work folder, plus case env); --inherit-env opts in; re-verify SKILL.md says run the original only
+- D-81 G4G5-07 (Low): cases: `for i in 1 2 3; do curl ... && break; sleep 2; done` and the PowerShell foreach retry with break expect 0 (ask for Remove-Item); `for i in $(seq 1 100)`, `while true`, 8 x 5 s with break, no-break loops and `1..3
+- D-82 G3X2-06 (Medium): 24 new ask entries in shell-policy.json: npm/pnpm/yarn/bun update words; uv sync, uv pip sync, uv tool install, uv publish; pipx; winget/scoop/choco; cargo add/install/publish; dotnet add package, tool install, nuget pus
+- D-83 G3X2-07 (Low): pre-bash.js computedCommandReason asks 'rm or Remove-Item (run through <target> ...)' when the args hold -r/-rf/-fr/-Recurse/-recursive/-Force and a path. Cases '$X -rf src' (Bash) and '& $cmd -Recurse x' (PowerShell) ex
+- D-84 G3X2-08 (Low): cases 'rg -e -e --pre cat x .', 'rg -e -- --pre cat x .', 'rg -e -e "$p" x .' expect ask (pre-bash.cases.json); wordsInFlagPosition used by flagArguments and computedOptionReason; probed before the commit
+- D-85 G2CD-09 (Medium): (cost: computedOptionReason: a computed word that may be an option of a command with an option ask (git branch/rm/worktree remove, fd --exec, rg --pre) now asks; Codex and Copilot turn that ask into a refusal. Exempt: w
+- D-86 G2CD-10 (Low): (cost: No disk glob expansion (that would loosen the guard). Instead a for-loop over literal globs is read without the disk: $f asks only when a glob's last name could match land.mjs (tests/*.test.mjs is allowed, script
+- D-87 G1G2-07 (Medium): waitScanText blanks the data before the wait and sleep checks: heredoc bodies of cat, tee and git (unquoted ones keep their $( )), text-only words, content-writer values, and a string piped into a content writer. Cases:
+- D-88 SECRETS-03 (High): 6 cases expect 2 (open(r'C:/x/.env'), open(b'.env'), open(file='.env'), process.loadEnvFile(), require('dotenv').config(), load_dotenv()); open('.env','w') and open(r'notes.txt') stay 0
+- D-89 SECRETS-05 (Medium): checkSecretFilesSearched refuses before any scan when the listing timed out or overflowed and checks the clock every 2000 lines; case 'cd / && rg foo' expect 2 'drive root' (was 5.3 s, now 0.12 s measured by probe)
+- D-90 SECRETS-07 (Low): (cost: In opencode.json, '*.env.ts' and '*.env.d.ts' are allowed (process.env.d.ts, config.env.ts), then '*/.env.*' and '.env.*' are denied again, so every name the hooks' secret list holds stays natively denied. app.en
+- D-91 SECRETS-10 (Low): sync.ps1 outside area
+- D-92 G10G11-06 (High): checkFoldersHoldingRoots refuses a move, rename, delete, copy or archive of a folder that holds another client's root (foreign.foreignRootBelow). The home folder is exempt only for copies. A move or delete of a folder ab
+- D-93 F7F8-04 (Low): patch.test.mjs same test: one old/new pair per hunk; codex editPayloads tests updated; pass (cost: Per-hunk edits mean moving code together with its silencer comment from one hunk to another is now refused, as MultiEdit
+- D-94 F1F2-04 (Low): Trade-off, implemented: marker only on comment lines (//, #, /*, *, <!--, --, ;, ', triple quotes); coverage and obj dropped from GENERATED_SEGMENTS. Tests: prose README -> 0, tests/coverage/policy.ts and tests/obj/model
+- D-95 F1F2-06 (Low): Trade-off, implemented the verifier's variant: guardFiles of claude, copilot and codex list only agents/implementer, reviewer and searcher with each client's extension (not the whole agents/ folder). Test per client: eac
+- D-96 F1F2-11 (Medium): Trade-off, implemented: lint steps (eslint, biome, ruff check) exiting 1 with output become findings context, other non-zero exits stay exit 2; a timeout is reported as '<tool> not checked (timeout)' context; findings ar
+- D-97 F3F4-03 (Medium): (cost: For a non-search tool whose input has string owner and repo fields (a remote repository read, e.g. GitHub get_file_contents with path '/'), the folder-holds-root check runs only on texts that can only be local (C
+- D-98 F3F4-07 (Medium): (cost: A clean Grep listing is kept for 60 s in the own temp folder (pre-read-listings.json, at most 8 entries, at most 20000 folders). It is reused only while the searched folder, every folder holding a listed file, an
+- D-99 F3F4-12 (Low): Corrected for the report: pre-edit-write uses foreign.tempFolders (F1F2-05); only GLOB_CHARACTER of F3F4-12 remains, shared via foreign.js (exported).
+- D-100 L123-01 (Low): tests/hooks/stop-workflow.test.mjs: wip+changes with commit=off, ask, auto; pass
+- D-101 L123-04 (Low): partial, trade-off: MAX_OPTION_LINES 10 to 30; stop.test.mjs case 'a question followed by twelve numbered options' -> 0 passes on all 4 clients (cost: The option cap is now 30, so a long numbered list after a question al
+- D-102 L123-07 (Low): session-start tests for compact with and without wip, and startup; wip.js shared module, render path lists updated; pass
+- D-103 Z3-04 (Medium): Verifier's cheaper variant: a rule line in clients/copilot/phrases.json global-1 ('no global rules: line in the context -> guard hooks did not run, say so first'), keyed on the existing start note, with no new context li
+- D-104 Z12-07 (Low): (cost: No sandbox_mode was added. CLIENT-FACTS records that a read-only sandbox rejected every shell command, so the searcher could lose rg, and no live probe can run here (it would need the owner's Codex sign-in). The
+- D-105 Z11-01 (Low): installer-state 'backed up once and only the newest backup is kept' (3 rounds, always 1 backup holding the newest content); trade-off variant, see tradeoffs (cost: Backups are kept, not dropped: only the newest backup of
+- D-106 Z6-07 (Low): process list now carries SessionId; one line when node processes of other sessions hide command lines; heavy.test 'says once when node processes of other Windows sessions hide...' (cost: Only a warning line (once per run
+- D-107 I1-02 (Low): installer-state 'one antivirus line' (one line naming all 4 temp folders); apps.test 'closing GitHub login step' (Test-GitHubLoginDone with fake gh/git, 3 cases) (cost: The gh line is hidden only when gh is signed in AND
+- D-108 I1-03 (Low): installer-state 'a second run asks for no restart...': second run prints no restart step; a settings.json-only change shows '1 merged' and the step. Merged counter in Save-MergedJson and Save-CodexText (cost: The restart
+- D-109 I2I6-02 (Low): apps.test 'two missing apps cost one winget export...': a winget-only app reads no npm, mise or claude source (fake programs log). Get-AppSource order kept. (cost: Get-AppSource keeps its order (winget, npm, native, comm
+- D-110 I2I6-07 (Low): toolkit.test: Resolve-Selection and setup.ps1 Get-RequestedName print 'ignored (...)'; one shared Select-KnownName in inventory.ps1 (cost: The 'ignored' line also fires for names that only another client's inventory know
+- D-111 I2I6-14 (Low): Not changed. The trade-off variant needs an 'admin' field on inventory.json items, and inventory.json is outside this chain's area. The verifier also rated the hedged menu text (now at installer/common.ps1:575) as not wr
+- D-112 I8I9-05 (Medium): Trade-off variant: install.ps1 (on a real run without issues) and sync.ps1 record the SHA-256 of each repo client file in %LOCALAPPDATA%\TailorAgents\sync-state.json. A repo file whose text differs from that recor
+- D-113 I8I9-07 (Medium): Trade-off variant: Test-KeptRepoPlugin keeps a repo plugin this PC lacks unless this PC's selection.json chose it, which means it was removed here; inventory plugins always stay. Tests: sync-claude 'keeps the repo's enab
+- D-114 R5-01 (Low): gated-push.test.mjs: 'a failing e2e run ends the gate at once' (--runs 3 gives one FAIL line, e2ePassed 0, reason 'e2e run 1/3 failed') (cost: The gate stops at the first failed e2e run, so a failure in run 1 no longer s
+- D-115 R5-12 (Medium): skill-scripts.test.mjs 'passes a run whose empty package prints 0 passed next to a positive pass count, and still fails a real zero' (cost: A positive pass count anywhere in the log now masks a '0 passed' or 'no tests' l
+- D-116 R5-16 (Low): land.mjs paragraph moved to gated-ship/reference.md '## land.mjs'; step 2 keeps a chooser plus the 'heavy.mjs --gate --cache -- <suite>' gate form (existing test R234-03 still passes) (cost: The land.mjs details are now
+- D-117 R5-17 (Low): gated-push.test.mjs '--from-log refuses a dry-run log made for other checks or another remote, and pushes nothing' (SUMMARY now holds gateHash) (cost: --from-log now needs the same --chain/--step/--e2e/--runs/--remote ar
+- D-118 R5-19 (Low): Already fixed at the base: core/scripts/heavy.mjs:670 has the taskkill timeout (GIT_TIMEOUT_MS), so the finding does not hold. The three copies of the kill helper stay, since sharing a module across the client folders ad
+- D-119 R1-05 (Low): CPU sample now overlaps the process-list query; a busy reading is re-measured alone (keeps the calm-PC protection). Existing CPU-hold tests pass; speed gain NOT measured (no hyperfine run) (cost: Variant keeping the prot
+- D-120 R1-10 (Low): heavy.test 'pass prints last 10, failure last 20'; cached reprint also 10 (cost: A pass shows the last 10 tail lines instead of 20 (a failure still 20); the cache still stores 20.)
+- D-121 R234-01 (Medium): land.test: 'origin has a commit the local main lacks' (fails at checks, gateExit null, pull --ff-only text) and 'origin moved during the gate' (state names reset --keep + ff-only pull); passed (cost: Every push landing n
+- D-122 CLCFG-03 (Medium): PAR now runs through heavy.mjs (one slot per par batch); integrator step 3 skipped only when HEAD equals the reviewed tip (last implementer commit). Static test in config.test.mjs (pass). Not measured live (no Get-Proces
+- D-123 CLCFG-06 (Low): review agent() call has agentType: 'reviewer'; asserted in config.test.mjs (pass). (cost: The reviewer agent file limits tools to Read, Grep, Glob and Bash: a review agent can no longer Edit or Write, not even scratch fi
+- D-124 CLCFG-07 (Low): fix is in core/hooks/cc/session-start.js, outside my area (also a trade-off).
+- D-125 CLCFG-08 (Low): config.test.mjs: deny now 'git clean -*f*' (Bash and PowerShell): refuses -fd, -xdf, --force -d, -d -f; leaves -n, --dry-run -d, -nd (pass). (cost: Deny backstop for git clean now covers only forms with an f in the flags
+- D-126 CLCFG-11 (Low): guardFiles now settings.json plus agents/implementer.md, reviewer.md, searcher.md; client-json.test.mjs asserts it (pass); tests/hooks/pre-edit-write and hook-lib passed in the earlier scoped run. (cost: The agent can no
+- D-127 OXPCFG-04 (Low): opencode.json has deny rules `git clean -n*;*`, `-n*&*`, `-n*/*` and the same three for `--dry-run*`, after the allows. The test 'git clean dry runs allowed' now asserts 6 chained commands as deny, among them `git clean
+- D-128 OXPCFG-07 (Low): Refuted by the verifier and not a win: Claude's map has 12 keys (not identical); DESIGN.md:24 keeps hookBudgetsMs in client.json on purpose; tests/isolation/dynamic.test.mjs:464 reads each client's keys as its hook list,
+- D-129 RULES-02 (Low): trade-off variant from the verifier: the reviewer description stays as it is. core/agents/reviewer.md adds: 'A brief that asks for a plan, a design or a diagnosis instead of a review gets a direct answer (findings with e
+- D-130 RULES-03 (Low): trade-off: global.md Delete bullet adds '`rm` and `Remove-Item` stay ask-first commands even for files this session created'. The policy is not loosened. (cost: +~85 always-loaded chars on all four clients; no exemption
+- D-131 RULES-04 (Low): Refuted by the verifier and confirmed in code. heavy.mjs runs commands in Git Bash unless --pwsh is given (core/scripts/heavy.mjs:5, :559-560), and the Codex and Copilot rules send POSIX scripts and heavy jobs to Git Bas
+- D-132 RULES-06 (Low): trade-off: step 2 keeps the batched question and adds a note on Claude and OpenCode ('a command the guard asks for still shows its dialog') and on Codex ('a command Codex prompts for still shows its prompt'). Copilot is
+- D-133 RULES-08 (Low): trade-off: no sandbox change. Codex read-only would also block builds, the heavy.mjs logs and the --cache records. The reviewer body now says 'change no file; build and test output excepted', and DESIGN.md records the ac
+- D-134 Z5-05 (Low): OpenCode rule-tests-background, background-mode and global-4 now say 'background shells are not used here (the stop guard cannot track them)'. The reason and decision commit are recorded in docs/OPENCODE-FACTS.md section
+- D-135 TESTS-02 (Low): Added --mode and --strict (exit 3 on new allows), a 'changed rules' list for block-to-block with another rule text, and a last line that counts new allows. Tests: 'a command blocked by both hooks with another rule text i
+- D-136 TESTS-05 (Medium): tests/repo.test.mjs skill-description test: still fails above 8000; also prints descriptions, headroom and name+description size per client on every run, and warns above 95 %. The limit's source is not recorded (no CLIEN
+- D-137 TESTS-09 (Medium): trade-off whose fix is in tests/hooks/pre-bash.test.mjs, which another chain owns; not edited. Variant to apply there: run placeholder-free cases once on the full-run client, keep the placeholder, dialect and a fixed sam
+- D-138 TESTS-16 (Low): dynamic.test.mjs runNode times each hook run and fails above its client.json hookBudgetsMs entry (scripts without a budget are skipped). All isolation tests passed, so no run exceeded its budget. (cost: The budget is app
+- D-139 TESTS-18 (Low): trade-off whose fix (cap CASE_CONCURRENCY, or a serial phase for the timing tests) is in tests/hooks/pre-bash.test.mjs, owned by another chain; not edited. run-tests.mjs could pass the number of files at once to that tes
+- D-140 W1456-03 (Low): core/rules/global.md line 7 says the workflow: line lists only keys a file sets, that a listed key overrides the matching rule, and to load the skill for level meanings. Shared core text, so no phrases.json change; rende
+- D-141 W1456-04 (Low): Needs a schema 2.3 change and a migration inside core/scripts/tasks.mjs (checkFixedTexts, build), which is outside this chain's area. A template-only wording change would make every existing task file fail `check` until
+- D-142 W1456-06 (Low): New test 'the workflow skill names the setting count, every key with its levels, and the preset values' reads SKILL.md against `values` output and the presets. It passes now. The preset paragraph was kept. (cost: The pre
+- D-143 W1456-07 (Low): core/project/task-template.jsonc: removed the duplicate execution_history.max_attempts; retry_policy.max_attempts now says it is guidance and set doing does not enforce it. Enforcement would need tasks.mjs (other area).
+- D-144 W1456-08 (Low): workflow.mjs line prints only keys a file sets; 'workflow: defaults' when none. Test 'line names only the keys a file sets, and says defaults when none is set'; session-start tests and the skill text updated. (cost: The
+- D-145 W1456-12 (Low): Trade-off variant: session-start prints one line `project memory: N entries in .agents/project/memory/MEMORY.md` (count only, not the entries, so little context is used). Tests in tests/hooks/session-start.test.mjs: 'nam
+- D-146 T2457-04 (Medium): core/rules/powershell.md: clause to set $PSNativeCommandUseErrorActionPreference to $false around rg/robocopy/git diff --exit-code and test $LASTEXITCODE
+- D-147 T2457-06 (Low): reviewer.md names node {{config-dir}}/scripts/heavy.mjs; implementer.md says builds and tests always go through heavy.mjs; background sentence is the agent-implementer-wait slot (set per client by the earlier uncommitted
+- D-148 T2457-07 (Low): Both fixes lose something: throwing on a spaced config dir breaks the supported spaced-dir case that tests/render.test.mjs pins ('--config-dir with spaces and an e-acute'), and quoting all 86 slot uses breaks the ~ spell
+- D-149 T2457-11 (Low): AGENTS.md uninstall/Codex install detail cut to a pointer to README 'Removing a set-up'; test-env and sync sentence kept in one paragraph; repo.test.mjs passed (cost: AGENTS.md now sends the part list of uninstall.ps1 an
+- D-150 T2457-15 (Low): reviewer description shortened in claude/opencode/copilot phrases.json and clients/codex/files/config.toml (the 'never below this ...' tail dropped) (cost: Only the reviewer description was shortened; the implementer bod
+- D-151 K1-05 (Low): No Codex process is running here and running the client is not allowed, so the real command line could not be recorded. Per the finding's fallback the second Codex entry is dropped, so an orphaned Codex loop is reported,
+- D-152 K1-06 (Medium): Already fixed at base by commit c6439df. permissionRequest returns nothing for an edit (copilot-adapter.mjs: toolKind(...) === 'edit' returns null), and tests/copilot/adapter.test.mjs has the test 'permission-request pri
+- D-153 K1-12 (Low): (cost: CLIENT-FACTS was not split into per-client files, as the verifier advised. The OpenCode section became a pointer (K1-04), which cuts about 28 duplicated rows. Copilot and Codex still share one roughly 50 KB file,
+- D-154 S12-10 (Low): Numerals '4.'/'6.' dropped; refactor-modular description reworded to carry trigger words ('Refactor, dedupe or split code...') at 75 chars vs 74 before; description budget test passes. (cost: The description keeps its le
+- D-155 S3-08 (Medium): (cost: Agents that build or test are capped at the PC's heavy slots (2 here), below the old 4-in-flight / 6-helper limits (the lower number wins), so wall-clock parallelism drops. par_run.sh and repeat_run.sh are docume
+- D-156 S3-17 (Low): stop_math.py accepts 5pm / 5:30am / H:MM, rejects bad times with one line and exit 2, warns when a rolled-over stop is more than 20 h away (overnight stops need no flag). Test: 'a bad time exits 2 with one line, and a st
+- D-157 S3-20 (Low): (cost: Logs, patches and locks default to the client's own temp folder (/tmp/<client> via the temp-name slot) instead of one PC-wide folder, because the isolation rule forbids a shared folder across clients. Two clients
+- D-158 S3-23 (Low): (cost: audit-swarm now asks for the user's opt-in above 6 agents (with count and tier) and launches in waves up to the client's simultaneous-agent limit, so a big swarm takes longer wall-clock and one more question. Not
+- D-159 S3-24 (Low): (cost: Only the duplicated kinds list in audit-swarm SKILL.md is removed (single copy in briefs.md). The dated incident notes in program-ledger, usage-pacing, worktree-item-pipeline, wired-one-end and parallel-helpers a
+- D-160 S45-02 (Medium): script-fixes: 4 new tests (SystemRoot, ProgramFiles, ProgramFiles(x86), ProgramData): the folder and a folder above it are refused, a folder inside is deleted. Users folder was already covered by the home check (cost: On
+- D-161 S45-04 (Medium): skill-scripts: one total line by default (--verbose for ok lines), NUL-binary skipped, dist/build/.next skipped, own skill folder gives rc 0 (markers written as escapes, SKILL.md example reworded) (cost: Marker text insi
+- D-162 S45-11 (Medium): page-compare settle(): fonts.ready, 300 ms floor, then layout-signature stable at two checks 150 ms apart, cap 1200 ms. Not timed on a real 20-page compare; no browser test for page-compare (cost: Live and local grabs st
+- D-163 S45-13 (Medium): same test: text revealed by scroll (opacity 0 until scroll) is reported; summary shows 'hidden or zero-size text (not judged) 1' (script/style tags excluded) (cost: Scroll step is about one viewport (min 400 px) instead
+- D-164 S45-21 (Low): (cost: The three 'Sending files' paragraphs were NOT merged through a render placeholder. Each now holds one short sentence naming owner-report plus the two key rules (no tool: list full absolute paths; never write atta
+- D-165 S6-01 (Medium): tests/skills/tech-guides.test.mjs 'SKILL.md says cross-cutting guides are read for the touched topic only' (trade-off variant) (cost: Kept the tech guide's Correctness, Errors, Bad practices and Edge cases always read, p
+- D-166 S6-09 (Low): (cost: All 5 distinct Unity docs URLs (24 uses in unity.md and game-dev.md) moved from engine/current to engine/6000.0. Each 6000.0 URL returned HTTP 200, but I did not read the page contents against each rule, so a pag
+- D-167 S7C8-02 (Low): The verifier showed the evidence is wrong: the budget test already runs per rendered tree and descriptions-only totals are 7,433 and 7,994, under 8,000. No documented client limit counts names. Trimming ten descriptions
+- D-168 S7C8-09 (Low): Refuted by the verifier: project-init creates config, tasks and memory that re_workspace.py does not, and the ignore-list sentence covers targets outside the repo. No change.
+- D-169 S7C8-13 (Low): Added the Containers-DisposableClientVM check command to re-dynamic; stop-and-ask kept. (cost: Only the check command was added; the stop-and-ask before an unknown target runs stays, so no turn is saved on a Windows Home
+- D-170 S7C8-14 (Low): re-firmware step 4 now says only for firmware of a device the owner owns; re-start refusal list adds 'decrypting data you are not allowed to read'. (cost: About 150 more characters in re-firmware and re-start.)
+- D-171 LIVE-12 (Low): 
+- D-172 LIVE-13 (Low):
+
+## Owner answers of 2026-12-28 (the OAP-AUD4-OWN tasks)
+
+Each task holds its answer and what follows from it under business_rules.
+
+- D-173 OAP-AUD4-OWN-10: Only kinds 1, 2 and 3 pass: searches in the temp, home or current folder (R4-SWPWSH-05), test runs of publish and push (R4-SWINDIR-17), commands that only mention apply_patch (R4-ADCODEX-08).
+- D-174 OAP-AUD4-OWN-11: Yes, wait.
+- D-175 OAP-AUD4-OWN-12: All of it. Owner's note: "try to see if nmap also has a package".
+- D-176 OAP-AUD4-OWN-13: 24.21.0 at least. Owner's note: "latest lts version or selection of version".
+- D-177 OAP-AUD4-OWN-14: Both.
+- D-178 OAP-AUD4-OWN-15: Only when it was really installed on that PC and then removed.
+- D-179 OAP-AUD4-OWN-16: Off by default: plugin-dev, mcp-apps, mcp-server-dev, mcp-tunnels.
+- D-180 OAP-AUD4-OWN-17: Yes, if it made the folder itself and all work in it is merged, also when it is recent.
+- D-181 OAP-AUD4-OWN-18: Only React hook files (use<Upper>* in a hooks folder).
+- D-182 OAP-AUD4-OWN-19: Yes, with the MIT licence. The owner left the name to print empty.
+- D-183 OAP-AUD4-OWN-20: Replace it.
+- D-184 OAP-AUD4-OWN-21: The time limits and double rules go; the three fixed fields of the task files stay.
+- D-185 OAP-AUD4-OWN-01: The repo stays public and its current files are cleaned. Owner's note: "also move anything that needs to be in handoffs there".
+- D-186 OAP-AUD4-OWN-02: The user of the set-up decides. Owner's note: "Ask the end user probably in /workflow".
+- D-187 OAP-AUD4-OWN-03: Only tools that read run without a question; tools that change something, and unknown ones, ask.
+- D-188 OAP-AUD4-OWN-04: All three settings change.
+- D-189 OAP-AUD4-OWN-05: Yes, their tools are offered directly. Owner's note: "Given option to enable them or disable them".
+- D-190 OAP-AUD4-OWN-06: Both changes.
+- D-191 OAP-AUD4-OWN-07: Medium on Opus 5.5 and 5.6 (the audit had recommended high).
+- D-192 OAP-AUD4-OWN-08: The oldest and the newest copy stay.
+- D-193 OAP-AUD4-OWN-09: Yes, starting programs with a .env file and server logins with a key file. Owner's note: "given option in /workflow to not do that".
+- D-194 The install on the desktop PC sets up Claude Code only.
+- D-195 New wish, OAP-TOOL-VERSIONS: "for tools after selecting them all ask in /workflow to either download the latest lts versions or select specific versions for each one".
+
+## Decisions and accepted gaps after audit 4 (from HANDOFF.md, 2026-12-29 to 2027-01-02)
+
+- D-196 A bare "stop for now" stays the go-ahead to merge finished work, push it and delete its branches (owner, 2026-12-30; OAP-AUD5-SKILL-01 closed without a change).
+- D-197 `.env.local.example.bak` stays refused by the guards (part of G2-11).
+- D-198 HKSESS-13 left on purpose: workflow.mjs is not moved into the hook (it would lose its time limit and isolation).
+- D-199 After `unset GIT_INDEX_FILE` the guard still checks the earlier index (left on purpose).
+- D-200 OpenCode still refuses `.env.<stage>.example` (left on purpose).
+- D-201 gated-ship removes its temporary work folder without force; it stops and names unsaved files instead of deleting them (owner, 2026-12-29).
+- D-202 No automatic audits by default (`audit_rounds` is off unless the user sets it).
+- D-203 Release rule: only the helper `releaser` pushes, publishes or deploys among the helpers; the shell guard enforces it in all four clients through the helper's name in the hook input (2027-01-01).
+- D-204 Only Claude Code's main session can switch its own model; in the other clients the user picks the session's model and helpers follow the settings.
+- D-205 OpenCode installs no Claude plugin repository: a gap that stays (docs/PARITY.md).
+- D-206 Uninstall leaves the `tailor-agents` marketplace entry registered in Copilot (known, HANDOFF 2027-01-01).
+- D-207 Not tried in a live Codex, Copilot or OpenCode, nor in their desktop apps: known and listed for the Windows check; "not tried live" alone is no finding.
+- D-208 The 34 gd-* agents of the private game folder keep their names; the 80 gd-* skills became the one skill `game-dev`.
+- D-209 The nine `re-*` skills are one skill `reverse-engineer` with `parts/` opened on demand; 30 skills were shortened on 2026-12-31 with every rule kept (15 weakened rules were restored after a review).
+- D-210 Skill descriptions share one budget of 8,000 characters per client (tests/repo.test.mjs); rule files have ceilings (tests/rule-size.test.mjs, tests/codex/budget.test.mjs). Raising one is an owner decision.
+- D-211 The finished audit files were removed from the records on 2027-01-01 (owner); they are in git history (commit 2594715d and d9cebcc^).
+- D-212 A review loop is short: all findings of a round fixed in one edit, at most 2 re-reviews.
+- D-213 The repo must work on any PC: slow CPUs, 8 GB RAM, drives with or without 8.3 names, with or without optional tools; a test skips only with a stated reason.
+- D-214 Outside bypass permissions mode a push needs the owner's click; an unattended run ends with the push open.
+- D-215 Owner answers for this audit (2027-01-02): risk-weighted scope; text edits and new skills or helpers are made directly, every merge, rename, split or removal of a skill or helper needs the owner's yes; registry plus one task per fix batch.

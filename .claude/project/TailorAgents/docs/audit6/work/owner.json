@@ -1,0 +1,161 @@
+[
+ {
+  "source": "R6-C-REPOJS-V1",
+  "title": "one global setting that skips a repo's copy of the rules",
+  "files": [
+   "clients/claude/files/settings.json",
+   "installer/settings.ps1",
+   "tools/install-repo.mjs"
+  ],
+  "what": "On a PC with the set-up, a repo that carries the set-up loads the rules twice in its worktrees and in other clones, because the skip is stored per folder. A global entry `claudeMdExcludes` with the pattern `**/.claude/rules/tailor-agents.md` in the PC's Claude Code settings would skip every copy.",
+  "why_owner": "A new native config value in `clients/claude/files/settings.json`; its merge into an existing settings file needs a run on Windows.",
+  "options": [
+   "Add the global entry and its merge rule; the per-folder file is no longer written.",
+   "Keep the per-folder skip; worktrees and other clones load the rules twice (recorded as accepted)."
+  ],
+  "recommend": "A",
+  "done_now": "the per-folder entry is written as a pattern, not as an absolute path.",
+  "effect": "usage: fewer bytes per session in worktrees; others unchanged",
+  "answer": "A",
+  "answered": "2027-01-02",
+  "batch": "M02"
+ },
+ {
+  "source": "R6-S-FAILOPEN-02",
+  "title": "guard hook lines that ignore a printing NODE_OPTIONS preload",
+  "files": [
+   "clients/claude/files/settings.json",
+   "clients/copilot/files/tailor-agents.hooks.json"
+  ],
+  "what": "When the shell that starts a client sets `NODE_OPTIONS` with a preload that prints a line, the guard's question arrives as plain text and the ask-first command runs without a question. The fix for the two native hook lines is to start the guards with that variable removed.",
+  "why_owner": "Changes the hook lines in `clients/claude/files/settings.json` and `clients/copilot/files/tailor-agents.hooks.json` (native config).",
+  "options": [
+   "Change both hook lines so the guards start without `NODE_OPTIONS`.",
+   "Keep the lines; the gap stays for PCs with such a preload (recorded as accepted)."
+  ],
+  "recommend": "A",
+  "done_now": "the guards' child processes, the repo launcher and the generated repo lines for Copilot and Codex.",
+  "effect": "effectiveness: asks are kept; others unchanged",
+  "answer": "A",
+  "answered": "2027-01-02",
+  "batch": "M02"
+ },
+ {
+  "source": "R6-C-AUD5B-07",
+  "title": "OpenCode's native read rules get the newer secret names",
+  "files": [
+   "clients/opencode/files/opencode.json",
+   "tests/opencode/modes.test.mjs"
+  ],
+  "what": "OpenCode's own read rules (used when Node is missing) do not list `.netrc`, `_netrc`, `.pypirc`, `.pgpass`, `.dev.vars`, `.env-prod` and `.env_local`, which the guards refuse. The test that claims full cover checks only the older names.",
+  "why_owner": "A permission list in `clients/opencode/files/opencode.json`.",
+  "options": [
+   "Add the names to the deny lines and let the test check them.",
+   "Keep the list; the guards cover these files whenever Node runs (recorded as accepted)."
+  ],
+  "recommend": "A",
+  "effect": "effectiveness: same cover with and without Node; usage: a few more lines in one config file",
+  "answer": "A",
+  "answered": "2027-01-02",
+  "batch": "O01"
+ },
+ {
+  "source": "R6-H-CLIENT-06",
+  "title": "Claude Code helpers with a shell may stop their own background task",
+  "files": [
+   "clients/claude/phrases.json"
+  ],
+  "what": "In Claude Code the planner, reviewer, security-reviewer and finance-analyst have a shell but not the tool `TaskStop` (the other four helpers with a shell have it). A command that Claude Code moves to the background and that hangs cannot be stopped by the helper that started it.",
+  "why_owner": "Adds a tool to four helper tool lists.",
+  "options": [
+   "Add `TaskStop` to the four tool lines, with a test that every helper with a shell has it.",
+   "Keep the lists; the main session stops such tasks (recorded as accepted)."
+  ],
+  "recommend": "A",
+  "effect": "capability gap closed; usage: one short tool description per start of these four helpers",
+  "answer": "A",
+  "answered": "2027-01-02",
+  "batch": "O01"
+ },
+ {
+  "source": "R6-H-CLIENT-08",
+  "title": "the OpenCode searcher no longer gets the skill list",
+  "files": [
+   "clients/opencode/phrases.json"
+  ],
+  "what": "Every start of the OpenCode searcher carries the list of all skills (about 2,300 tokens), although its text names no skill and it has no shell for their steps.",
+  "why_owner": "A new deny in a permission list.",
+  "options": [
+   "Add the deny for skills to the OpenCode searcher.",
+   "Keep it; each searcher start costs about 2,300 tokens more (recorded as accepted)."
+  ],
+  "recommend": "A",
+  "effect": "usage: about 2,300 tokens less per searcher start in OpenCode; others unchanged",
+  "answer": "A",
+  "answered": "2027-01-02",
+  "batch": "O01"
+ },
+ {
+  "source": "R6-S-WIRED-03",
+  "title": "the auto-compact window of Claude Code is set for every model, not only Opus 5.5",
+  "files": [
+   "clients/claude/files/settings.json",
+   "tests/claude/config.test.mjs",
+   "tests/install/claude.test.mjs"
+  ],
+  "what": "The 400K auto-compact window is stored under the model entry of Opus 5.5 only. The start model is now Opus 5.6, so no entry matches: a Desktop scheduled task or a session resumed above 400K can carry up to 1M tokens per request.",
+  "why_owner": "A native config value in `clients/claude/files/settings.json`. Side effect to know: a top-level window that `/autocompact` saved on the PC before Claude Code 2.1.288 is overwritten at install.",
+  "options": [
+   "Use the top-level key for all models; windows saved per model on the PC are then left alone.",
+   "Add a second model entry for Opus 5.6 only.",
+   "Keep it as it is (recorded as accepted)."
+  ],
+  "recommend": "A",
+  "effect": "usage: up to 600K tokens less per request in the named cases; others unchanged",
+  "answer": "A",
+  "answered": "2027-01-02",
+  "batch": "O01"
+ },
+ {
+  "source": "R6-SK-GIT-06",
+  "title": "remote branches that were squash-merged may be deleted",
+  "files": [
+   "core/skills/branch-merge/references/merge-and-clean-up.md"
+  ],
+  "what": "The skill `branch-merge` deletes a remote branch only when Git sees it as merged. A branch merged with \"Squash and merge\" never passes that check, so it stays after an approved clean-up.",
+  "why_owner": "Relaxes the check before a remote delete (a safety line).",
+  "options": [
+   "Allow the delete of a squash-merged branch the approved plan names, only when the fresh fetch still reads it as squash-merged and the remote tip is the commit in the plan (`git push <remote> --delete <branch> --force-with-lease=<branch>:<sha>`).",
+   "Keep the strict check; the report names each such branch with the command to delete it."
+  ],
+  "recommend": "B",
+  "done_now": "the lead sentence no longer contradicts step 2, and the report names each squash-merged remote branch with its command.",
+  "effect": "A: effectiveness up, safety margin down; B: no change beyond the text fix",
+  "answer": "B",
+  "answered": "2027-01-02",
+  "batch": "L13"
+ },
+ {
+  "source": "R6-SK-WIN1-12",
+  "structural": true,
+  "title": "one script for edits that keep line endings",
+  "files": [
+   "core/skills/windows-dev-env/scripts/edit-keep-eol.mjs",
+   "core/skills/windows-agent-traps/scripts/safe_edit.py",
+   "core/skills/windows-dev-env/SKILL.md"
+  ],
+  "what": "Two skills each carry a script for scripted edits that keep line endings (`safe_edit.py` in windows-agent-traps, `edit-keep-eol.mjs` in windows-dev-env). The proposal: one script, `edit-keep-eol.mjs`, moved to windows-agent-traps, with an option for several edits; `safe_edit.py` and the two matching sections of windows-dev-env are removed, and windows-dev-env keeps a pointer.",
+  "why_owner": "Removes a script and two sections of a skill (structure change).",
+  "options": [
+   "Make the single editor as proposed.",
+   "Keep both scripts; the texts say which one is for which case, and both treat mixed line endings the same way."
+  ],
+  "recommend": "A",
+  "done_now": "option B.",
+  "effect": "A: separation of concerns up, usage down by two sections, edits need no uv; cost: one script's tests move",
+  "answer": "A",
+  "answered": "2027-01-02",
+  "batch": "L02",
+  "correction": "Corrected 2027-01-02: the first version of this row named the two skills the wrong way round; the result (one script in windows-agent-traps, safe_edit.py removed) is the same."
+ }
+]

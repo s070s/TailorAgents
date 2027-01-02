@@ -1,0 +1,186 @@
+{
+ "batch": "L08",
+ "findings": [
+  {
+   "id": "R6-SK-REF-01",
+   "outcome": "fixed",
+   "commits": [
+    "reverse-engineer: the Ghidra reference says how to import a raw image with its processor and base address, and the console and firmware routes point to it"
+   ],
+   "why": "ghidra-headless.md has a raw-image bullet (-processor, -loader BinaryLoader, -loader-baseAddr, -loader-fileOffset, -loader-length) and firmware.md section 4 and consoles.md point to it. Number forms read in analyzeHeadlessREADME.md of tag Ghidra_12.1.4_build: base address hex without 0x, offset and length need 0x.",
+   "tests": [
+    "tests/core/re-scripts.test.mjs: the Ghidra reference says how to import a raw image, and the two raw-image routes name it"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "",
+   "windows_checks": [
+    "not run on Windows: one raw import through analyzeHeadless.bat with the example options of references/ghidra-headless.md"
+   ],
+   "options": []
+  },
+  {
+   "id": "R6-SK-REF-02",
+   "outcome": "fixed",
+   "commits": [
+    "reverse-engineer: the notices, the toolkit group, the parts and the script headers name the one merged skill instead of the old re-* skills"
+   ],
+   "why": "Notices, toolkit group title, managed.md, spec.md, tools.md and the three script headers name the merged skill and the real file; covers R6-SK-WIN2-10.",
+   "tests": [
+    "tests/core/re-scripts.test.mjs: no shipped text names the skills that were merged into reverse-engineer, and every part or reference it points to exists"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-REF-03",
+   "outcome": "fixed",
+   "commits": [
+    "reverse-engineer: Python programs have a routing row, extraction and decompile steps and a tool entry, and triage.py names the part"
+   ],
+   "why": "Routing row, managed.md row and note, tools.md row and ROUTES[\"python\"] added. Entry point checked in the PyPI wheel pyinstxtractor-ng 2026.7.3 (module pyinstxtractor_ng, writes <name>_extracted into the current folder; it ran --help on Python 3.13 here); the .pyc reader of rizin checked in its source (versions up to 3.14.2).",
+   "tests": [
+    "tests/core/re-scripts.test.mjs: triage.py sends a PyInstaller program to parts/managed.md, which has a Python row, and the routing table names Python"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "About 30 bytes in SKILL.md and about 900 bytes in files opened on demand.",
+   "windows_checks": [
+    "not run on Windows: uv run --no-project --with pyinstxtractor-ng python -I -m pyinstxtractor_ng on a copy of a PyInstaller exe"
+   ],
+   "options": []
+  },
+  {
+   "id": "R6-SK-REF-04",
+   "outcome": "fixed",
+   "commits": [
+    "reverse-engineer: firmware container headers are read with dumpimage or a struct script, not with rizin, which has no reader for them"
+   ],
+   "why": "Text only (the smallest fix): the header of a uImage or FIT image is read with wsl dumpimage -l, or a short struct script without WSL. The uImage fields in triage.py were not added.",
+   "tests": [],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "A PC without WSL writes a short script; ImHex is no longer named for headers (it stays in section 2).",
+   "windows_checks": [
+    "not run: wsl dumpimage -l on a uImage (package u-boot-tools)"
+   ],
+   "options": []
+  },
+  {
+   "id": "R6-SK-REF-05",
+   "outcome": "fixed",
+   "commits": [
+    "reverse-engineer: the description also names decompiling and identifying a file, within a shorter length than before",
+    "reverse-engineer: the description ties the parity check to a rebuilt program again, at the length it had before"
+   ],
+   "why": "Description is now \"Reverse engineer, decompile, identify apps, games, firmware, file formats; check rebuild parity.\" (96 characters, the same as at the base of the batch, so the sum does not grow for any client). It holds decompile and identify (with \"file formats\"), keeps apps, games, firmware and formats, and keeps the parity trigger tied to a rebuild; only \"into requirements\" left it.",
+   "tests": [
+    "tests/repo.test.mjs: skill descriptions together stay within 8000 characters (all clients)"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [
+    "\"into requirements\" left the description: SKILL.md intro and parts/spec.md keep it"
+   ],
+   "tradeoffs": "",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-REF-10",
+   "outcome": "fixed",
+   "commits": [
+    "reverse-engineer: the routing table has a row for two versions of one program, and decompiled folders are compared with parity.py tree"
+   ],
+   "why": "Routing row for two versions of one program; native.md Versions compares decompiled folders with parity.py tree and git diff --no-index.",
+   "tests": [
+    "tests/core/re-scripts.test.mjs: the routing table has a row for two versions of one program, and the section it names compares decompiled folders too"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "About 190 bytes in SKILL.md and 280 in native.md.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-REF-07",
+   "outcome": "fixed",
+   "commits": [
+    "tech-guides: after the change the Verify section is read and the commands the project already has are run, with nothing installed"
+   ],
+   "why": "The first paragraph of tech-guides says to read Verify after the change and run the commands the project or PC already has, installing nothing; the sentence that project settings are not changed stays.",
+   "tests": [
+    "tests/skills/tech-guides.test.mjs: SKILL.md names every section of guide-format.md, and runs Verify after the change without installing"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-REF-08",
+   "outcome": "fixed",
+   "commits": [
+    "tech-guides: one search lists where the sections of the chosen guides start, so only the needed ranges are read"
+   ],
+   "why": "The first paragraph gives rg -n \"^## \" over the chosen guides, so ranges are read instead of whole files.",
+   "tests": [
+    "tests/skills/tech-guides.test.mjs: SKILL.md gives the command that lists where the sections of the guides start"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "One extra short call per task; about 200 bytes in a body loaded on demand.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-REF-09",
+   "outcome": "fixed",
+   "commits": [
+    "tech-guides: a tech without a guide is handled with the cross-cutting guides, the official docs and a role card"
+   ],
+   "why": "A line for a tech without a guide: cross-cutting guide, project linter and conventions, official docs, role card through org.mjs where skill orchestrator is installed, skill tech-stack-architect for the choice; covers R6-X-GAPS-05.",
+   "tests": [
+    "tests/skills/tech-guides.test.mjs: SKILL.md says what to read for a tech without a guide, and names the role card search that is installed"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "About 430 bytes in a body loaded on demand.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-X-GAPS-11",
+   "outcome": "not_fixed",
+   "commits": [],
+   "why": "The verified fix belongs in core/agents/finance-analyst.md, which is not among the batch files. The first proposal (a part in python-data.md plus a table row) is not usable: the guides have fixed ## headings, objective rules with an https source each and no procedures, and the description of tech-guides says it is for code, so it does not load for a data question. No change made.",
+   "tests": [],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "",
+   "windows_checks": [],
+   "options": []
+  }
+ ],
+ "changed_skills": [
+  "reverse-engineer",
+  "tech-guides"
+ ],
+ "needs_files": [
+  "core/agents/finance-analyst.md (R6-X-GAPS-11): add one sentence after \"check totals a second way\": \"First say what one row is, the period and the row count, and how double, empty, test, returned and cut-off rows are treated; give each figure with its filter, unit and n.\""
+ ],
+ "notes": "Ten commits. Against the base of this batch: description characters unchanged (0) per client, every-session bytes 0, skill bodies about +850 B (opened on demand), helpers unchanged. Also changed: the reverse-engineering group title in core/skills/fresh-pc-setup/inventory.json. Scoped run L08-r1-fix: 376 of 381 pass; the 5 others are tests of tests/repo.test.mjs that fail only because git in the sandbox refuses the worktree (\"dubious ownership\"), so gate-compare prints GATE FAILED; with safe.directory set (trial L08-r1-repo) repo.test.mjs is 80 pass, 0 fail, 1 skipped (no private-names file)."
+}

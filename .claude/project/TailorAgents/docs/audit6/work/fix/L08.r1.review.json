@@ -1,0 +1,15 @@
+{
+ "batch": "L08",
+ "round": "r1",
+ "verdict": "changes",
+ "issues": [
+  {
+   "finding": "R6-SK-REF-05",
+   "severity": "must",
+   "place": "core/skills/reverse-engineer/SKILL.md:3",
+   "problem": "The new description drops \"of a rebuild\", so the trigger for the parity route (parts/verify.md) is now only \"parity checks\". The batch note says: if added words would lose a trigger word, leave the description as it is. The verifier's better_fix keeps \"parity checks of a rebuild\" on purpose. Without the qualifier nothing in the skill list ties the words to comparing a rebuilt program with its original, and they also fit unrelated parity questions (feature or client parity, a data migration).",
+   "proof": "Before: \"... into requirements; parity checks of a rebuild.\" (96 characters). Now: \"Reverse engineer, decompile or identify files, formats, apps, games, firmware; parity checks.\" (93). L08.json lists \"of a rebuild\" as moved to the routing row, but that row is read only after the skill has loaded. Dropping \"into requirements\" is covered by the better_fix; dropping \"rebuild\" is not.",
+   "change": "Keep the word within the old 96 characters, for example \"Reverse engineer, decompile, identify apps, games, firmware, file formats; parity of a rebuild.\" (95 characters), and correct moved_rules in L08.json."
+  }
+ ]
+}

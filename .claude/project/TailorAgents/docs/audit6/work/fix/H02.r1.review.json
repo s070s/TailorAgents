@@ -1,0 +1,63 @@
+{
+ "batch": "H02",
+ "round": "r1",
+ "verdict": "changes",
+ "issues": [
+  {
+   "finding": "R6-C-AUD5A-02",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:6081",
+   "problem": "parsedMembers judges each step of a PowerShell chain alone and forgets the members read before it. A first step that ends at a parent of the secrets (.services, .data, .items) keeps the state, but the next step is then tested as \".web\" or \".url\" and counts as naming no secret. So the normal PowerShell way to walk the object prints exactly what the member path form refuses. The commit subject (\"only the members read of it that name no secret are free\") is not true for these.",
+   "proof": "trial H02r1-t1 and H02r1-t2, claude render, base hook | fixed hook. All silent exit 0 before and after: docker compose config --format json | ConvertFrom-Json | Select-Object -ExpandProperty services | Select-Object -ExpandProperty web ; (docker compose config --format json | ConvertFrom-Json).services | ForEach-Object { $_.web } ; ... | % services | % web ; (kubectl get secret db -o json | ConvertFrom-Json).data | Select-Object -ExpandProperty connstr ; (kubectl ...).data | Format-List username, url. Blocked beside them: (...).services.web and (...).data.connstr. Bash has the same gap in jq .services | jq .web.",
+   "change": "Keep the member path in the state: when a step with one member leaves the state, store it (path = (state.path || \"\") + member) and judge state.path + member at the next step, in followPipeline (member after the ), ForEach-Object) and in afterCredentials (Select-Object, Format-*). Cases with expect 2 for the chains above; expect 0 for (kubectl get secrets -o json | ConvertFrom-Json).items | Select-Object -ExpandProperty metadata | Select-Object name, (docker inspect web | ConvertFrom-Json)[0] | Select-Object -ExpandProperty Config | Select-Object Image, and ... | Select-Object -ExpandProperty State | Format-List (all free today)."
+  },
+  {
+   "finding": "R6-C-AUD5A-01",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:5968",
+   "problem": "The root cause (the hook cannot know the names in another program's output) is still there for a filter that itself names a credential outside the 11 samples. Searching for the full name of a password or token in a container is the most direct form of the finding's scenario, and it prints the value. fix/H02.json does not mention it.",
+   "proof": "trial H02r1-t1 and H02r1-t2, claude render, base hook | fixed hook. Silent exit 0 before and after: docker exec web env | grep MYSQL_PASSWORD ; | grep GITHUB_TOKEN ; | grep DATABASE_PASSWORD ; | grep OPENAI_API_KEY ; | grep -E '^MYSQL_(USER|PASSWORD)' ; docker compose config | grep SMTP_PASSWORD ; kubectl get secret db -o yaml | grep db-password ; PowerShell docker exec web env | rg GITHUB_TOKEN. Blocked beside them: docker exec web printenv MYSQL_PASSWORD, | grep POSTGRES_PASSWORD.",
+   "change": "For a state with isOutput, let a search that is not inverted and not \"nothing\" keep the state when a word of one of its patterns names a credential (split the pattern at characters other than letters, digits, _ and -, then lib.secrets.namesCredential), next to the sample lines. The local environment stays as it is (its real names are known). Cases with expect 2 for the commands above; docker exec web env | grep -i proxy, docker compose config | rg image and docker inspect web | rg IPAddress stay 0."
+  },
+  {
+   "finding": "R6-C-AUD5A-01",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:6198",
+   "problem": "The sample lines do not look like the real output: YAML and JSON lines are indented, and docker inspect prints each variable as \"NAME=value\" in quotes. A pattern with the indentation or that quote matches the output but no sample.",
+   "proof": "trial H02r1-t1 and H02r1-t2, claude render, base hook | fixed hook. Silent exit 0: docker compose config | grep -E '^\\s+POSTGRES_' ; docker compose config | grep ' DB_' ; docker inspect web | grep -E '^\\s+\"DB_' ; docker inspect web | grep '\"POSTGRES_PASSWORD='.",
+   "change": "In outputLines add the form \"NAME=x\" in quotes and each form with leading spaces (for example six), and one case for each."
+  },
+  {
+   "finding": "R6-C-AUD5A-02",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:5817",
+   "problem": "blockMembers drops every member that is assigned to a variable unless it is the whole object, so a block that keeps .Config, .data or .Config.Env in a variable and prints that variable counts as showing nothing.",
+   "proof": "trial H02r1-t1 and H02r1-t2, claude render, base hook | fixed hook. Silent exit 0: docker inspect web | ConvertFrom-Json | ForEach-Object { $c = $_.Config; $c.Env } ; ... | ForEach-Object { $e = $_.Config.Env; $e } ; kubectl get secret db -o json | ConvertFrom-Json | ForEach-Object { $d = $_.data; $d.password }. Blocked: the same with $x = $_; $x.",
+   "change": "Leave an assigned member out only when the block does not use the assigned variable again (or the target is $env:...). The case ForEach-Object { $env:DB = $_.SecretString } stays 0; the three commands above get expect 2."
+  },
+  {
+   "finding": "R6-C-AUD5A-02",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:6079",
+   "problem": ".PSObject.Properties (all names with their values) and .PSObject.Properties.Value after a parent or the whole object count as naming no secret, although they print every value. fix/H02.json only notes this as outside the batch, but it is a member path after ConvertFrom-Json, which this finding covers.",
+   "proof": "trial H02r1-t1 and H02r1-t2, claude render, base hook | fixed hook. Silent exit 0: (docker compose config --format json | ConvertFrom-Json).services.PSObject.Properties.Value ; ....services.PSObject.Properties | Select-Object Name, Value.",
+   "change": "Let a path that ends in .PSObject.Properties or .PSObject.Properties.Value count as a parent of secrets in parsedMembers; .PSObject.Properties.Name, also as Properties | ForEach-Object { $_.Name }, stays free."
+  },
+  {
+   "finding": "R6-C-AUD5A-V1",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:6073",
+   "problem": "The groups items(?:\\[[^\\]]*\\]?)* and metadata(?:\\[[^\\]]*\\]?)* are ambiguous ([^\\]] also takes \"[\"), so the match time grows exponentially with the number of \"[\" in a malformed template. The hook then runs past its time limit instead of giving a verdict.",
+   "proof": "trial H02r1-t2: kubectl get secrets -o jsonpath='{.items[[[...[]x}' with 30 \"[\" takes the fixed hook 47 seconds (the base hook under 2); the pattern alone takes 630 ms with 24 and doubles with each more. With [^\\][] in place of [^\\]] it takes 0 ms and gives the same result for .items[0], .items[*], .items[0 and .items[0].metadata.name.",
+   "change": "Write \\[[^\\][]*\\]? in both groups."
+  },
+  {
+   "finding": "R6-C-AUD5A-02",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:6212",
+   "problem": "New false block that fix/H02.json does not list: a calculated property of Select-Object or Format-Table is refused whatever it reads, because the text @{n=...;e={...}} is no plain path.",
+   "proof": "trial H02r1-t1 and H02r1-t2, claude render, base hook | fixed hook. docker inspect web | ConvertFrom-Json | Select-Object Name, @{n='S';e={$_.State.Status}}: allowed before, blocked now, while ForEach-Object { [pscustomobject]@{ Name = $_.Name; Status = $_.State.Status } } is free.",
+   "change": "Judge the $_ members inside such a property as blockMembers does (the one that reads $_.Config.Env stays blocked), or list the form in verdict_changes and tradeoffs."
+  }
+ ]
+}

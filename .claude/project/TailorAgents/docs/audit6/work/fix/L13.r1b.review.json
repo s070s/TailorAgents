@@ -1,0 +1,31 @@
+{
+ "batch": "L13",
+ "round": "r1b",
+ "verdict": "ok",
+ "issues": [
+  {
+   "finding": "R6-SK-DOM-12",
+   "severity": "should",
+   "place": "core/skills/tailor-cv/scripts/docx-hidden.ps1:65",
+   "problem": "Tracked formatting changes are not found, so a .docx that still holds them (with the reviewer's name and date) gets exit 0, which SKILL.md step 8 now calls 'clean'. Track Changes writes them as w:rPrChange, w:pPrChange, w:sectPrChange, w:tblPrChange and so on, and table cells as w:cellIns / w:cellDel. The old text listed the same four elements, but it did not call the file clean after them.",
+   "proof": "The script's pattern <w:(del|ins|moveFrom|moveTo)[\\s/>] run on '<w:rPrChange w:id=\"3\" w:author=\"Reviewer\" ...>', '<w:pPrChange ...>' and '<w:cellIns ...>' gives no match; on '<w:ins w:id=\"1\">' it matches. No other check of the script looks at w:author or *Change.",
+   "change": "Extend the pattern, for example <w:(del|ins|moveFrom|moveTo|cellIns|cellDel|cellMerge|numberingChange|\\w+PrChange|tblGridChange)[\\s/>], add one w:rPrChange to a part of the test fixture, and say in docx-cleanup.md that of a formatting change only the ...Change element goes (the new formatting around it stays)."
+  },
+  {
+   "finding": "R6-SK-DOM-10",
+   "severity": "should",
+   "place": "core/skills/tailor-cv/SKILL.md:33",
+   "problem": "The new step 0 line has no exception for the letter, messages or interview-prep job that the next commit added. That job runs steps 0 to 5 and builds no CV, so with a .pdf master the agent converts a file it never uses, and on a PC without Word it asks the user for a .docx that is not needed (the text is read with pdftotext).",
+   "proof": "SKILL.md:13 'Only a letter, recruiter messages or interview prep asked: steps 0 to 5 ... no CV is built'; SKILL.md:33-34 'A `.pdf` master needs Word to become a `.docx`: once it is there, convert it (step 7) into scratch before the interview; no Word -> ask in the same message for the master's `.docx`', without a condition. Step 1 reads a .pdf directly.",
+   "change": "Bind the line to the build, for example 'When a CV is built, a `.pdf` master needs Word to become a `.docx`: ...'."
+  },
+  {
+   "finding": "R6-SK-GIT-07",
+   "severity": "should",
+   "place": "core/skills/branch-merge/SKILL.md:52",
+   "problem": "The rule changes the commit that is merged after the evidence of step 2.1 and the predicted conflicts were taken for the local commit, and does not say that they must be taken again. An approval or a test result of the older local commit can so stand in the plan beside the newer remote commit.",
+   "proof": "branches.mjs describes only the local commit when a local branch exists (describeBranch uses group.commit for files, commits and the trial merge; categorize accepts evidence when branch.commit starts with the recorded commit), and with `approved` recorded for the local commit the category stays 'explicitly approved' although origin has more commits. Step 5 comes after the evidence step and only says 'The plan names that commit'. The category table asks for evidence 'for this commit'.",
+   "change": "Add to step 5: 'Evidence and conflicts then count for that commit, not the local one' (or: collect them again for it)."
+  }
+ ]
+}

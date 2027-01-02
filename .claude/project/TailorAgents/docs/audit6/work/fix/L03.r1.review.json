@@ -1,0 +1,31 @@
+{
+ "batch": "L03",
+ "round": "r1",
+ "verdict": "changes",
+ "issues": [
+  {
+   "finding": "R6-S-PARITY-10",
+   "severity": "must",
+   "place": "tests/core/re-scripts.test.mjs:1005-1006",
+   "problem": "The test 're_workspace.py init makes the Ghidra project folder in the scratch folder' still runs the unrendered core/skills/reverse-engineer/scripts/re_workspace.py without --temp-name. Its default is now the unfilled slot, so it works in a folder named {{agents:temp-name}}. That name holds a colon, which Windows does not allow in a folder name, so os.makedirs fails and the test turns red on the owner's PC, the only place where the suite is the gate. The finding's better_fix names this file; only re-verify.test.mjs was changed, and the result file does not mention it.",
+   "proof": "The test's call repeated in a private copy of the worktree (logs/L03-rev2.log) printed \"scratch\": \"/tmp/q/{{agents:temp-name}}/re/app.exe\" and ls showed a folder {{agents:temp-name}}; Linux accepts the name, so the test stays green here. LABEL_RE in the same script lists ':' as not allowed in a Windows folder name. The Windows failure is reasoned from that, not run.",
+   "change": "In that test run the rendered script (renderClients of tests/support/rendered-clients.mjs, as re-verify.test.mjs now does) or pass '--temp-name' with a plain name to init. Commit it with the reverse-engineer fix (or as its own plain commit) and add tests/core/re-scripts.test.mjs to needs_files."
+  },
+  {
+   "finding": "R6-S-PRIVATE-02",
+   "severity": "must",
+   "place": "tests/repo.test.mjs:42 and :136-137",
+   "problem": "DEFAULT_PC_NAME wants seven characters after LAPTOP- too. The name Windows makes is 15 characters long in all: DESKTOP- plus seven, but LAPTOP- plus eight. The check therefore misses the default name of a laptop, and the sample list even demands that an eight-character one is not matched. The seven came from the finding's text and is wrong for LAPTOP-.",
+   "proof": "Microsoft Learn, unattend ComputerName: Windows creates 'a random 15-character name using up to 7 characters' of a name, 'then a dash, then more random characters'; LAPTOP plus the dash is 7, so 8 remain. Trial logs/L03-rev2.log: a README line with LAPTOP-<name> leaves the test green (pass 1, fail 0); a line with DESKTOP-<name> makes it fail.",
+   "change": "Use /\\b(?:DESKTOP-[A-Z0-9]{7}|LAPTOP-[A-Z0-9]{8})\\b/ (or {7,8} for LAPTOP-), make LAPTOP-<name> a positive sample, and take a name with another length as the negative one."
+  },
+  {
+   "finding": "R6-S-PRIVATE-04",
+   "severity": "should",
+   "place": ".claude/project/TailorAgents/HANDOFF.md:44",
+   "problem": "'Its CV skill stays in that repo.' follows 'Its 34 gd-* agents stay.', where 'Its' is the game-a folder, and no repo is named in that line. It now reads as if the game-a folder had a CV skill.",
+   "proof": "The line: 'The 80 gd-* originals were removed from the game-a folder ...; copy: `game-a/archive/gd-skills`. Its 34 gd-* agents stay. Its CV skill stays in that repo.' Before the change the skill and the repo were both named there.",
+   "change": "'The CV skill stays in the private CV repo.'"
+  }
+ ]
+}

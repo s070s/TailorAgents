@@ -15,6 +15,14 @@ Written by the coordinator after each landing. Row ids are those of `registry.md
 | M04 | R6-080, R6-078, R6-081, R6-082, R6-083, R6-086, R6-087 | `65afc64..d9a5e5a` | 12 | 2 | no |
 | M09 | R6-091, R6-089, R6-090, R6-092, R6-095 | `d9a5e5a..6afde38` | 9 | 2 | no |
 | H02 | R6-001, R6-003, R6-002 | `6afde38..5f7dc22` | 7 | 6 | yes |
+| L08 | R6-350, R6-351, R6-352, R6-353, R6-354, R6-359, R6-356, R6-357, R6-358, R6-414 | `a1c500c..b8007bf` | 10 | 2 | no |
+| M03 | R6-109, R6-111, R6-112, R6-113, R6-128, R6-132 | `b8007bf..af14ba4` | 8 | 2 | no |
+| L03 | R6-250, R6-256, R6-278, R6-254, R6-273, R6-274 | `af14ba4..44388c0` | 9 | 2 | no |
+| M13 | R6-016, R6-077, R6-018, R6-021, R6-044 | `44388c0..f924d10` | 8 | 4 | yes |
+| L13 | R6-297, R6-298, R6-299, R6-300, R6-292, R6-302, R6-303, R6-304 | `f924d10..d3f8084` | 10 | 4 | yes |
+| M18 | R6-106, R6-110 | `d3f8084..8c4e83a` | 2 | 1 | no |
+| M11 | R6-067, R6-068, R6-069, R6-070, R6-126, R6-071, R6-072 | `8c4e83a..0b3f575` | 9 | 2 | no |
+| L07 | R6-293, R6-328, R6-411, R6-415, R6-294, R6-295, R6-296, R6-291 | `0b3f575..c792a49` | 10 | 2 | no |
 
 ## Intended guard verdict changes
 
@@ -68,6 +76,17 @@ Each line is a command form whose verdict a fix changed on purpose (from the fix
 - R6-002 (H02): block -> allow (second repair, free before the batch): \| ForEach-Object -Process { $_ } \| Select-Object Name, -Process { $_.Config } \| Select-Object Image (the pipe behind the block is now followed)
 - R6-002 (H02): unchanged free: .Config.PSObject.Properties.Name, .Config.PSObject.Members.Name, .Config.Labels, .Config.Image, jq .[0].Config \| jq .Image, jq .services \| jq -s .[0].web.ports, % { if ($c = $_.Config) { $c.Image } }, % { $x = $y = $_.Config; $x.Image }, { $env:DB = $_.SecretString }, -Begin { $n = 0 } -Process { $n++; $_.Name } -End { $n }
 - R6-002 (H02): block -> allow against the state before the batch, prints nothing (the filter fails or gives null): jq .[0].Config \| jq .value, az keyvault secret show \| jq .value \| jq .value
+- R6-077 (M13): land.mjs --gate: refused now (was run): ';' or a line break behind which a command can fail unseen, a single '&' (also trailing, as in 'sleep 60 & true'), '\|\| echo\|printf\|true\|:\|cat\|tail\|head\|exit 0' and groups of only those, outside quotes
+- R6-077 (M13): gated-push.mjs on /bin/sh, --step/--chain part/--e2e: refused now: ';' or a line break outside if/for/while/until/case (also 'cd web; t', 't; exit $?', 'set -e; a; b', 'x=$(t); u'), a single '&' including '&>file', '\|\| echo\|printf\|true\|:\|exit 0' and groups that start with those and do not end in 'exit <n>'
+- R6-077 (M13): gated-push.mjs on cmd.exe: refused now: a single '&' including '&>file', a line break, '\|\| echo\|rem\|type\|ver\|true\|exit 0\|exit /b 0'
+- R6-077 (M13): Still accepted in both: '&&', '2>&1', '>&2', quoted or escaped separators, '\|\| <check>', '\|\| exit 1', '\|\| { echo x; exit 1; }'; on /bin/sh also a trailing ';', 'echo\|export\|set\|unset\|NAME=value' in front of ';', '\|\| exit 1; next'
+- R6-077 (M13): gated-push.mjs on /bin/sh, refused now (was accepted): echo\|printf\|true\|:\|export\|set\|unset followed by "&&" or "\|\|" and a ";" or line break behind the list (e.g. "export CI=1 && t; u", "echo start && t; echo done", "set -u && t<newline>u")
+- R6-077 (M13): gated-push.mjs on /bin/sh, refused now: a substitution in front of ";" or a line break ("export X=$(t); u", "echo $(t); u", "X=\"$(t)\"; u", "echo \"`t`\"; u", also "$((1+1))"), and "X=1&&t; u"
+- R6-077 (M13): gated-push.mjs on /bin/sh, refused now: "\|\| cat", "\|\| tail", "\|\| head" (and groups that start with them and do not end in "exit <n>")
+- R6-077 (M13): Still accepted: "echo start; t", "export CI=1; t", "CI=1; t", "echo '$(a)' \"\\$(b)\"; t"
+- R6-044 (M13): review-kind under review=sized: payment, payments, billing, upload, uploads as file-name words and payments?/, billing/, uploads?/ folders: self -> agent
+- R6-044 (M13): review-kind label of auth, secret, token, permission and security paths: 'guard and hook code' -> 'login, secrets and payments' (kind unchanged)
+- R6-044 (M13): review-kind under review=sized: login, logins, logon, signin as file-name words, "sign in" and "log in" as two words, and login/, logins/, logon/, log-in/, signin/, sign-in/, sign_in/ folders: self -> agent
 
 ## Costs and trade-offs the fixes name
 
@@ -107,6 +126,42 @@ Each line is a command form whose verdict a fix changed on purpose (from the fix
 - R6-001 (H02): Friction: a sample name can match a harmless filter on the local environment (env \| grep ROOT hits MYSQL_ROOT_PASSWORD). The batch's better_fix asked for the wider samples there too; giving the local environment only its real names plus the four old samples would remove this. Context flags block free forms such as grep -A3 ports; the refusal still only speaks about env (the hint is another finding, not in this batch). A search for a word such as secrets, secretName or CredentialSpec behind a program's output is refused although its lines may hold no value.
 - R6-003 (H02): {{with .metadata}}{{.name}}{{end}}, {{(index .items 0).metadata.name}} and {.metadata['name']} are refused although they show only a name; the dotted forms stay free. A single annotation written with a quoted bracket key or go-template's index stays refused.
 - R6-002 (H02): OWN_METADATA frees metadata names for the PowerShell member path only (they were free before); jq .metadata.name is still refused and belongs to the finding about jq false blocks, which can reuse PARENT_OF_SECRETS. A calculated property of Select-Object or Format-Table (@{n='S';e={$_.State.Status}}) is refused whatever it reads (free before the batch); ForEach-Object { [pscustomobject]@{...} } is the free form. The lexer splits such a hashtable, so reading it was not a few lines. An assignment in parentheses inside a block counts as printed also where another command or target takes it ([void]($x = $_), $y = ($x = $_)).
+- R6-352 (L08): About 30 bytes in SKILL.md and about 900 bytes in files opened on demand.
+- R6-353 (L08): A PC without WSL writes a short script; ImHex is no longer named for headers (it stays in section 2).
+- R6-359 (L08): About 190 bytes in SKILL.md and 280 in native.md.
+- R6-357 (L08): One extra short call per task; about 200 bytes in a body loaded on demand.
+- R6-358 (L08): About 430 bytes in a body loaded on demand.
+- R6-111 (M03): SKILL.md body grows by one table row and about three lines (loaded on demand). A faded and a solid text with the same painted colour are now two lines, so the count of failing pairs can be one higher for such a case.
+- R6-112 (M03): A heading scan now loads every page twice by default, as the contrast scan does. A local() font face counts as a system font. While fonts-drawn still prints an empty font for deeply nested text (another finding, another batch), such a sample is listed as drawn with nothing.
+- R6-113 (M03): About 0.4 KB more in the web-quality-audit body; the area rows are longer.
+- R6-128 (M03): The lighthouse trigger words "Run Lighthouse ... read the scores" and "page-performance task" became "Lighthouse ... scores" and "page speed or SEO". The body also allows Lighthouse for an SEO task. finish-checklist still names only page performance (see needs_files).
+- R6-132 (M03): In a cloud session the scripts still need to find a browser (another finding, another batch). references/font-match-and-preview.md does not name --local-root (not in this batch).
+- R6-250 (L03): The source scripts can no longer be run unrendered without --temp-name (they would make a folder named after the slot), as with other slotted scripts.
+- R6-016 (M13): One node call more per landing in which both sides changed a project folder with a task list. The built list is amended into the merge commit (as on the conflict path) instead of a commit of its own.
+- R6-077 (M13): Test inputs changed because the old form is the defect: in land.test.mjs the background-program gate is now bash -c "sleep 60 & true"; in gated-push.test.mjs 'cd web; node check.mjs' and 'cd web 2>&1; node check.mjs' stay in the accepted list on Windows only, and 'cd web >out.txt & node check.mjs' left it (the & refusal is covered by the new test). gated-push is a little stricter than unseenFailure (a status saved and returned, set -e and a following 'exit 1' are refused); the message says to join with &&. The arithmetic $((...)) in front of ";" counts as a substitution, as in land.mjs.
+- R6-018 (M13): -Set All and a kept group choice no longer install these plugins for Codex and Copilot; naming the plugin does. One already installed by an earlier run stays.
+- R6-021 (M13): About 30 more characters in the line of Codex, Copilot and OpenCode sessions that set a helper key.
+- R6-044 (M13): About 190 bytes in the reviewer body (per review, not every session); one more agent review for small payment or upload changes (the review key turns it off). The legal-reviewer has no such line (the finding's better fix names the security-reviewer only); an automatic second review stays an owner question. 14 tests of the risky-path table carry the new label in their names, so gate-compare lists the old names as missing.
+- R6-297 (L13): About 220 bytes more in SKILL.md. A .docx master with neither Word nor LibreOffice is not covered by new text: the step 1 page count already converts it before the interview.
+- R6-298 (L13): About 420 bytes more in SKILL.md (on demand); every-session description text is 40 characters shorter.
+- R6-299 (L13): One more script file in each render; step 8 needs pwsh, which convert.ps1 already needs.
+- R6-292 (L13): About 360 bytes on demand. No eval added: game-dev's evals.json is not in the batch's files.
+- R6-303 (L13): A squash-merged remote branch stays for the user to delete.
+- R6-304 (L13): About 170 bytes in SKILL.md. No eval added: branch-merge's evals.json is not in the batch's files.
+- R6-106 (M18): About 30 characters added to one command line in each of two reference files that are opened on demand.
+- R6-067 (M11): A page that is listed live but answers 404 (broken there) also reads NEW PAGE; so would every page under a wrong --live sub-path. Both still exit 1 and need the approved list.
+- R6-068 (M11): A site that prints a build time in another meta or in JSON-LD shows a difference on every page (reference.md says to name it). The stamp filter goes by the meta name, so a content meta with such a word in its name is not read.
+- R6-070 (M11): In a cloud session the script still has to find Playwright and a browser (R6-SK-DEPLOY-15, another batch). SKILL.md no longer names serve-static.mjs; the file stays.
+- R6-126 (M11): A live-site deploy with a migration now reads one more skill file for the check. The guide tech-guides databases/sql is only in the aspnet pack, so in a repo without that pack the how-to pointer finds no file; the rule itself is complete without it. A hand-edited repo choice that leaves out core, or lists gated-ship under "without", would leave the pointer without a target. The eval from the test idea was not added (gated-ship evals are not in this batch).
+- R6-072 (M11): The owner gets one more question after an answer that already said "put it live". No eval added (client-content-guard evals are not in this batch).
+- R6-293 (L07): About 270 bytes in areas.md, read on demand.
+- R6-328 (L07): Each auditor brief grows by its rows; the auditor no longer loads the 25 KB file. A request by domain name costs one search to find the section, not a second list of names that could drift from the headings.
+- R6-411 (L07): The guide grows by about 2.5 KB (more than the 600 B estimate, mostly source links), read only for UI work. The Microsoft, Qt and Android pages were opened on the web. The Apple page shows only its title without JavaScript; its content (label of an accessibility element, derived from the title for standard controls, set by hand for custom ones) was then read on 2027-01-02 through the page's data address under developer.apple.com/tutorials/data/, so the 'checked 2027-01' in the header holds for it too.
+- R6-415 (L07): About 1.1 KB in the guide and 150 bytes in row 1.3, read on demand.
+- R6-294 (L07): About 120 bytes, read on demand.
+- R6-295 (L07): Saves about 1.3 KB across the topic files.
+- R6-296 (L07): About 370 bytes, read on demand.
+- R6-291 (L07): About 120 bytes in stages-and-release.md.
 
 ## Checks to run on Windows (task OAP-AUD6-WIN)
 
@@ -127,10 +182,23 @@ Each line is a command form whose verdict a fix changed on purpose (from the fix
 - R6-121 (M07): check the owner steps on Windows: the Minidump copy from an elevated prompt (also one opened with another administrator account) into the first report folder, that the normal user can open the copy, WinDbg File > Open dump file with !analyze -v, and that the mdsched result stands in the System log under MemoryDiagnostics-Results
 - R6-080 (M04): changed without a Windows run: core/scripts/heavy.mjs, in a clean checkout run heavy.mjs --cache -- "node -e \"process.exit(3)\"; echo done" twice (no "cached" line) and the same with --gate (exit 2)
 - R6-080 (M04): changed without a Windows run: core/scripts/git-bash.mjs, in a clean checkout run heavy.mjs --gate -- "cd nowhere \|\| exit 1; echo x" (runs, exit 1) and heavy.mjs --gate -- "node -e \"process.exit(3)\" \|\| tail -1 README.md" (exit 2)
+- R6-350 (L08): not run on Windows: one raw import through analyzeHeadless.bat with the example options of references/ghidra-headless.md
+- R6-352 (L08): not run on Windows: uv run --no-project --with pyinstxtractor-ng python -I -m pyinstxtractor_ng on a copy of a PyInstaller exe
+- R6-353 (L08): not run: wsl dumpimage -l on a uImage (package u-boot-tools)
+- R6-250 (L03): run tests/core/re-scripts.test.mjs and re-verify.test.mjs on Windows (the folder-name failure was reasoned from the colon, not run)
+- R6-256 (L03): on the PC: add the private CV repo's name and its CV skill's name to <git dir>/info/private-names (the names are in HANDOFF.md history before this commit)
+- R6-077 (M13): tests/skills/gated-push.test.mjs on Windows: the cmd.exe forms of hidingSeparator did not run here
+- R6-018 (M13): changed without a Windows run: installer/common.ps1, run tests/install/shared-plugins.test.mjs, and install.ps1 -Clients codex,copilot -Optional gamedev -DryRun (expect 'left out: unity@...') and -Optional unity (expect the add line)
+- R6-299 (L13): changed without a Windows run: core/skills/tailor-cv/scripts/docx-hidden.ps1 (parsed only), run node --test tests/skills/tailor-cv-convert.test.mjs and check that the docx-hidden test passes and does not skip; run the script on a CV .docx saved by Word with a photo, a comment and a tracked change
+- R6-069 (M11): In Git Bash, run the step 3 command with --root-redirect /el and --prefixes /el,/en and no prefix: node must find heavy.mjs and the script must read /el.
+- R6-070 (M11): Run page-compare with --local-root <out folder> --root-redirect /el from PowerShell and Git Bash, with a relative folder too; the process must end on its own.
+- R6-071 (M11): Run the guardContext test with an installed Chrome or Edge: it relies on --host-resolver-rules, which a forced system proxy could bypass.
 
 ## PowerShell files changed without a Windows run (parse check only)
 
+- `core/skills/tailor-cv/scripts/docx-hidden.ps1`
 - `core/skills/windows-pc-diagnose/scripts/collect.ps1`
+- `installer/common.ps1`
 
 ## Parts a fix left open
 
@@ -142,3 +210,9 @@ Each line is a command form whose verdict a fix changed on purpose (from the fix
 - M07: `more skips: tests/skills/windows-pc-diagnose.test.mjs`. Two new tests (boot events) skip when PowerShell is missing, the same condition (`pwshMissingReason`) as the tests beside them. No existing test gained a skip.
 - M05 (scan): `core/skills/tech-guides/games/godot.md:110` holds a Godot scene tree path (root node, then a name), not a folder of this container.
 - M09: `more skips: tests/skills/long-run-skills.test.mjs` and `tests/skills/skill-scripts.test.mjs`. Four new tests skip when Python or bash is missing (`noPython()`, `bashPath`), the same conditions as the tests beside them. No existing test gained a skip.
+- L08: `more skips: tests/core/re-scripts.test.mjs`. One new test (triage.py, PyInstaller) skips when Python is missing (`SKIP_REASON`), the same condition as the tests beside it. No existing test gained a skip.
+- L03: `more skips: tests/core/re-verify.test.mjs`. One new test skips when Python is missing (`PYTHON_CASES_SKIP`), as the tests beside it. `more skips: tests/repo.test.mjs`: no skip at all; the new test that refuses a skip option without a reason holds the word in its own code.
+- L03 (scan): `tests/repo.test.mjs:136` and `:137` hold invented sample PC names for the new test of the PC name pattern.
+- M13: `more skips: tests/install/shared-plugins.test.mjs`. Two new installer tests skip when PowerShell is missing (`noPwsh`), as every test of that file. No existing test gained a skip.
+- L13: `more skips: tests/skills/tailor-cv-convert.test.mjs`. One new test skips when PowerShell is not installed, as the tests beside it. No existing test gained a skip.
+- M13 (renamed tests): 14 tests of `tests/core/workflow.test.mjs` ("review-kind: <path> is a risky path") now name the new risk group "login, secrets and payments" in place of "guard and hook code". The paths stay risky; the same assertions run under the new names.

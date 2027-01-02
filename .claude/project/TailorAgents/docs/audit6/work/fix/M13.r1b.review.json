@@ -1,0 +1,39 @@
+{
+ "batch": "M13",
+ "round": "r1b",
+ "verdict": "changes",
+ "issues": [
+  {
+   "finding": "R6-SK-GIT-01",
+   "severity": "must",
+   "place": "core/skills/gated-ship/scripts/gated-push.mjs:97",
+   "problem": "Fail-open on /bin/sh: CANNOT_FAIL looks only at the first word of the text in front of a \";\" or line break, not at the whole list. A segment that starts with echo, printf, true, :, export, set or unset is taken as harmless although a check follows behind && (or ||). The gate then passes and pushes a commit whose tests failed, which is the defect of the finding in an ordinary form. The same rule also lets \"export X=$(t); u\" and \"echo $(t); u\" pass, although separatorsOnly leaves a backtick there on purpose. unseenFailure in core/scripts/git-bash.mjs (land.mjs, heavy.mjs) refuses all of these, because it asks for a list of one command without a chain or a substitution.",
+   "proof": "Trial logs/M13r1b-2.log, rendered gated-push.mjs: --dry-run --step 'export CI=1 && node -e \"process.exit(3)\"; echo done' gives PASS, \"dry run: all checks passed\", exit 0; the same for 'echo start && node -e \"process.exit(3)\"; echo done'. Without the first word it is refused (exit 2). logs/M13r1b-1.log compares the forms with the exit code of /bin/sh: also open for 'set -u && F; echo', 'true && F; true', 'printf x && F<line break>echo', 'echo a; echo b && F; true', 'export X=$(F); echo y'; the land check refuses each one.",
+   "change": "Make a segment harmless only when it is one command: no \"&&\", \"||\", \"(\", \"{\" and no backtick in it, e.g. echo|printf|true|:|export|set|unset followed by [^&|(){}`]* up to the end of the segment. Add to the refused list of the new test: 'export CI=1 && <failing>; <passing>', 'echo start && <failing>; echo done', 'set -u && <failing><line break><passing>', 'export part=$(<failing>); <passing>'. Keep 'echo start; <passing>', 'export CI=1; <passing>' and 'CI=1; <passing>' accepted."
+  },
+  {
+   "finding": "R6-H-BODY-01",
+   "severity": "must",
+   "place": "core/skills/workflow/references/change-settings.md:51",
+   "problem": "The reference now says that login paths are risky, and the new group is called \"login, secrets and payments\", but no pattern or word matches \"login\". A login file outside an auth folder still gets a self-review. The text is untrue, and the first item of the approval list (login) is the one that is not covered by its own name.",
+   "proof": "Trial logs/M13r1b-3.log, claude render, review-kind: src/login.ts, src/LoginForm.tsx, src/login/form.ts and src/signin.ts each give \"self: 1 changed lines in 1 file (limit 80), no risky path\"; src/payment.ts and src/auth/x.ts give agent. SECURITY_NAME_WORDS and the folder pattern in core/scripts/workflow.mjs:235-262 hold no login word; the test rows use only src/auth/login.txt, which matches by its folder.",
+   "change": "Add 'login', 'logins' (and 'signin', 'signup' if wanted) to SECURITY_NAME_WORDS and logins? to the folder pattern of that group, with rows src/login.ts, src/LoginForm.tsx and src/login/form.ts in RISKY_CASES."
+  },
+  {
+   "finding": "R6-SK-GIT-01",
+   "severity": "should",
+   "place": "core/skills/gated-ship/scripts/gated-push.mjs:92",
+   "problem": "SWALLOWER.sh lacks cat, tail and head, which unseenFailure counts as commands that only report. So \"<suite> || cat test.log\" is refused by land.mjs and heavy.mjs but passes gated-push.mjs, although the coordinator note asks for the same limits and the comment of hidingSeparator says they are the limits of unseenFailure. The cmd.exe list has the twin (type).",
+   "proof": "logs/M13r1b-2.log: --step 'node -e \"process.exit(3)\" || cat a' gives PASS and \"all checks passed\", exit 0; logs/M13r1b-1.log: land's check returns \"|| cat\" and \"|| tail\" for the same form.",
+   "change": "Add cat, tail and head to SWALLOWER.sh and one refused case '<failing> || cat <tracked file>'."
+  },
+  {
+   "finding": "R6-C-AUD5C-03",
+   "severity": "should",
+   "place": "core/scripts/land.mjs:360",
+   "problem": "With core.autocrlf=true (the usual setting of Git for Windows) the files are checked out with CRLF and tasks.mjs build writes them with LF. `git ls-files --modified` then lists TASKS.md and index.json although their content is the same, because the size differs. Every clean merge in which both sides touched the project folder is amended without a content change and reports both files in autoResolved as \"built again\". reference.md tells the agent to look at those places and to tell the user about them, so the report is false on each such landing.",
+   "proof": "logs/M13r1b-3.log: both sides add only a note under .agents/project/notes. autocrlf=true: autoResolved [\"TASKS.md: built again\", \"tasks/index.json: built again\"], while the landed diff holds only the note. autocrlf=false: no autoResolved.",
+   "change": "Stage the generated paths first (git add -- <TASKS.md> <tasks>), then take the list from `git diff --cached --name-only -z HEAD -- <paths>`; amend and report only when it is not empty. One test with core.autocrlf=true and no real change: autoResolved stays undefined."
+  }
+ ]
+}

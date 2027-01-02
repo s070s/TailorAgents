@@ -1,0 +1,133 @@
+{
+ "batch": "M03",
+ "findings": [
+  {
+   "id": "R6-SK-WEB-04",
+   "outcome": "fixed",
+   "commits": [
+    "web-quality-audit: a cut contrast list says how many pairs it leaves out and always holds the lowest ratios"
+   ],
+   "why": "Confirmed: sorted.slice(0, 40) with no message. The list still holds 40 lines in the same order, but 10 of them are now the lowest ratios; a line just before the summary says how many pairs are left out and that --json has all. SKILL.md says \"most used\" instead of \"worst\".",
+   "tests": [
+    "tests/skills/skill-scripts.test.mjs: contrast-scan says how many colour pairs it does not show, and keeps the hardest to read in a cut list"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-WEB-06",
+   "outcome": "fixed",
+   "commits": [
+    "web-quality-audit: a proposed colour gets its ratio on every background and the nearest colour of its hue that passes, without a browser",
+    "web-quality-audit: a contrast line of faded text names its opacity, and its fix is a higher opacity or another colour checked by preview, not --pair"
+   ],
+   "why": "Built as the small call only: contrast-scan --pair \"<text>,<bg>[,<bg>]\" [--target n], browser-free, hex colours, nearest colour of the same HSL hue and saturation that passes on all backgrounds, or a \"none\" line. The maths is the one of colour.mjs, which now also returns its functions to Node. Step 6 uses it and keeps the keep-the-hue rule. Review repair: --pair has no usable input for text faded by opacity (the painted pair gives a colour that is faded again once set, the css colour reports a pass). The scan now marks such a line with 'opacity N' (element, ancestors and placeholder), never merged with solid text of the same paint, and step 6 says not to use --pair for it: a higher opacity or another colour, with the ratio from preview-css.",
+   "tests": [
+    "tests/skills/skill-scripts.test.mjs: contrast-scan --pair gives the ratio on every background and the nearest colour of the same hue that passes on all, without a browser",
+    "tests/skills/skill-scripts.test.mjs: contrast-scan measures text at its opacity, scrolls first, and counts hidden text",
+    "tests/skills/skill-scripts.test.mjs: contrast-scan measures placeholders, field values, input buttons and selects, and leaves out what shows no text"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "SKILL.md body grows by one table row and about three lines (loaded on demand). A faded and a solid text with the same painted colour are now two lines, so the count of failing pairs can be one higher for such a case.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-WEB-07",
+   "outcome": "fixed",
+   "commits": [
+    "web-quality-audit: fonts-drawn reads a whole site, and fonts and headings are checked at phone and desktop width"
+   ],
+   "why": "fonts-drawn takes --base/--sitemap/--prefixes/--paths and --widths; a site run prints only samples drawn with a system font or nothing (grouped), then the fonts of the site and a count; --show-all and --json give every sample; --url works as before. heading-outline takes --widths, default 390,1280, and prints a width suffix only where widths differ in what they report. --width still works in both.",
+   "tests": [
+    "tests/skills/skill-scripts.test.mjs: fonts-drawn --base reads every page at both widths and prints only the samples not drawn with a web font",
+    "tests/skills/skill-scripts.test.mjs: heading-outline reads each page at a phone and a desktop width, and names the width where they differ"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "A heading scan now loads every page twice by default, as the contrast scan does. A local() font face counts as a system font. While fonts-drawn still prints an empty font for deeply nested text (another finding, another batch), such a sample is listed as drawn with nothing.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-WEB-08",
+   "outcome": "fixed",
+   "commits": [
+    "web-quality-audit: an audit report says what was not checked, and the audit areas for keyboard, zoom, names and labels name the checks that look there"
+   ],
+   "why": "Step 5 ends an audit or WCAG report with a fixed \"Not checked here\" line naming lighthouse and the manual passes of ux-ui-accessibility \"Verify\". areas.md 6.1, 6.5, 6.9 name lighthouse and the model; 6.2, 6.4, 6.7, 6.8, 6.12 name playwright-e2e by that guide. Desktop parts of the rows are unchanged (a later batch has them). One eval added. No description change.",
+   "tests": [
+    "core/skills/web-quality-audit/evals/evals.json id 5 (not run, evals need a model)",
+    "tests/repo.test.mjs, tests/skills/persona-skills.test.mjs pass"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "About 0.4 KB more in the web-quality-audit body; the area rows are longer.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-X-GAPS-04",
+   "outcome": "fixed",
+   "commits": [
+    "tech-guides: being found by search engines has sourced rules, an audit area and pointers from the website skills",
+    "lighthouse: an SEO task loads the skill, and the sitemap rule of the HTML guide says only what its source says"
+   ],
+   "why": "html-css.md has \"### Found by search engines\" (7 rules, each with a Google Search Central page, all eight pages fetched and read this session through WebFetch) and a Verify bullet for the check over every page. areas.md row 10.9, and auto now takes 10.9 for any public website (without it a one-language site would never get it). web-quality-audit step 1 and the lighthouse body point to it; the tech-guides index row names it. lighthouse description says speed, SEO and accessibility scores and is 1 character shorter than before. One eval added. Review repair: the lighthouse description now says 'Only when asked or for page speed or SEO' (description characters 7857, as at the base). The sitemap rule ends after 'that should be found', which its source says; the status check is in the Verify bullet ('status 200 without a redirect').",
+   "tests": [
+    "tests/repo.test.mjs (guide headings, sources, description budget)",
+    "tests/skills/tech-guides.test.mjs",
+    "tests/skills/long-run-skills.test.mjs (auto rule of areas.md)",
+    "core/skills/web-quality-audit/evals/evals.json id 6 (not run)"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [
+    "html-css.md 'Found by search engines': 'no dead or redirected ones' in the sitemap rule is now 'status 200 without a redirect' in the Verify bullet 'Search engines' (no source claimed for it)"
+   ],
+   "tradeoffs": "The lighthouse trigger words \"Run Lighthouse ... read the scores\" and \"page-performance task\" became \"Lighthouse ... scores\" and \"page speed or SEO\". The body also allows Lighthouse for an SEO task. finish-checklist still names only page performance (see needs_files).",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-X-SCRIPTS-04",
+   "outcome": "fixed",
+   "commits": [
+    "web-quality-audit: the scans and preview-css serve a built folder themselves with --local-root"
+   ],
+   "why": "serveFolder and siteBase are in browser.mjs (both copies identical), serve-static.mjs is now a thin caller; contrast-scan, heading-outline, fonts-drawn and preview-css take --local-root <folder> in place of --base (--url is then a path); the server closes with the run. SKILL.md names the option instead of the script of another skill. No guard or pack change.",
+   "tests": [
+    "tests/skills/skill-scripts.test.mjs: the scans serve a built folder themselves with --local-root, and their process ends with the server",
+    "tests/skills/skill-scripts.test.mjs: contrast-scan, heading-outline, fonts-drawn and preview-css read a built folder with --local-root as they read a served one",
+    "tests/skills/skill-scripts.test.mjs: the serve-static tests"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "In a cloud session the scripts still need to find a browser (another finding, another batch). references/font-match-and-preview.md does not name --local-root (not in this batch).",
+   "windows_checks": [],
+   "options": []
+  }
+ ],
+ "changed_skills": [
+  "audit",
+  "lighthouse",
+  "tech-guides",
+  "visual-safe-deploy",
+  "web-quality-audit"
+ ],
+ "needs_files": [
+  "core/skills/visual-safe-deploy/scripts/serve-static.mjs (changed: the server moved into browser.mjs, this script calls it)",
+  "core/skills/tech-guides/SKILL.md (changed: the HTML and CSS index row names the new part)",
+  "core/skills/finish-checklist/SKILL.md (not changed here, another batch owns and has rewritten it): its line 'Lighthouse only when I ask or the task is page performance' should read 'page performance or SEO', as the lighthouse body and description now do"
+ ],
+ "notes": "Scorecard against the base: every-session size +0 B per client, description characters 7857 (+0). No PowerShell file changed. Runs: M03-r1-red showed the two new assertions failing; M03-r1-scoped2 (skill-scripts with --browser and --uv, repo, tech-guides) has all contrast tests passing and only the 8 verdict.sh tests that fail at the base, plus repo tests refused by git for the sandbox copy's ownership; M03-r1-repo (repo, tech-guides, render-fresh, isolation static, parity, with git safe.directory set) passed the gate compare. Earlier run M03-final covered the other touched areas. For later batches: page-compare can use serveFolder from browser.mjs for its own --local-root; the accessibility rows of areas.md keep their desktop part."
+}

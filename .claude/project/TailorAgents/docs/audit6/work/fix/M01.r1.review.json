@@ -1,0 +1,15 @@
+{
+ "batch": "M01",
+ "round": "r1",
+ "verdict": "changes",
+ "issues": [
+  {
+   "finding": "R6-H-CLIENT-04",
+   "severity": "must",
+   "place": "core/skills/parallel-helpers/SKILL.md:102",
+   "problem": "The added sentence says only \"you merge the parts\", not where to. Section 4 step 2, just above it, merges each part with `git -C <repo> merge --no-ff <branch>` in the checkout that holds main (or a detached worktree of main), and orchestrator step 5 now sends the main session to exactly these sections for the merge. Orchestrator step 8 says the parts go into the job branch and only the releaser does the landing merge. So the two skills still give two answers for the same merge.",
+   "proof": "parallel-helpers/SKILL.md section 4 steps 2 and 4 against orchestrator/SKILL.md steps 5 and 8. Following section 4, unapproved parts land in the local main before step 7 (approve) and no landing merge is left for the releaser. The coordinator note on R6-H-CLIENT-04 asks for one wording (parts into the branch of the job; landing merge and push by the releaser) in step 8, authority.md, parallel-helpers section 4 and releaser.md; the other three have it, and M01.json says it is settled in all four.",
+   "change": "In section 4 step 4 use the same wording, for example: \"In a job run by skill orchestrator you merge the parts into the job's branch (step 2 with that branch in place of `main`); the landing merge and push go to the `releaser`.\" Leave the hard rules as they are."
+  }
+ ]
+}

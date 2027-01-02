@@ -1,0 +1,16 @@
+{
+ "tests/core/workflow.test.mjs > review-kind: config/Security/x.txt is a risky path (guard and hook code)": "tests/core/workflow.test.mjs > review-kind: config/Security/x.txt is a risky path (login, secrets and payments)",
+ "tests/core/workflow.test.mjs > review-kind: app/secrets/x.txt is a risky path (guard and hook code)": "tests/core/workflow.test.mjs > review-kind: app/secrets/x.txt is a risky path (login, secrets and payments)",
+ "tests/core/workflow.test.mjs > review-kind: app/secret/x.txt is a risky path (guard and hook code)": "tests/core/workflow.test.mjs > review-kind: app/secret/x.txt is a risky path (login, secrets and payments)",
+ "tests/core/workflow.test.mjs > review-kind: app/permissions/x.txt is a risky path (guard and hook code)": "tests/core/workflow.test.mjs > review-kind: app/permissions/x.txt is a risky path (login, secrets and payments)",
+ "tests/core/workflow.test.mjs > review-kind: src/AuthService.cs is a risky path (guard and hook code)": "tests/core/workflow.test.mjs > review-kind: src/AuthService.cs is a risky path (login, secrets and payments)",
+ "tests/core/workflow.test.mjs > review-kind: src/token-store.js is a risky path (guard and hook code)": "tests/core/workflow.test.mjs > review-kind: src/token-store.js is a risky path (login, secrets and payments)",
+ "tests/core/workflow.test.mjs > review-kind: src/JWTToken.cs is a risky path (guard and hook code)": "tests/core/workflow.test.mjs > review-kind: src/JWTToken.cs is a risky path (login, secrets and payments)",
+ "tests/core/workflow.test.mjs > review-kind: src/CSRFToken.ts is a risky path (guard and hook code)": "tests/core/workflow.test.mjs > review-kind: src/CSRFToken.ts is a risky path (login, secrets and payments)",
+ "tests/core/workflow.test.mjs > review-kind: src/authorize.ts is a risky path (guard and hook code)": "tests/core/workflow.test.mjs > review-kind: src/authorize.ts is a risky path (login, secrets and payments)",
+ "tests/core/workflow.test.mjs > review-kind: src/Authenticator.cs is a risky path (guard and hook code)": "tests/core/workflow.test.mjs > review-kind: src/Authenticator.cs is a risky path (login, secrets and payments)",
+ "tests/core/workflow.test.mjs > review-kind: src/unauthorized.js is a risky path (guard and hook code)": "tests/core/workflow.test.mjs > review-kind: src/unauthorized.js is a risky path (login, secrets and payments)",
+ "tests/core/workflow.test.mjs > review-kind: docs/security.md is a risky path (guard and hook code)": "tests/core/workflow.test.mjs > review-kind: docs/security.md is a risky path (login, secrets and payments)",
+ "tests/core/workflow.test.mjs > review-kind: src/Token.cs is a risky path (guard and hook code)": "tests/core/workflow.test.mjs > review-kind: src/Token.cs is a risky path (login, secrets and payments)",
+ "tests/core/workflow.test.mjs > review-kind: src/auth/login.txt is a risky path (guard and hook code)": "tests/core/workflow.test.mjs > review-kind: src/auth/login.txt is a risky path (login, secrets and payments)"
+}

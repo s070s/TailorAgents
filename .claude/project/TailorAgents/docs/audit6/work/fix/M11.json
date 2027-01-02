@@ -1,0 +1,143 @@
+{
+  "batch": "M11",
+  "findings": [
+    {
+      "id": "R6-SK-DEPLOY-02",
+      "outcome": "fixed",
+      "commits": [
+        "visual-safe-deploy: a page only the build has is reported as a new page for the approved list, not as a failed load",
+        "visual-safe-deploy: a new page reads as no pass in the reference too, and its lines are among those to read in a cut log"
+      ],
+      "why": "A live status of exactly 404 with a loaded local page now prints \"NEW PAGE /path@width (not live yet)\", stays out of N/N, gets a count of its own in the summary and keeps exit 1; --shots saves its local picture alone. SKILL.md step 4 and reference.md say it is a content change for the approved list. One existing test expected \"NOT LOADED: live=404\" for a page removed from the live server while the build has it; that output is the defect the finding names, so its two expected lines changed. Its purpose (the older live cache is not read) still holds: exit 1, never \"same\". After review: reference.md no longer calls NEW PAGE an exception to \"never a pass\" (it is reported instead of NOT LOADED, is no pass either, and is a content change for the approved list), and step 3 names the NEW PAGE lines among those to read when heavy.mjs cuts the output.",
+      "tests": [
+        "tests/skills/skill-scripts.test.mjs: page-compare: a page only the build has is a NEW PAGE with its own picture, and a live error stays NOT LOADED",
+        "tests/skills/skill-scripts.test.mjs: page-compare: a live page that no longer loads is not read from the older cache by the next run"
+      ],
+      "red_first": true,
+      "verdict_changes": [],
+      "moved_rules": [],
+      "tradeoffs": "A page that is listed live but answers 404 (broken there) also reads NEW PAGE; so would every page under a wrong --live sub-path. Both still exit 1 and need the approved list.",
+      "windows_checks": [],
+      "options": []
+    },
+    {
+      "id": "R6-SK-DEPLOY-03",
+      "outcome": "fixed",
+      "commits": [
+        "visual-safe-deploy: the compare reads the page language, meta tags, canonical links and JSON-LD, and names the rest of the head as not compared"
+      ],
+      "why": "collect() adds sorted \"head:\" lines (html lang/dir, meta name/property, canonical, alternate and icon links, JSON-LD re-serialised) to the attributes; metas named like csrf, nonce, generator, build, version, revision or commit stay out; SCHEMA is 11. Both \"Not compared\" lists name the rest of the head; reference.md explains the lines.",
+      "tests": [
+        "tests/skills/skill-scripts.test.mjs: page-compare: a change of the language, the robots or canonical tag or the JSON-LD is a difference; build stamps and the order of head tags are not"
+      ],
+      "red_first": true,
+      "verdict_changes": [],
+      "moved_rules": [],
+      "tradeoffs": "A site that prints a build time in another meta or in JSON-LD shows a difference on every page (reference.md says to name it). The stamp filter goes by the meta name, so a content meta with such a word in its name is not read.",
+      "windows_checks": [],
+      "options": []
+    },
+    {
+      "id": "R6-SK-DEPLOY-04",
+      "outcome": "fixed",
+      "commits": [
+        "visual-safe-deploy: the compare command no longer asks for MSYS_NO_PATHCONV in Git Bash, which broke its own $HOME paths"
+      ],
+      "why": "The sentence is gone from SKILL.md step 3; both browser.mjs copies now say MSYS2_ARG_CONV_EXCL=/el for a Git in another folder (docs: core/skills/tech-guides/command-line/bash.md, MSYS2 filesystem paths). Text only.",
+      "tests": [
+        "tests/skills/skill-scripts.test.mjs: both browser.mjs copies stay identical"
+      ],
+      "red_first": false,
+      "verdict_changes": [],
+      "moved_rules": [],
+      "tradeoffs": "",
+      "windows_checks": [
+        "In Git Bash, run the step 3 command with --root-redirect /el and --prefixes /el,/en and no prefix: node must find heavy.mjs and the script must read /el."
+      ],
+      "options": []
+    },
+    {
+      "id": "R6-SK-DEPLOY-05",
+      "outcome": "fixed",
+      "commits": [
+        "visual-safe-deploy: page-compare serves the built folder itself with --local-root, so the compare needs no separate server"
+      ],
+      "why": "The server function was already in browser.mjs (earlier batch), so page-compare uses siteBase (which now passes --root-redirect on), takes --local-root and closes the server in its finally block. Step 2 is only \"Build\", step 3 uses --local-root, step 12 names no server; evals follow. --local stays. Guards unchanged.",
+      "tests": [
+        "tests/skills/skill-scripts.test.mjs: page-compare --local-root serves the build itself, compares as with serve-static, and ends"
+      ],
+      "red_first": true,
+      "verdict_changes": [],
+      "moved_rules": [
+        "visual-safe-deploy step 2 \"serve through launch.json and the preview tools, or a terminal the owner starts, never a background shell\": removed with the server itself; the phrase stays in gated-ship step 3 and the shell guard is unchanged"
+      ],
+      "tradeoffs": "In a cloud session the script still has to find Playwright and a browser (R6-SK-DEPLOY-15, another batch). SKILL.md no longer names serve-static.mjs; the file stays.",
+      "windows_checks": [
+        "Run page-compare with --local-root <out folder> --root-redirect /el from PowerShell and Git Bash, with a relative folder too; the process must end on its own."
+      ],
+      "options": []
+    },
+    {
+      "id": "R6-X-GAPS-02",
+      "outcome": "fixed",
+      "commits": [
+        "release texts: a release that changes the database checks the old code, the backup and a way back for code and data first",
+        "release texts: the database check stands once in gated-ship, and a release with a migration names the data step of its undo in the go question"
+      ],
+      "why": "The database check stands once, in gated-ship step 1 (a push that deploys or publishes and holds a migration), and visual-safe-deploy step 1 points to it. gated-ship is in the core pack, which a repo install adds to every choice of packs, so the pointer leads somewhere wherever visual-safe-deploy is. visual-safe-deploy step 10 says the revert alone is then no way back, reference.md adds that the go question names the data step in a sentence after the fixed \"If yes\" line, and releaser.md says \"way back (code and data)\". Text only; nothing in always-loaded text.",
+      "tests": [],
+      "red_first": false,
+      "verdict_changes": [],
+      "moved_rules": [
+        "visual-safe-deploy step 1 \"old code still runs on the new structure (tech-guides databases/sql, migrations), a backup exists and its restore was tried, the way back names both; otherwise stop and ask\": now in gated-ship step 1 \"Database check\"; visual-safe-deploy step 1 keeps the trigger (a migration in the diff) and the pointer"
+      ],
+      "tradeoffs": "A live-site deploy with a migration now reads one more skill file for the check. The guide tech-guides databases/sql is only in the aspnet pack, so in a repo without that pack the how-to pointer finds no file; the rule itself is complete without it. A hand-edited repo choice that leaves out core, or lists gated-ship under \"without\", would leave the pointer without a target. The eval from the test idea was not added (gated-ship evals are not in this batch).",
+      "windows_checks": [],
+      "options": []
+    },
+    {
+      "id": "R6-SK-DEPLOY-06",
+      "outcome": "fixed",
+      "commits": [
+        "tests: the browser guard of the web scripts sends only GET and loads no tracker, also with every host allowed"
+      ],
+      "why": "Browser test of guardContext with allowHosts \"*\": fetch POST, sendBeacon and form.submit() to the page's own host and a picture from a tracker host mapped to the test server; only GETs and no tracker arrive, and a picture of another mapped host shows the mapping works. The behaviour is right today, so red-first is by mutation: removing the method check and, separately, the tracker check each turned it red.",
+      "tests": [
+        "tests/skills/skill-scripts.test.mjs: guardContext: a page's own script sends nothing but GET and loads no tracker, also with every host allowed"
+      ],
+      "red_first": true,
+      "verdict_changes": [],
+      "moved_rules": [],
+      "tradeoffs": "",
+      "windows_checks": [
+        "Run the guardContext test with an installed Chrome or Edge: it relies on --host-resolver-rules, which a forced system proxy could bypass."
+      ],
+      "options": []
+    },
+    {
+      "id": "R6-SK-DEPLOY-08",
+      "outcome": "fixed",
+      "commits": [
+        "client-content-guard: approved wording is not a deploy go, also when the answer says to put it live"
+      ],
+      "why": "Step 3 of \"After an approval\" now always sends the shots and asks the go question of visual-safe-deploy step 6; the \"already said so\" exception is gone. Text only, stricter, 11 bytes shorter.",
+      "tests": [],
+      "red_first": false,
+      "verdict_changes": [],
+      "moved_rules": [],
+      "tradeoffs": "The owner gets one more question after an answer that already said \"put it live\". No eval added (client-content-guard evals are not in this batch).",
+      "windows_checks": [],
+      "options": []
+    }
+  ],
+  "changed_skills": [
+    "visual-safe-deploy",
+    "web-quality-audit",
+    "gated-ship",
+    "client-content-guard"
+  ],
+  "needs_files": [
+    "core/skills/visual-safe-deploy/reference.md (changed outside the batch list: its NOT LOADED line would contradict NEW PAGE, \"Reading differences\" explains the head: lines, and \"Asking for the go\" says how a release with a migration names the data step)"
+  ],
+  "notes": "Scoped run M11-1 (skill-scripts with --browser and --uv, long-run-skills, ci-scripts): gate passed, the 8 failures are the verdict.sh ones of the baseline. M11-2 (repo, render-fresh, parity, isolation static, rule-size, codex budget): gate passed. Scorecard: description and every-session numbers do not grow. No PowerShell file changed. serve-static.mjs is no longer named by any skill text; removing it would be an owner decision. Fix round 1: both must issues and both should issues of the review were right and are repaired in two new commits (text only). Run M11-r1 (repo, render-fresh, parity, isolation static, rule-size, ci-scripts, long-run-skills, tech-guides, install-repo, repo-clients, workflow, gated-push): the only gated failures came from git refusing the linked worktree in the sandbox (dubious ownership), in repo and render-fresh; M11-r1b reran those two on a self-contained clone of the same commit: gate passed, 96 pass, 1 skip. The other failures of M11-r1 are outside the gate set."
+}

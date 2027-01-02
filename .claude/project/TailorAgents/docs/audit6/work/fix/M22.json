@@ -1,0 +1,63 @@
+{
+ "batch": "M22",
+ "findings": [
+  {
+   "id": "R6-SK-QUAL2-03",
+   "outcome": "fixed",
+   "commits": ["plan-check.mjs: a plan row with another number of cells is reported with its number, not skipped"],
+   "why": "planRows now reads every row under a \"Requirement | Behaviour | Level | ...\" header and reports one with another number of cells (\"row N: 8 cells instead of 6; write | inside a cell as \\|\"); its requirement ids still count, so no false \"no row in the plan\". Tables with other headers stay ignored. The template says how to write | in a cell.",
+   "tests": ["tests/skills/test-suite.test.mjs: a plan row with another number of cells is named instead of skipped, and other tables stay ignored"],
+   "red_first": true,
+   "verdict_changes": ["plan-check.mjs: exit 1 instead of 0 for a plan with a row of another cell count", "plan-check.mjs: a six-column table whose header does not start with Requirement and have Level as third cell is no longer read as the plan (exit 1 \"no rows under ... header\" when it is the only table)"],
+   "moved_rules": [],
+   "tradeoffs": "A plan whose header row was translated or renamed now ends with \"no rows under ... header\" instead of being checked; the template's header is the contract. One line added to the template, read only when used.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-RUN1-05",
+   "outcome": "fixed",
+   "commits": ["parallel-helpers: the rules file template makes a worktree with worktree.mjs and asks for the evidence table and the \"Not verified\" list"],
+   "why": "The rules-file template makes the worktree with the full worktree.mjs add command, only when the lead has not made it, with --node-modules per helper, and its report line asks for the evidence table and the \"Not verified\" list.",
+   "tests": ["tests/skills/skill-pipeline.test.mjs: the rules file template of parallel-helpers makes the worktree with worktree.mjs and asks for the evidence table"],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": ["rules-file template: \"node_modules copy recipe for helpers that build or run e2e, junction recipe for the others\" is now the --node-modules value of the worktree.mjs add line in the same section, plus copy for workspaces and none with the install step"],
+   "tradeoffs": "A profile's own node_modules recipe now appears only as the install step of the \"none\" case. About 400 B more in a reference opened only when the skill is used.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-RUN1-03",
+   "outcome": "fixed",
+   "commits": ["parallel-helpers: the temp merge worktree is made by worktree.mjs add --detach and gets its node_modules, so the gate runs there"],
+   "why": "worktree.mjs add takes --detach (no branch, HEAD on the base's commit; --detach with --branch or a value exits 2). Step 4.2 uses it with the same --node-modules condition as branch-merge; the job-branch temp worktree of section 4 is made the same way with --branch <job branch>, since it had the same lack.",
+   "tests": ["tests/skills/skill-pipeline.test.mjs: the temp worktree command of parallel-helpers step 4.2 makes a detached worktree in which the gate runs", "tests/skills/skill-pipeline.test.mjs: worktree add --detach with a branch or a value exits 2 and makes nothing"],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": ["section 4: the job-branch temp worktree \"git -C <repo> worktree add <tmp> <job branch>, not detached\" is now \"made as in step 4.2, with --branch <job branch> in place of --detach --base main\""],
+   "tradeoffs": "A dependency copy costs time before the merge, only when the main checkout is busy. About 300 B more in the skill body.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-RUN1-04",
+   "outcome": "fixed",
+   "commits": ["parallel-helpers, worktree-item-pipeline: every brief passes on the test keys of the workflow line, and parallel parts are reviewed before their merge"],
+   "why": "The checklist, the rules-file template, the Item brief and RULES of item-pipeline.js carry \"the `tests` and `test_*` keys of the `workflow:` line with their values\"; item-pipeline.js has a WORKFLOW_KEYS field in the ADAPTER and the unfilled check, and METHOD and reviewer texts yield to the keys. parallel-helpers step 4.1 names the review that review-kind asks for before each merge.",
+   "tests": ["tests/skills/skill-pipeline.test.mjs: every brief of the parallel and pipeline skills passes on the test keys of the workflow line", "tests/claude/config.test.mjs: item-pipeline.js gives every agent the test keys of the workflow line and says they win", "tests/claude/config.test.mjs: item-pipeline.js stops with the unfilled ADAPTER fields before any agent starts"],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "About 1.2 KB across two bodies, one reference and the script, read only when used. Each parallel part now gets the review the workflow line asks for, which costs usage where review is on. A pipeline copy made from the template must fill one more field.",
+   "windows_checks": [],
+   "options": []
+  }
+ ],
+ "changed_skills": ["test-suite", "parallel-helpers", "worktree-item-pipeline"],
+ "needs_files": [
+  "core/skills/parallel-helpers/scripts/worktree.mjs: changed for R6-SK-RUN1-03 (the --detach switch of its better_fix and the coordinator note)",
+  "tests/claude/config.test.mjs: changed for R6-SK-RUN1-04 (test file of item-pipeline.js: WORKFLOW_KEYS appended to the expected unfilled list, one new test)"
+ ],
+ "notes": "For the batch with R6-SK-RUN1-09: the known options of worktree.mjs add must include --detach (a flag without value). For the batch with R6-X-OVERLAP-07: use the words \"the `tests` and `test_*` keys of the `workflow:` line with their values\" in task-decompose and add it to the briefs map of the test \"every brief of the parallel and pipeline skills passes on the test keys of the workflow line\". Scoped run over skill-pipeline, test-suite, claude config, long-run-skills, isolation static: no failure; repo and render-fresh failed there only on git's dubious-ownership refusal of the copied worktree and pass (110 pass, 1 skip, with codex budget, rule-size and parity) in a trial with safe.directory set. Scorecard: no every-session number grew by this batch."
+}

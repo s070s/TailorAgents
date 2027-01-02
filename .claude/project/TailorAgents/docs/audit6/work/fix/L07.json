@@ -1,0 +1,171 @@
+{
+ "batch": "L07",
+ "findings": [
+  {
+   "id": "R6-SK-DOM-05",
+   "outcome": "fixed",
+   "commits": [
+    "audit: the game areas name the game-dev topic file that holds the method of each"
+   ],
+   "why": "areas.md section 2 names the game-dev reference file that holds the method of each game area, above the table.",
+   "tests": [
+    "tests/skills/game-dev.test.mjs: skill audit points its game areas at topic files that this skill has"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "About 270 bytes in areas.md, read on demand.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-QUAL1-11",
+   "outcome": "fixed",
+   "commits": [
+    "audit: only the chosen domains of areas.md are read, and an auditor gets its rows in the brief",
+    "audit: the head of areas.md says how to list the domains by name, and the rule to read only the chosen ones stands in SKILL.md alone"
+   ],
+   "why": "SKILL.md section 1 holds the one read rule (the head of areas.md, then only the sections of the chosen domains). The head says how to list the 14 domains with their numbers and lines, and how to list the auto rows of domains 5, 9 and 11-14, both with \"<this file>\" as the path. The auditor brief carries the rows with the method lines above their tables instead of naming the file. The table keeps full rows, as the coordinator note says.",
+   "tests": [
+    "tests/skills/long-run-skills.test.mjs (auto rule, auditor brief and return format tests pass)",
+    "tests/skills/persona-skills.test.mjs (area names unchanged)",
+    "both rg commands of the head run on the file by hand: 14 headings; the auto candidate rows without owner-data-only rows",
+    "runs L07-r1-skills (704: 695 pass, 9 skip) and L07-r1-repo (81: 80 pass, 1 skip), both gate passed"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [
+    "auditor brief 'Use the area's tools first (areas.md \"Checked by\")' -> 'Use each row's \"Checked by\" tools first', the rows pasted into the brief"
+   ],
+   "tradeoffs": "Each auditor brief grows by its rows; the auditor no longer loads the 25 KB file. A request by domain name costs one search to find the section, not a second list of names that could drift from the headings.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-X-GAPS-08",
+   "outcome": "fixed",
+   "commits": [
+    "tech-guides: accessibility of desktop and mobile apps has sourced rules and a check, and the audit areas name them",
+    "tech-guides: the live region of a WinForms label is its LiveSetting property, cited from the API page"
+   ],
+   "why": "ux-ui-accessibility.md has a 'Desktop and mobile apps' part with an https source per bullet and a Verify bullet; domain 6 of areas.md names it in one line above the table instead of editing nine rows. The WinForms property is LiveSetting (type AutomationLiveSetting), checked on the .NET API page, which is now cited beside the what's-new page whose sample writes the type name as the property.",
+   "tests": [
+    "tests/repo.test.mjs (guide headings, line limit, sources)",
+    "tests/skills/tech-guides.test.mjs"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "The guide grows by about 2.5 KB (more than the 600 B estimate, mostly source links), read only for UI work. The Microsoft, Qt and Android pages were opened on the web. The Apple page shows only its title without JavaScript; its content (label of an accessibility element, derived from the title for standard controls, set by hand for custom ones) was then read on 2027-01-02 through the page's data address under developer.apple.com/tutorials/data/, so the 'checked 2027-01' in the header holds for it too.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-X-GAPS-12",
+   "outcome": "fixed",
+   "commits": [
+    "tech-guides: security rules for programs that use a language model, which the audit area for security names"
+   ],
+   "why": "security.md 'Injection and output' has three rules on language models sourced from the OWASP Top 10 for LLM Applications 2025 (pages read), and area row 1.3 names them.",
+   "tests": [
+    "tests/repo.test.mjs (sources and link labels)",
+    "tests/skills/tech-guides.test.mjs"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "About 1.1 KB in the guide and 150 bytes in row 1.3, read on demand.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-DOM-06",
+   "outcome": "fixed",
+   "commits": [
+    "game-dev: a balance check changes a value only when a change was asked for or the owner picked a fix"
+   ],
+   "why": "balance.md section 1 has a report step before any change: a value changes only when a change was asked for or the owner picked a fix.",
+   "tests": [
+    "tests/skills/game-dev.test.mjs"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "About 120 bytes, read on demand.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-DOM-07",
+   "outcome": "fixed",
+   "commits": [
+    "game-dev: the start rules stand in SKILL.md only, and a balance formula names the source of each variable"
+   ],
+   "why": "The start lines that repeated SKILL.md are cut from eight topic files, local rules stay, and balance.md names the columns of design-docs.md in place plus meaning. The gotchas stay in each file, as the better fix says.",
+   "tests": [
+    "tests/skills/game-dev.test.mjs: the start rules stand in SKILL.md only: no topic file repeats the \"not assessed\" sentence"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [
+    "read the project's docs, tasks and test command first -> game-dev/SKILL.md 'Before the topic' rule 1",
+    "a missing input is reported as 'not assessed: <what is missing>' and 'nothing found' says what was searched -> game-dev/SKILL.md 'Before the topic' rule 3",
+    "never guessed -> game-dev/SKILL.md 'Before the topic' rule 3 (words added there)",
+    "art-and-assets: an unset value is written unset, how many files -> stays in art-and-assets.md",
+    "balance: how many entries were compared -> stays in balance.md section 1 step 5",
+    "code-review: a missing input is never a clean pass -> stays in code-review.md step 1",
+    "concept: search reverted or failed attempts for the idea's key words -> stays in concept.md",
+    "design-docs: keep headings and voice, no second template -> stays in design-docs.md",
+    "stages: note what the project claims the stage is -> stays in stages-and-release.md section 1 step 1"
+   ],
+   "tradeoffs": "Saves about 1.3 KB across the topic files.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-DOM-08",
+   "outcome": "fixed",
+   "commits": [
+    "game-dev: an online game's code review names who decides, what a client may send and a lost connection"
+   ],
+   "why": "code-review.md makes the offline single-player sentence conditional on the project's documents and adds what to check in an online game, with audit areas 2.10 and 2.11 and the card multiplayer-programmer (company game, off by default).",
+   "tests": [
+    "tests/skills/game-dev.test.mjs (skills named in topic files exist)"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "About 370 bytes, read on demand.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-DOM-01",
+   "outcome": "fixed",
+   "commits": [
+    "game-dev: an open blocker refuses the sign-off also with checks unrun, and an unchecked launch item is never READY"
+   ],
+   "why": "The QA sign-off puts an open P0 or P1 before unrun checks, and the launch readiness verdict with an item left [?] is never READY.",
+   "tests": [
+    "tests/skills/game-dev.test.mjs: an open blocker or a check left unrun is never hidden by the order of a verdict"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "About 120 bytes in stages-and-release.md.",
+   "windows_checks": [],
+   "options": []
+  }
+ ],
+ "changed_skills": [
+  "audit",
+  "game-dev",
+  "tech-guides"
+ ],
+ "needs_files": [
+  "core/skills/audit/SKILL.md: one sentence in section 1, the read instruction for areas.md (R6-SK-QUAL1-11; batch L21 also edits this file, other lines)",
+  "core/skills/game-dev/SKILL.md: 'never guessed' in rule 3, so the cut start lines lose no rule (R6-SK-DOM-07; batch L13 adds a row further down)",
+  "tests/skills/game-dev.test.mjs: three tests"
+ ],
+ "notes": "Tests: red run L07-red2 (12 failures of 3 new tests x 4 clients). L07-green: game-dev, tech-guides, long-run-skills and persona-skills pass; its 5 repo.test.mjs failures were git 'dubious ownership' of a worktree copy, and repo.test.mjs passes on a clone of the branch (L07-repo: 80 pass, 1 skip). The balance.md wording changed after L07-green; game-dev.test.mjs was run again (L07-final). Scorecard: no every-session number grows. Fix round: both must issues and two of the three should issues changed files (areas.md head and command path, WinForms LiveSetting); the Apple header issue needed no change because the page's content has since been read (see the finding's tradeoffs). Runs L07-r1-skills and L07-r1-repo (on a clone of the branch) pass the gate. Scorecard: no every-session number grows."
+}

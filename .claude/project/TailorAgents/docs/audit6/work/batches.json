@@ -1,0 +1,2644 @@
+{
+ "H01": {
+  "wave": "H",
+  "round": 1,
+  "worktree": "<work>/wt/H01",
+  "branch": "a6/H01",
+  "base": "8771d055922d26fbbe5fd5e53fd502905c872a47",
+  "files": [
+   "clients/opencode/repo/plugin.js",
+   "core/skills/visual-safe-deploy/SKILL.md",
+   "core/skills/visual-safe-deploy/scripts/browser.mjs",
+   "core/skills/visual-safe-deploy/scripts/page-compare.mjs",
+   "core/skills/web-quality-audit/scripts/browser.mjs",
+   "docs/MANUAL.md",
+   "tests/skills/skill-scripts.test.mjs",
+   "tests/tools/repo-clients.test.mjs",
+   "tools/install-repo.mjs",
+   "tools/repo-launcher/launch.cjs"
+  ],
+  "findings": [
+   "R6-S-PARITY-01",
+   "R6-SK-DEPLOY-01"
+  ],
+  "registry": [
+   "R6-005",
+   "R6-007"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "H02": {
+  "wave": "H",
+  "round": 1,
+  "worktree": "<work>/wt/H02",
+  "branch": "a6/H02",
+  "base": "8771d055922d26fbbe5fd5e53fd502905c872a47",
+  "files": [
+   "core/hooks/cc/pre-bash.js",
+   "tests/core/pre-bash.cases.json"
+  ],
+  "findings": [
+   "R6-C-AUD5A-01",
+   "R6-C-AUD5A-02",
+   "R6-C-AUD5A-V1"
+  ],
+  "registry": [
+   "R6-001",
+   "R6-002",
+   "R6-003"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "H03": {
+  "wave": "H",
+  "round": 2,
+  "worktree": "<work>/wt/H03",
+  "branch": "a6/H03",
+  "base": "5f7dc228d6cde8f9db6d0eff94b6a62818026f26",
+  "files": [
+   ".agents/project/DESIGN.md",
+   "clients/codex/files/hooks/codex-adapter.mjs",
+   "clients/copilot/files/hooks/copilot-adapter.mjs",
+   "core/hooks/cc/pre-bash.js",
+   "tests/core/pre-bash.cases.json",
+   "tests/tools/repo-clients.test.mjs",
+   "tools/repo-launcher/launch.cjs"
+  ],
+  "findings": [
+   "R6-S-FAILOPEN-01",
+   "R6-S-PWSH-02"
+  ],
+  "registry": [
+   "R6-004",
+   "R6-006"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "M01": {
+  "wave": "M",
+  "round": 1,
+  "worktree": "<work>/wt/M01",
+  "branch": "a6/M01",
+  "base": "8771d055922d26fbbe5fd5e53fd502905c872a47",
+  "files": [
+   "core/agents/releaser.md",
+   "core/skills/orchestrator/SKILL.md",
+   "core/skills/orchestrator/org/investing/l-taxes-regulations-and-compliance.md",
+   "core/skills/orchestrator/org/marketing/10-seo-and-website-marketing.md",
+   "core/skills/orchestrator/org/marketing/13-analytics-reporting-and-optimization.md",
+   "core/skills/orchestrator/org/marketing/15-sales-enablement-and-conversion.md",
+   "core/skills/orchestrator/org/music/10-business-research-technology-and-library.md",
+   "core/skills/orchestrator/org/software/09-database-and-data-engineering-data-engineering.md",
+   "core/skills/orchestrator/org/software/16-software-documentation-and-developer-relations.md",
+   "core/skills/orchestrator/org/software/19-sales-marketing-and-customer-success-customer-success.md",
+   "core/skills/orchestrator/org/software/20-industry-specific-software-divisions-part-1.md",
+   "core/skills/orchestrator/org/software/20-industry-specific-software-divisions-part-2.md",
+   "core/skills/orchestrator/org/software/20-industry-specific-software-divisions-part-3.md",
+   "core/skills/orchestrator/org/software/21-specialized-technology-divisions-blockchain-and-web3.md",
+   "core/skills/orchestrator/org/software/24-emerging-technology-research.md",
+   "core/skills/orchestrator/org/software/25-agent-infrastructure-and-orchestration.md",
+   "core/skills/orchestrator/references/role-format.md",
+   "core/skills/parallel-helpers/SKILL.md",
+   "core/skills/persona-roles/SKILL.md",
+   "core/skills/persona-roles/references/roles.md",
+   "tests/skills/persona-skills.test.mjs"
+  ],
+  "findings": [
+   "R6-C-ORG-01",
+   "R6-C-ORG-05",
+   "R6-C-ORG-06",
+   "R6-H-CLIENT-04",
+   "R6-SK-RUN2-09"
+  ],
+  "registry": [
+   "R6-023",
+   "R6-025",
+   "R6-026",
+   "R6-046",
+   "R6-105"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "M02": {
+  "wave": "M",
+  "round": 1,
+  "worktree": "<work>/wt/M02",
+  "branch": "a6/M02",
+  "base": "",
+  "files": [
+   "clients/claude/files/settings.json",
+   "clients/claude/install.ps1",
+   "clients/claude/repo/cloud-hook.cjs",
+   "clients/copilot/files/tailor-agents.hooks.json",
+   "clients/opencode/files/hooks/guard-core.mjs",
+   "clients/opencode/repo/plugin.js",
+   "core/hooks/cc/foreign.js",
+   "core/hooks/cc/guard-runner.js",
+   "core/hooks/cc/pre-edit-write.js",
+   "docs/CLIENT-FACTS.md",
+   "docs/MANUAL.md",
+   "docs/PARITY.md",
+   "tests/isolation/dynamic.test.mjs",
+   "tests/tools/install-repo.test.mjs",
+   "tests/tools/repo-clients.test.mjs",
+   "tools/install-repo.mjs",
+   "tools/repo-clients.mjs",
+   "tools/repo-git.mjs",
+   "tools/repo-launcher/launch.cjs"
+  ],
+  "findings": [
+   "R6-C-REPOJS-03",
+   "R6-C-REPOJS-05",
+   "R6-S-FAILOPEN-03",
+   "R6-C-REPOJS-02",
+   "R6-C-REPOJS-08",
+   "R6-C-REPOJS-V1",
+   "R6-S-FAILOPEN-02"
+  ],
+  "registry": [
+   "R6-032",
+   "R6-034",
+   "R6-048",
+   "R6-031",
+   "R6-036",
+   "R6-037",
+   "R6-047"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "M03": {
+  "wave": "M",
+  "round": 1,
+  "worktree": "<work>/wt/M03",
+  "branch": "a6/M03",
+  "base": "65afc64a9d0323b0e3e16b7b6eddb40e33adc5b1",
+  "files": [
+   "core/skills/audit/references/areas.md",
+   "core/skills/lighthouse/SKILL.md",
+   "core/skills/tech-guides/full-stack/html-css.md",
+   "core/skills/visual-safe-deploy/scripts/browser.mjs",
+   "core/skills/web-quality-audit/SKILL.md",
+   "core/skills/web-quality-audit/evals/evals.json",
+   "core/skills/web-quality-audit/scripts/browser.mjs",
+   "core/skills/web-quality-audit/scripts/colour.mjs",
+   "core/skills/web-quality-audit/scripts/contrast-scan.mjs",
+   "core/skills/web-quality-audit/scripts/fonts-drawn.mjs",
+   "core/skills/web-quality-audit/scripts/heading-outline.mjs",
+   "core/skills/web-quality-audit/scripts/preview-css.mjs",
+   "tests/skills/skill-scripts.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-WEB-04",
+   "R6-SK-WEB-06",
+   "R6-SK-WEB-07",
+   "R6-SK-WEB-08",
+   "R6-X-GAPS-04",
+   "R6-X-SCRIPTS-04"
+  ],
+  "registry": [
+   "R6-109",
+   "R6-111",
+   "R6-112",
+   "R6-113",
+   "R6-128",
+   "R6-132"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "M04": {
+  "wave": "M",
+  "round": 1,
+  "worktree": "<work>/wt/M04",
+  "branch": "a6/M04",
+  "base": "8771d055922d26fbbe5fd5e53fd502905c872a47",
+  "files": [
+   "core/scripts/git-bash.mjs",
+   "core/scripts/heavy.mjs",
+   "core/skills/branch-merge/references/merge-and-clean-up.md",
+   "core/skills/clarify-form/scripts/open-decisions.mjs",
+   "core/skills/project-conventions/SKILL.md",
+   "core/skills/project-requirements/SKILL.md",
+   "tests/scripts/heavy.test.mjs",
+   "tests/skills/open-decisions.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-GIT-V1",
+   "R6-SK-GIT-02",
+   "R6-SK-PLAN-01",
+   "R6-SK-PLAN-02",
+   "R6-SK-PLAN-03",
+   "R6-SK-PLAN-V1",
+   "R6-SK-PLAN-V2"
+  ],
+  "registry": [
+   "R6-080",
+   "R6-078",
+   "R6-081",
+   "R6-082",
+   "R6-083",
+   "R6-086",
+   "R6-087"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "M05": {
+  "wave": "M",
+  "round": 1,
+  "worktree": "<work>/wt/M05",
+  "branch": "a6/M05",
+  "base": "8771d055922d26fbbe5fd5e53fd502905c872a47",
+  "files": [
+   "clients/claude/phrases.json",
+   "clients/codex/phrases.json",
+   "clients/copilot/phrases.json",
+   "clients/opencode/phrases.json",
+   "core/skills/game-dev/SKILL.md",
+   "core/skills/game-dev/evals/evals.json",
+   "core/skills/game-dev/references/code-review.md",
+   "core/skills/gated-ship/SKILL.md",
+   "core/skills/git-gh/SKILL.md",
+   "core/skills/git-gh/references/pull-requests.md",
+   "core/skills/tailor-cv/references/without-poppler.md",
+   "core/skills/tech-guides/games/game-dev.md",
+   "core/skills/tech-guides/games/godot.md",
+   "docs/CLIENT-FACTS.md",
+   "tests/render-fresh/claude.paths.txt",
+   "tests/render-fresh/codex.paths.txt",
+   "tests/render-fresh/copilot.paths.txt",
+   "tests/render-fresh/opencode.paths.txt"
+  ],
+  "findings": [
+   "R6-SK-DOM-02",
+   "R6-SK-DOM-03",
+   "R6-SK-DOM-09",
+   "R6-SK-GIT-03"
+  ],
+  "registry": [
+   "R6-074",
+   "R6-075",
+   "R6-076",
+   "R6-079"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "M06": {
+  "wave": "M",
+  "round": 1,
+  "worktree": "<work>/wt/M06",
+  "branch": "a6/M06",
+  "base": "8771d055922d26fbbe5fd5e53fd502905c872a47",
+  "files": [
+   "core/skills/program-ledger/SKILL.md",
+   "core/skills/progress-report/scripts/progress.mjs",
+   "core/skills/progress-report/scripts/task-sources.mjs",
+   "core/skills/project-tasks/SKILL.md",
+   "core/skills/session-closeout/SKILL.md",
+   "core/skills/windows-dev-env/SKILL.md",
+   "core/skills/windows-dev-env/reference.md",
+   "core/skills/windows-dev-env/scripts/remove-folder.mjs",
+   "tests/skills/progress-report.test.mjs",
+   "tests/skills/script-fixes.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-RUN1-01",
+   "R6-SK-RUN1-06",
+   "R6-SK-RUN1-07",
+   "R6-SK-RUN1-02",
+   "R6-SK-WIN1-04",
+   "R6-SK-WIN1-05",
+   "R6-SK-WIN1-V1"
+  ],
+  "registry": [
+   "R6-096",
+   "R6-101",
+   "R6-102",
+   "R6-097",
+   "R6-117",
+   "R6-118",
+   "R6-122"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "M07": {
+  "wave": "M",
+  "round": 1,
+  "worktree": "<work>/wt/M07",
+  "branch": "a6/M07",
+  "base": "8771d055922d26fbbe5fd5e53fd502905c872a47",
+  "files": [
+   "core/skills/licensed-asset-sourcing/SKILL.md",
+   "core/skills/licensed-asset-sourcing/evals/evals.json",
+   "core/skills/skill-authoring/evals/evals.json",
+   "core/skills/skill-authoring/references/tailoragents.md",
+   "core/skills/windows-pc-diagnose/SKILL.md",
+   "core/skills/windows-pc-diagnose/evals/evals.json",
+   "core/skills/windows-pc-diagnose/references/owner-steps.md",
+   "core/skills/windows-pc-diagnose/scripts/collect.ps1",
+   "tests/skills/windows-pc-diagnose.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-WEB-10",
+   "R6-SK-WEB-12",
+   "R6-SK-WIN1-07",
+   "R6-SK-WIN1-08"
+  ],
+  "registry": [
+   "R6-114",
+   "R6-115",
+   "R6-120",
+   "R6-121"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "M08": {
+  "wave": "M",
+  "round": 1,
+  "worktree": "<work>/wt/M08",
+  "branch": "a6/M08",
+  "base": "",
+  "files": [
+   "clients/claude/repo/packs.json",
+   "clients/claude/repo/rules-preface.md",
+   "clients/codex/repo/rules-preface.md",
+   "clients/copilot/repo/rules-preface.md",
+   "core/hooks/cc/pre-bash.js",
+   "core/policy/shell-policy.json",
+   "tests/copilot/adapter.test.mjs",
+   "tests/core/pre-bash.cases.json"
+  ],
+  "findings": [
+   "R6-S-PWSH-05",
+   "R6-S-PWSH-06",
+   "R6-S-PWSH-07",
+   "R6-S-PWSH-V1",
+   "R6-SK-WIN1-06"
+  ],
+  "registry": [
+   "R6-061",
+   "R6-062",
+   "R6-063",
+   "R6-265",
+   "R6-119"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "M09": {
+  "wave": "M",
+  "round": 1,
+  "worktree": "<work>/wt/M09",
+  "branch": "a6/M09",
+  "base": "8771d055922d26fbbe5fd5e53fd502905c872a47",
+  "files": [
+   "core/skills/code-health/SKILL.md",
+   "core/skills/finish-checklist/SKILL.md",
+   "core/skills/gate-and-ci-verdict/scripts/verdict.sh",
+   "core/skills/security-audit/SKILL.md",
+   "core/skills/wired-one-end-hunter/scripts/pair_scan.py",
+   "tests/skills/long-run-skills.test.mjs",
+   "tests/skills/skill-scripts.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-QUAL1-07",
+   "R6-SK-QUAL1-02",
+   "R6-SK-QUAL1-05",
+   "R6-SK-QUAL2-01",
+   "R6-SK-QUAL2-V1"
+  ],
+  "registry": [
+   "R6-091",
+   "R6-089",
+   "R6-090",
+   "R6-092",
+   "R6-095"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "M10": {
+  "wave": "M",
+  "round": 1,
+  "worktree": "<work>/wt/M10",
+  "branch": "a6/M10",
+  "base": "8771d055922d26fbbe5fd5e53fd502905c872a47",
+  "files": [
+   "clients/codex/phrases.json",
+   "clients/copilot/phrases.json",
+   "clients/opencode/phrases.json",
+   "core/skills/debug-protocol/SKILL.md",
+   "core/skills/stop-stale-processes/scripts/stale-processes.mjs",
+   "tests/skills/stop-stale-processes.test.mjs"
+  ],
+  "findings": [
+   "R6-X-GAPS-03",
+   "R6-X-OVERLAP-02",
+   "R6-X-SCRIPTS-01"
+  ],
+  "registry": [
+   "R6-127",
+   "R6-129",
+   "R6-130"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "M11": {
+  "wave": "M",
+  "round": 2,
+  "worktree": "<work>/wt/M11",
+  "branch": "a6/M11",
+  "base": "af14ba4d89bf9e09bbfdb01df0697ac6356fdbc9",
+  "files": [
+   "core/agents/releaser.md",
+   "core/skills/client-content-guard/SKILL.md",
+   "core/skills/gated-ship/SKILL.md",
+   "core/skills/visual-safe-deploy/SKILL.md",
+   "core/skills/visual-safe-deploy/evals/evals.json",
+   "core/skills/visual-safe-deploy/references/compare-coverage.md",
+   "core/skills/visual-safe-deploy/scripts/browser.mjs",
+   "core/skills/visual-safe-deploy/scripts/page-compare.mjs",
+   "core/skills/visual-safe-deploy/scripts/serve-static.mjs",
+   "core/skills/web-quality-audit/scripts/browser.mjs",
+   "tests/skills/skill-scripts.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-DEPLOY-02",
+   "R6-SK-DEPLOY-03",
+   "R6-SK-DEPLOY-04",
+   "R6-SK-DEPLOY-05",
+   "R6-X-GAPS-02",
+   "R6-SK-DEPLOY-06",
+   "R6-SK-DEPLOY-08"
+  ],
+  "registry": [
+   "R6-067",
+   "R6-068",
+   "R6-069",
+   "R6-070",
+   "R6-126",
+   "R6-071",
+   "R6-072"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "M12": {
+  "wave": "M",
+  "round": 2,
+  "worktree": "<work>/wt/M12",
+  "branch": "a6/M12",
+  "base": "",
+  "files": [
+   ".claude/project/TailorAgents/TASKS.md",
+   ".claude/project/TailorAgents/tasks/done/OAP-AUD4-OWN-01.json",
+   ".claude/project/TailorAgents/tasks/done/OAP-AUD4-W2-SCRIPTS-20.json",
+   ".claude/project/TailorAgents/tasks/done/OAP-AUD4-W2-SKREST-14.json",
+   ".claude/project/TailorAgents/tasks/done/OAP-AUD4-W3-SKRUN-18.json",
+   ".claude/project/TailorAgents/tasks/done/OAP-OWN-GO.json",
+   ".claude/project/TailorAgents/tasks/index.json",
+   "clients/opencode/files/hooks/cc/client.json",
+   "core/hooks/cc/client.js",
+   "core/hooks/cc/pre-edit-write.js",
+   "docs/OPENCODE-FACTS.md",
+   "docs/PARITY.md",
+   "tests/hooks/pre-edit-write.test.mjs",
+   "tests/tools/install-repo.test.mjs"
+  ],
+  "findings": [
+   "R6-S-PARITY-04",
+   "R6-S-PRIVATE-01",
+   "R6-S-PRIVATE-V1",
+   "R6-S-TESTS-02"
+  ],
+  "registry": [
+   "R6-051",
+   "R6-056",
+   "R6-057",
+   "R6-064"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "M13": {
+  "wave": "M",
+  "round": 2,
+  "worktree": "<work>/wt/M13",
+  "branch": "a6/M13",
+  "base": "6afde38bf7745f529911458d9e1371f6ccc3246c",
+  "files": [
+   "core/scripts/land.mjs",
+   "core/scripts/workflow.mjs",
+   "core/skills/gated-ship/reference.md",
+   "core/skills/gated-ship/scripts/gated-push.mjs",
+   "core/skills/workflow/references/change-settings.md",
+   "core/skills/worktree-item-pipeline/SKILL.md",
+   "core/skills/worktree-item-pipeline/references/integrator-protocol.md",
+   "docs/MANUAL.md",
+   "installer/common.ps1",
+   "tests/core/workflow.test.mjs",
+   "tests/install/shared-plugins.test.mjs",
+   "tests/scripts/land.test.mjs",
+   "tests/skills/gated-push.test.mjs"
+  ],
+  "findings": [
+   "R6-C-AUD5C-03",
+   "R6-SK-GIT-01",
+   "R6-C-INST-02",
+   "R6-C-MODEL-03",
+   "R6-H-BODY-01"
+  ],
+  "registry": [
+   "R6-016",
+   "R6-077",
+   "R6-018",
+   "R6-021",
+   "R6-044"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "M14": {
+  "wave": "M",
+  "round": 2,
+  "worktree": "<work>/wt/M14",
+  "branch": "a6/M14",
+  "base": "",
+  "files": [
+   "core/skills/estimate-deadline/SKILL.md",
+   "core/skills/progress-report/SKILL.md",
+   "core/skills/progress-report/references/figures.md",
+   "core/skills/progress-report/scripts/progress.mjs",
+   "core/skills/project-task-list/SKILL.md",
+   "docs/CLIENT-FACTS.md",
+   "docs/MANUAL.md",
+   "installer/repos.ps1",
+   "tests/install/repos.test.mjs"
+  ],
+  "findings": [
+   "R6-C-REPOPS-01",
+   "R6-C-REPOPS-02",
+   "R6-S-PARITY-02",
+   "R6-C-TASKS-04",
+   "R6-SK-PLAN-04"
+  ],
+  "registry": [
+   "R6-038",
+   "R6-039",
+   "R6-049",
+   "R6-043",
+   "R6-084"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "M15": {
+  "wave": "M",
+  "round": 2,
+  "worktree": "<work>/wt/M15",
+  "branch": "a6/M15",
+  "base": "",
+  "files": [
+   "clients/claude/repo/packs.json",
+   "core/skills/orient/scripts/map.mjs",
+   "core/skills/performance-engineering/scripts/plan.mjs",
+   "core/skills/performance-engineering/stacks.json",
+   "core/skills/project-conventions/SKILL.md",
+   "core/skills/project-init/SKILL.md",
+   "core/skills/wired-one-end-hunter/scripts/pair_scan.py",
+   "tests/skills/long-run-skills.test.mjs",
+   "tests/skills/orient-map.test.mjs",
+   "tests/skills/performance-engineering.test.mjs",
+   "tests/tools/install-repo.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-PLAN-06",
+   "R6-SK-QUAL1-01",
+   "R6-SK-QUAL2-02",
+   "R6-X-SCRIPTS-02"
+  ],
+  "registry": [
+   "R6-085",
+   "R6-088",
+   "R6-093",
+   "R6-131"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "M16": {
+  "wave": "M",
+  "round": 2,
+  "worktree": "<work>/wt/M16",
+  "branch": "a6/M16",
+  "base": "",
+  "files": [
+   "core/hooks/cc/pre-bash.js",
+   "core/hooks/cc/secrets.js",
+   "core/policy/shell-policy.json",
+   "core/skills/orchestrator/references/authority.md",
+   "tests/core/pre-bash.cases.json",
+   "tests/skills/orchestrator.test.mjs"
+  ],
+  "findings": [
+   "R6-C-AUD5A-09",
+   "R6-C-AUD5A-11",
+   "R6-C-RELEASE-01",
+   "R6-C-RELEASE-02",
+   "R6-C-RELEASE-03",
+   "R6-S-POSIX-01"
+  ],
+  "registry": [
+   "R6-014",
+   "R6-015",
+   "R6-027",
+   "R6-028",
+   "R6-029",
+   "R6-052"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "M17": {
+  "wave": "M",
+  "round": 2,
+  "worktree": "<work>/wt/M17",
+  "branch": "a6/M17",
+  "base": "",
+  "files": [
+   "tests/tools/detect-packs.test.mjs",
+   "tests/tools/install-repo.test.mjs",
+   "tests/tools/repo-clients.test.mjs",
+   "tools/detect-packs.mjs",
+   "tools/repo-clients.mjs",
+   "tools/repo-settings.mjs"
+  ],
+  "findings": [
+   "R6-C-REPOJS-04",
+   "R6-S-PARITY-03",
+   "R6-C-REPOJS-01",
+   "R6-C-REPOJS-06"
+  ],
+  "registry": [
+   "R6-033",
+   "R6-050",
+   "R6-030",
+   "R6-035"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "M18": {
+  "wave": "M",
+  "round": 2,
+  "worktree": "<work>/wt/M18",
+  "branch": "a6/M18",
+  "base": "af14ba4d89bf9e09bbfdb01df0697ac6356fdbc9",
+  "files": [
+   "core/skills/client-content-guard/reference.md",
+   "core/skills/web-quality-audit/references/font-match-and-preview.md",
+   "core/skills/web-quality-audit/scripts/preview-css.mjs",
+   "tests/skills/skill-scripts.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-WEB-01",
+   "R6-SK-WEB-05"
+  ],
+  "registry": [
+   "R6-106",
+   "R6-110"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "M19": {
+  "wave": "M",
+  "round": 3,
+  "worktree": "<work>/wt/M19",
+  "branch": "a6/M19",
+  "base": "d3f8084552f0cba3e75e54030b16488df1a2f250",
+  "files": [
+   "README.md",
+   "clients/codex/phrases.json",
+   "core/skills/model-fit/SKILL.md",
+   "core/skills/model-fit/scripts/model-fit.mjs",
+   "core/skills/orchestrator/org/software/02-project-program-and-operations-management.md",
+   "core/skills/orchestrator/org/software/04-software-architecture-and-engineering-architecture.md",
+   "core/skills/orchestrator/org/software/15-ui-ux-and-product-design.md",
+   "core/skills/orchestrator/references/role-format.md",
+   "core/skills/orchestrator/scripts/org.mjs",
+   "core/skills/workflow/references/change-settings.md",
+   "docs/MANUAL.md",
+   "tests/skills/model-fit.test.mjs",
+   "tests/skills/orchestrator.test.mjs",
+   "tests/workflow-menu.test.mjs"
+  ],
+  "findings": [
+   "R6-C-MODEL-01",
+   "R6-C-MODEL-04",
+   "R6-C-MODEL-02",
+   "R6-C-ORG-02"
+  ],
+  "registry": [
+   "R6-019",
+   "R6-022",
+   "R6-020",
+   "R6-024"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "M20": {
+  "wave": "M",
+  "round": 3,
+  "worktree": "<work>/wt/M20",
+  "branch": "a6/M20",
+  "base": "c792a492651b6c5da7b809b40ccf8f7dcf99af58",
+  "files": [
+   "core/agents/releaser.md",
+   "core/skills/fresh-pc-setup/SKILL.md",
+   "core/skills/fresh-pc-setup/scripts/setup.ps1",
+   "core/skills/gated-ship/SKILL.md",
+   "core/skills/gated-ship/references/publish-release.md",
+   "core/skills/playwright-e2e/SKILL.md",
+   "core/skills/windows-agent-traps/scripts/text_health.py",
+   "tests/install/toolkit.test.mjs",
+   "tests/skills/skill-scripts.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-WIN1-01",
+   "R6-SK-WIN2-02",
+   "R6-SK-WIN2-03",
+   "R6-X-GAPS-01"
+  ],
+  "registry": [
+   "R6-116",
+   "R6-123",
+   "R6-124",
+   "R6-125"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "M21": {
+  "wave": "M",
+  "round": 3,
+  "worktree": "<work>/wt/M21",
+  "branch": "a6/M21",
+  "base": "c792a492651b6c5da7b809b40ccf8f7dcf99af58",
+  "files": [
+   ".claude/project/TailorAgents/tasks/OAP-AUD4-WIN.json",
+   "README.md",
+   "core/scripts/browser-gate.mjs",
+   "core/skills/visual-safe-deploy/scripts/browser.mjs",
+   "core/skills/web-quality-audit/scripts/browser.mjs",
+   "tests/scripts/browser-gate.test.mjs",
+   "tests/skills/skill-scripts.test.mjs",
+   "tests/tools/install-repo.test.mjs"
+  ],
+  "findings": [
+   "R6-S-TESTS-03",
+   "R6-S-TEXT-01",
+   "R6-SK-DEPLOY-15"
+  ],
+  "registry": [
+   "R6-065",
+   "R6-066",
+   "R6-073"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "M22": {
+  "wave": "M",
+  "round": 3,
+  "worktree": "<work>/wt/M22",
+  "branch": "a6/M22",
+  "base": "d3f8084552f0cba3e75e54030b16488df1a2f250",
+  "files": [
+   "clients/claude/files/skills/worktree-item-pipeline/scripts/item-pipeline.js",
+   "core/skills/parallel-helpers/SKILL.md",
+   "core/skills/parallel-helpers/reference.md",
+   "core/skills/test-suite/assets/test-plan-template.md",
+   "core/skills/test-suite/scripts/plan-check.mjs",
+   "core/skills/worktree-item-pipeline/SKILL.md",
+   "tests/skills/skill-pipeline.test.mjs",
+   "tests/skills/test-suite.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-QUAL2-03",
+   "R6-SK-RUN1-05",
+   "R6-SK-RUN1-03",
+   "R6-SK-RUN1-04"
+  ],
+  "registry": [
+   "R6-094",
+   "R6-100",
+   "R6-098",
+   "R6-099"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "M23": {
+  "wave": "M",
+  "round": 3,
+  "worktree": "<work>/wt/M23",
+  "branch": "a6/M23",
+  "base": "",
+  "files": [
+   "core/skills/project-spec/SKILL.md",
+   "core/skills/project-spec/references/spec-template.md",
+   "core/skills/project-task-list/SKILL.md",
+   "core/skills/project-tasks/SKILL.md",
+   "core/skills/system-design/SKILL.md",
+   "tests/config-parity.test.mjs"
+  ],
+  "findings": [
+   "R6-C-TASKS-02",
+   "R6-C-TASKS-03",
+   "R6-C-TASKS-01",
+   "R6-H-CLIENT-01"
+  ],
+  "registry": [
+   "R6-041",
+   "R6-042",
+   "R6-040",
+   "R6-045"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "M24": {
+  "wave": "M",
+  "round": 3,
+  "worktree": "<work>/wt/M24",
+  "branch": "a6/M24",
+  "base": "",
+  "files": [
+   "core/skills/orient/scripts/map.mjs",
+   "core/skills/owner-report/SKILL.md",
+   "core/skills/owner-report/evals/evals.json",
+   "core/skills/web-quality-audit/scripts/contrast-scan.mjs",
+   "core/skills/web-quality-audit/scripts/fonts-drawn.mjs",
+   "core/skills/web-quality-audit/scripts/heading-outline.mjs",
+   "tests/skills/long-run-skills.test.mjs",
+   "tests/skills/orient-map.test.mjs",
+   "tests/skills/skill-scripts.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-RUN2-01",
+   "R6-SK-RUN2-05",
+   "R6-SK-WEB-02",
+   "R6-SK-WEB-03"
+  ],
+  "registry": [
+   "R6-103",
+   "R6-104",
+   "R6-107",
+   "R6-108"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "M25": {
+  "wave": "M",
+  "round": 3,
+  "worktree": "<work>/wt/M25",
+  "branch": "a6/M25",
+  "base": "",
+  "files": [
+   ".agents/project/DESIGN.md",
+   "core/hooks/cc/pre-bash.js",
+   "tests/core/pre-bash.cases.json"
+  ],
+  "findings": [
+   "R6-C-AUD5A-03",
+   "R6-C-AUD5A-04",
+   "R6-C-AUD5A-05",
+   "R6-C-AUD5A-06",
+   "R6-C-AUD5A-07",
+   "R6-C-AUD5A-08"
+  ],
+  "registry": [
+   "R6-008",
+   "R6-009",
+   "R6-010",
+   "R6-011",
+   "R6-012",
+   "R6-013"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "M26": {
+  "wave": "M",
+  "round": 4,
+  "worktree": "<work>/wt/M26",
+  "branch": "a6/M26",
+  "base": "",
+  "files": [
+   "core/hooks/cc/pre-bash.js",
+   "tests/core/pre-bash.cases.json"
+  ],
+  "findings": [
+   "R6-S-POSIX-02",
+   "R6-S-POSIX-03",
+   "R6-S-POSIX-04",
+   "R6-S-PWSH-01",
+   "R6-S-PWSH-03",
+   "R6-S-PWSH-04"
+  ],
+  "registry": [
+   "R6-053",
+   "R6-054",
+   "R6-055",
+   "R6-058",
+   "R6-059",
+   "R6-060"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "L01": {
+  "wave": "L",
+  "round": 1,
+  "worktree": "<work>/wt/L01",
+  "branch": "a6/L01",
+  "base": "",
+  "files": [
+   "clients/claude/manifest.json",
+   "clients/claude/phrases.json",
+   "clients/codex/phrases.json",
+   "clients/copilot/phrases.json",
+   "clients/opencode/files/hooks/guard-core.mjs",
+   "clients/opencode/phrases.json",
+   "core/agents/legal-reviewer.md",
+   "core/agents/releaser.md",
+   "core/agents/researcher.md",
+   "core/agents/reviewer.md",
+   "core/agents/security-reviewer.md",
+   "core/agents/writer.md",
+   "core/hooks/cc/pre-read.js",
+   "core/skills/orchestrator/SKILL.md",
+   "core/skills/orchestrator/org/game/audio-programmer.md",
+   "core/skills/orchestrator/org/game/executive-producer.md",
+   "core/skills/orchestrator/org/game/gameplay-designer.md",
+   "core/skills/orchestrator/org/game/level-designer.md",
+   "core/skills/orchestrator/org/game/localization.md",
+   "core/skills/orchestrator/org/game/multiplayer-programmer.md",
+   "core/skills/orchestrator/org/game/pixel-artist.md",
+   "core/skills/orchestrator/org/game/system-designer.md",
+   "core/skills/orchestrator/org/game/texture-artist.md",
+   "core/skills/orchestrator/org/game/ui-programmer.md",
+   "core/skills/orchestrator/org/marketing/08-social-media-marketing-and-distribution.md",
+   "core/skills/orchestrator/org/music/09-audio-engineering.md",
+   "core/skills/orchestrator/org/software/14-quality-assurance-and-testing-part-1.md",
+   "core/skills/orchestrator/references/authority.md",
+   "core/skills/parallel-helpers/SKILL.md",
+   "docs/CLIENT-FACTS.md",
+   "docs/PARITY.md"
+  ],
+  "findings": [
+   "R6-C-ORG-03",
+   "R6-C-ORG-07",
+   "R6-C-RELEASE-05",
+   "R6-C-RELEASE-06",
+   "R6-H-BODY-03",
+   "R6-H-BODY-07",
+   "R6-H-BODY-10",
+   "R6-H-CLIENT-02"
+  ],
+  "registry": [
+   "R6-170",
+   "R6-172",
+   "R6-186",
+   "R6-187",
+   "R6-225",
+   "R6-229",
+   "R6-232",
+   "R6-233"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "L02": {
+  "wave": "L",
+  "round": 1,
+  "worktree": "<work>/wt/L02",
+  "branch": "a6/L02",
+  "base": "",
+  "files": [
+   "clients/codex/phrases.json",
+   "core/skills/ast-grep/evals/evals.json",
+   "core/skills/find-and-search/SKILL.md",
+   "core/skills/find-and-search/evals/evals.json",
+   "core/skills/git-history-ops/scripts/split-staged.mjs",
+   "core/skills/jq-yq/SKILL.md",
+   "core/skills/jq-yq/evals/evals.json",
+   "core/skills/repomix/evals/evals.json",
+   "core/skills/tasks-runtimes/evals/evals.json",
+   "core/skills/windows-agent-traps/SKILL.md",
+   "core/skills/windows-agent-traps/evals/evals.json",
+   "core/skills/windows-agent-traps/references/processes.md",
+   "core/skills/windows-agent-traps/references/writing.md",
+   "core/skills/windows-agent-traps/scripts/safe_edit.py",
+   "core/skills/windows-agent-traps/scripts/text_health.py",
+   "core/skills/windows-dev-env/SKILL.md",
+   "core/skills/windows-dev-env/evals/evals.json",
+   "core/skills/windows-dev-env/reference.md",
+   "tests/skills/git-history-ops.test.mjs",
+   "tests/skills/script-fixes.test.mjs",
+   "tests/skills/skill-scripts.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-WIN1-15",
+   "R6-SK-WIN1-03",
+   "R6-X-SCRIPTS-05",
+   "R6-SK-WIN1-09",
+   "R6-SK-WIN1-13",
+   "R6-SK-WIN1-11",
+   "R6-SK-WIN1-12",
+   "R6-SK-WIN1-02",
+   "R6-SK-WIN1-14",
+   "R6-SK-WIN1-16"
+  ],
+  "registry": [
+   "R6-400",
+   "R6-393",
+   "R6-426",
+   "R6-394",
+   "R6-398",
+   "R6-396",
+   "R6-397",
+   "R6-392",
+   "R6-399",
+   "R6-401"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L03": {
+  "wave": "L",
+  "round": 1,
+  "worktree": "<work>/wt/L03",
+  "branch": "a6/L03",
+  "base": "6afde38bf7745f529911458d9e1371f6ccc3246c",
+  "files": [
+   ".claude/project/TailorAgents/HANDOFF.md",
+   ".claude/project/TailorAgents/docs/audit4/PLAN.md",
+   ".claude/project/TailorAgents/tasks/done/OAP-ANY-PC.json",
+   ".claude/project/TailorAgents/tasks/done/OAP-FIX-BROWSERGATE-NOCHROMIUM.json",
+   ".claude/project/TailorAgents/tasks/done/OAP-FIX-ISOLATION-TIMEOUT.json",
+   ".claude/project/TailorAgents/tasks/done/OAP-FIX-PROCTREE.json",
+   ".claude/project/TailorAgents/tasks/done/OAP-FIX-SHORTNAMES.json",
+   ".claude/project/TailorAgents/tasks/done/OAP-FULL-SUITE.json",
+   "README.md",
+   "core/skills/reverse-engineer/scripts/parity.py",
+   "core/skills/reverse-engineer/scripts/re_workspace.py",
+   "tests/hooks/pre-bash.test.mjs",
+   "tests/hooks/sweep.test.mjs",
+   "tests/repo.test.mjs",
+   "tests/scripts/land.test.mjs",
+   "tests/skills/performance-engineering.test.mjs",
+   "tests/skills/stop-stale-processes.test.mjs"
+  ],
+  "findings": [
+   "R6-S-PARITY-10",
+   "R6-S-PRIVATE-04",
+   "R6-S-TEXT-06",
+   "R6-S-PRIVATE-02",
+   "R6-S-TESTS-11",
+   "R6-S-TEXT-02"
+  ],
+  "registry": [
+   "R6-250",
+   "R6-256",
+   "R6-278",
+   "R6-254",
+   "R6-273",
+   "R6-274"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L04": {
+  "wave": "L",
+  "round": 1,
+  "worktree": "<work>/wt/L04",
+  "branch": "a6/L04",
+  "base": "",
+  "files": [
+   "clients/claude/files/skills/worktree-item-pipeline/scripts/item-pipeline.js",
+   "core/rules/tests.md",
+   "core/skills/flake-triage/SKILL.md",
+   "core/skills/gate-and-ci-verdict/reference.md",
+   "core/skills/performance-engineering/references/load-and-regression.md",
+   "core/skills/performance-engineering/scripts/compare.mjs",
+   "core/skills/program-ledger/references/close-out.md",
+   "core/skills/program-ledger/references/program-start.md",
+   "core/skills/session-closeout/SKILL.md",
+   "core/skills/test-suite/SKILL.md",
+   "core/skills/workflow/SKILL.md",
+   "core/skills/worktree-item-pipeline/SKILL.md",
+   "tests/skills/compare-script.test.mjs",
+   "tests/skills/long-run-skills.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-QUAL2-08",
+   "R6-SK-QUAL2-13",
+   "R6-SK-QUAL2-14",
+   "R6-SK-QUAL2-15",
+   "R6-SK-QUAL2-16",
+   "R6-SK-RUN1-15",
+   "R6-SK-RUN1-16",
+   "R6-X-OVERLAP-04",
+   "R6-X-OVERLAP-05"
+  ],
+  "registry": [
+   "R6-339",
+   "R6-344",
+   "R6-345",
+   "R6-346",
+   "R6-347",
+   "R6-367",
+   "R6-368",
+   "R6-420",
+   "R6-421"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L05": {
+  "wave": "L",
+  "round": 1,
+  "worktree": "<work>/wt/L05",
+  "branch": "a6/L05",
+  "base": "",
+  "files": [
+   ".claude/project/TailorAgents/tasks/done/OAP-SK-AUDIT.json",
+   ".claude/project/TailorAgents/tasks/done/OAP-SK-AUTHOR.json",
+   ".claude/project/TailorAgents/tasks/done/OAP-SK-DOCS.json",
+   ".claude/project/TailorAgents/tasks/done/OAP-SK-GITOPS.json",
+   ".claude/project/TailorAgents/tasks/done/OAP-SK-PROMPT.json",
+   ".claude/project/TailorAgents/tasks/done/OAP-SK-RESEARCH.json",
+   ".claude/project/TailorAgents/tasks/done/OAP-SK-WINDIAG.json",
+   "clients/codex/files/hooks/codex-adapter.mjs",
+   "core/skills/performance-engineering/scripts/plan.mjs",
+   "core/skills/web-quality-audit/scripts/fonts-drawn.mjs",
+   "docs/MANUAL.md",
+   "tests/install/repos.test.mjs",
+   "tests/skills/orchestrator.test.mjs",
+   "tests/support/scratch-repo.mjs"
+  ],
+  "findings": [
+   "R6-S-PRIVATE-03",
+   "R6-S-TESTS-09",
+   "R6-S-TESTS-07",
+   "R6-S-TEXT-04",
+   "R6-S-WIRED-04",
+   "R6-SK-QUAL2-18"
+  ],
+  "registry": [
+   "R6-255",
+   "R6-271",
+   "R6-269",
+   "R6-276",
+   "R6-282",
+   "R6-349"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "L06": {
+  "wave": "L",
+  "round": 1,
+  "worktree": "<work>/wt/L06",
+  "branch": "a6/L06",
+  "base": "",
+  "files": [
+   "clients/claude/repo/packs.json",
+   "core/skills/automation-pacing/SKILL.md",
+   "core/skills/automation-pacing/evals/evals.json",
+   "core/skills/client-content-guard/evals/evals.json",
+   "core/skills/client-content-guard/reference.md",
+   "core/skills/lighthouse/evals/evals.json",
+   "core/skills/playwright-e2e/evals/evals.json",
+   "core/skills/terminator-desktop/evals/evals.json",
+   "core/skills/visual-safe-deploy/SKILL.md",
+   "core/skills/visual-safe-deploy/evals/evals.json",
+   "core/skills/visual-safe-deploy/reference.md",
+   "core/skills/web-quality-audit/SKILL.md",
+   "core/skills/web-quality-audit/scripts/contrast-scan.mjs",
+   "tests/skills/skill-scripts.test.mjs",
+   "tests/tools/install-repo.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-DEPLOY-09",
+   "R6-SK-WEB-13",
+   "R6-SK-WEB-17",
+   "R6-SK-WEB-V1",
+   "R6-SK-DEPLOY-11",
+   "R6-SK-DEPLOY-14"
+  ],
+  "registry": [
+   "R6-284",
+   "R6-381",
+   "R6-385",
+   "R6-391",
+   "R6-286",
+   "R6-289"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L07": {
+  "wave": "L",
+  "round": 1,
+  "worktree": "<work>/wt/L07",
+  "branch": "a6/L07",
+  "base": "af14ba4d89bf9e09bbfdb01df0697ac6356fdbc9",
+  "files": [
+   "core/skills/audit/references/areas.md",
+   "core/skills/audit/references/briefs.md",
+   "core/skills/game-dev/references/art-and-assets.md",
+   "core/skills/game-dev/references/balance.md",
+   "core/skills/game-dev/references/code-review.md",
+   "core/skills/game-dev/references/concept.md",
+   "core/skills/game-dev/references/design-docs.md",
+   "core/skills/game-dev/references/playtest-and-qa.md",
+   "core/skills/game-dev/references/stages-and-release.md",
+   "core/skills/game-dev/references/ux-and-hud.md",
+   "core/skills/tech-guides/cross-cutting/security.md",
+   "core/skills/tech-guides/cross-cutting/ux-ui-accessibility.md"
+  ],
+  "findings": [
+   "R6-SK-DOM-05",
+   "R6-SK-QUAL1-11",
+   "R6-X-GAPS-08",
+   "R6-X-GAPS-12",
+   "R6-SK-DOM-06",
+   "R6-SK-DOM-07",
+   "R6-SK-DOM-08",
+   "R6-SK-DOM-01"
+  ],
+  "registry": [
+   "R6-293",
+   "R6-328",
+   "R6-411",
+   "R6-415",
+   "R6-294",
+   "R6-295",
+   "R6-296",
+   "R6-291"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L08": {
+  "wave": "L",
+  "round": 1,
+  "worktree": "<work>/wt/L08",
+  "branch": "a6/L08",
+  "base": "6afde38bf7745f529911458d9e1371f6ccc3246c",
+  "files": [
+   "core/skills/fresh-pc-setup/inventory.json",
+   "core/skills/reverse-engineer/SKILL.md",
+   "core/skills/reverse-engineer/parts/firmware.md",
+   "core/skills/reverse-engineer/parts/managed.md",
+   "core/skills/reverse-engineer/parts/native.md",
+   "core/skills/reverse-engineer/parts/spec.md",
+   "core/skills/reverse-engineer/references/consoles.md",
+   "core/skills/reverse-engineer/references/ghidra-headless.md",
+   "core/skills/reverse-engineer/scripts/app_inspect.py",
+   "core/skills/reverse-engineer/scripts/extract_endpoints.py",
+   "core/skills/reverse-engineer/scripts/triage.py",
+   "core/skills/reverse-engineer/tools.md",
+   "core/skills/tech-guides/SKILL.md",
+   "core/skills/tech-guides/data-science/python-data.md",
+   "docs/THIRD-PARTY-NOTICES.md"
+  ],
+  "findings": [
+   "R6-SK-REF-01",
+   "R6-SK-REF-02",
+   "R6-SK-REF-03",
+   "R6-SK-REF-04",
+   "R6-SK-REF-05",
+   "R6-SK-REF-10",
+   "R6-SK-REF-07",
+   "R6-SK-REF-08",
+   "R6-SK-REF-09",
+   "R6-X-GAPS-11"
+  ],
+  "registry": [
+   "R6-350",
+   "R6-351",
+   "R6-352",
+   "R6-353",
+   "R6-354",
+   "R6-359",
+   "R6-356",
+   "R6-357",
+   "R6-358",
+   "R6-414"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L09": {
+  "wave": "L",
+  "round": 1,
+  "worktree": "<work>/wt/L09",
+  "branch": "a6/L09",
+  "base": "",
+  "files": [
+   "core/skills/audit/references/rounds.md",
+   "core/skills/audit/scripts/batch_plan.py",
+   "core/skills/audit/scripts/rounds.mjs",
+   "core/skills/code-health/evals/evals.json",
+   "core/skills/debug-protocol/SKILL.md",
+   "core/skills/debug-protocol/evals/evals.json",
+   "core/skills/exact-enumeration/SKILL.md",
+   "core/skills/exact-enumeration/evals/evals.json",
+   "core/skills/finish-checklist/evals/evals.json",
+   "core/skills/measure/SKILL.md",
+   "core/skills/measure/evals/evals.json",
+   "core/skills/security-audit/evals/evals.json",
+   "core/skills/wired-one-end-hunter/scripts/pair_scan.py",
+   "tests/skills/audit-rounds.test.mjs",
+   "tests/skills/long-run-skills.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-QUAL1-06",
+   "R6-SK-QUAL1-08",
+   "R6-SK-QUAL1-09",
+   "R6-SK-QUAL1-10",
+   "R6-SK-QUAL1-13",
+   "R6-SK-QUAL1-16",
+   "R6-SK-QUAL1-17"
+  ],
+  "registry": [
+   "R6-324",
+   "R6-325",
+   "R6-326",
+   "R6-327",
+   "R6-330",
+   "R6-333",
+   "R6-334"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L10": {
+  "wave": "L",
+  "round": 1,
+  "worktree": "<work>/wt/L10",
+  "branch": "a6/L10",
+  "base": "",
+  "files": [
+   "core/skills/parallel-helpers/scripts/worktree.mjs",
+   "core/skills/program-ledger/SKILL.md",
+   "core/skills/progress-report/SKILL.md",
+   "core/skills/progress-report/scripts/progress.mjs",
+   "core/skills/progress-report/scripts/task-sources.mjs",
+   "core/skills/reverse-engineer/evals/evals.json",
+   "core/skills/session-closeout/evals/evals.json",
+   "core/skills/session-closeout/scripts/leftovers.mjs",
+   "core/skills/tech-guides/evals/evals.json",
+   "core/skills/usage-pacing-and-stable-stop/SKILL.md",
+   "core/skills/worktree-item-pipeline/evals/evals.json",
+   "tests/skills/long-run-skills.test.mjs",
+   "tests/skills/skill-pipeline.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-REF-06",
+   "R6-SK-RUN1-08",
+   "R6-SK-RUN1-14",
+   "R6-SK-RUN1-10",
+   "R6-SK-RUN1-11",
+   "R6-SK-RUN1-09",
+   "R6-SK-RUN1-17"
+  ],
+  "registry": [
+   "R6-355",
+   "R6-360",
+   "R6-366",
+   "R6-362",
+   "R6-363",
+   "R6-361",
+   "R6-369"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L11": {
+  "wave": "L",
+  "round": 1,
+  "worktree": "<work>/wt/L11",
+  "branch": "a6/L11",
+  "base": "",
+  "files": [
+   "core/skills/flake-triage/evals/evals.json",
+   "core/skills/gate-and-ci-verdict/adapters/example-web-app.md",
+   "core/skills/gate-and-ci-verdict/evals/evals.json",
+   "core/skills/performance-engineering/SKILL.md",
+   "core/skills/test-coverage/SKILL.md",
+   "core/skills/test-coverage/evals/evals.json",
+   "core/skills/test-suite/assets/test-plan-template.md",
+   "core/skills/test-suite/evals/evals.json",
+   "core/skills/test-suite/references/levels.md",
+   "core/skills/test-suite/references/uat.md",
+   "core/skills/test-suite/scripts/plan-check.mjs",
+   "tests/skills/test-suite.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-QUAL2-04",
+   "R6-SK-QUAL2-07",
+   "R6-SK-QUAL2-09",
+   "R6-SK-QUAL2-10",
+   "R6-SK-QUAL2-11",
+   "R6-SK-QUAL2-12"
+  ],
+  "registry": [
+   "R6-335",
+   "R6-338",
+   "R6-340",
+   "R6-341",
+   "R6-342",
+   "R6-343"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "L12": {
+  "wave": "L",
+  "round": 1,
+  "worktree": "<work>/wt/L12",
+  "branch": "a6/L12",
+  "base": "",
+  "files": [
+   "clients/codex/install.ps1",
+   "clients/copilot/files/hooks/copilot-adapter.mjs",
+   "clients/copilot/install.ps1",
+   "core/skills/fresh-pc-setup/scripts/inventory.ps1",
+   "docs/MANUAL.md",
+   "docs/PARITY.md",
+   "installer/common.ps1",
+   "tests/copilot/adapter.test.mjs",
+   "tests/install/copilot-app.test.mjs",
+   "tests/install/shared-plugins.test.mjs",
+   "tests/install/toolkit.test.mjs"
+  ],
+  "findings": [
+   "R6-C-INST-12",
+   "R6-C-INST-05",
+   "R6-C-INST-06",
+   "R6-S-TESTS-10",
+   "R6-C-INST-04",
+   "R6-C-INST-07",
+   "R6-SK-WIN2-01",
+   "R6-C-INST-11"
+  ],
+  "registry": [
+   "R6-157",
+   "R6-150",
+   "R6-151",
+   "R6-272",
+   "R6-149",
+   "R6-152",
+   "R6-402",
+   "R6-156"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "L13": {
+  "wave": "L",
+  "round": 1,
+  "worktree": "<work>/wt/L13",
+  "branch": "a6/L13",
+  "base": "6afde38bf7745f529911458d9e1371f6ccc3246c",
+  "files": [
+   "README.md",
+   "core/skills/branch-merge/SKILL.md",
+   "core/skills/branch-merge/references/merge-and-clean-up.md",
+   "core/skills/game-dev/SKILL.md",
+   "core/skills/game-dev/references/disciplines.md",
+   "core/skills/tailor-cv/SKILL.md",
+   "core/skills/tailor-cv/evals/evals.json",
+   "core/skills/tailor-cv/reference.md",
+   "core/skills/tailor-cv/references/docx-cleanup.md",
+   "core/skills/tailor-cv/scripts/docx-hidden.ps1",
+   "tests/render-fresh/claude.paths.txt",
+   "tests/render-fresh/codex.paths.txt",
+   "tests/render-fresh/copilot.paths.txt",
+   "tests/render-fresh/opencode.paths.txt",
+   "tests/skills/tailor-cv-convert.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-DOM-10",
+   "R6-SK-DOM-11",
+   "R6-SK-DOM-12",
+   "R6-SK-DOM-13",
+   "R6-SK-DOM-04",
+   "R6-SK-GIT-05",
+   "R6-SK-GIT-06",
+   "R6-SK-GIT-07"
+  ],
+  "registry": [
+   "R6-297",
+   "R6-298",
+   "R6-299",
+   "R6-300",
+   "R6-292",
+   "R6-302",
+   "R6-303",
+   "R6-304"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "L14": {
+  "wave": "L",
+  "round": 1,
+  "worktree": "<work>/wt/L14",
+  "branch": "a6/L14",
+  "base": "",
+  "files": [
+   ".agents/project/DESIGN.md",
+   "core/hooks/cc/pre-bash.js",
+   "core/hooks/cc/pre-edit-write.js",
+   "core/hooks/cc/secrets.js",
+   "core/policy/shell-policy.json",
+   "tests/codex/adapter.test.mjs",
+   "tests/copilot/adapter.test.mjs",
+   "tests/core/pre-bash.cases.json",
+   "tests/hooks/pre-bash.test.mjs",
+   "tests/hooks/pre-edit-write.test.mjs",
+   "tests/opencode/guard-core.test.mjs",
+   "tests/shell-policy.test.mjs"
+  ],
+  "findings": [
+   "R6-C-AUD5A-10",
+   "R6-C-AUD5B-02",
+   "R6-C-AUD5B-03",
+   "R6-C-AUD5B-05",
+   "R6-C-AUD5B-06",
+   "R6-S-FAILOPEN-06",
+   "R6-S-POSIX-05"
+  ],
+  "registry": [
+   "R6-133",
+   "R6-135",
+   "R6-136",
+   "R6-138",
+   "R6-139",
+   "R6-244",
+   "R6-251"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "L15": {
+  "wave": "L",
+  "round": 1,
+  "worktree": "<work>/wt/L15",
+  "branch": "a6/L15",
+  "base": "",
+  "files": [
+   "clients/claude/files/skills/workflow/references/models.md",
+   "clients/opencode/phrases.json",
+   "core/skills/model-fit/SKILL.md",
+   "core/skills/model-fit/scripts/model-fit.mjs",
+   "docs/CLIENT-FACTS.md",
+   "tests/skills/model-fit.test.mjs"
+  ],
+  "findings": [
+   "R6-C-MODEL-15",
+   "R6-C-MODEL-09",
+   "R6-C-MODEL-05",
+   "R6-C-MODEL-06",
+   "R6-C-MODEL-07",
+   "R6-C-MODEL-V1"
+  ],
+  "registry": [
+   "R6-168",
+   "R6-162",
+   "R6-158",
+   "R6-159",
+   "R6-160",
+   "R6-169"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L16": {
+  "wave": "L",
+  "round": 1,
+  "worktree": "<work>/wt/L16",
+  "branch": "a6/L16",
+  "base": "",
+  "files": [
+   "clients/claude/repo/setup/godot.sh",
+   "install.ps1",
+   "tests/install/repos.test.mjs",
+   "tests/tools/install-repo.test.mjs",
+   "tools/repo-launcher/copy-parts.cjs",
+   "uninstall.ps1"
+  ],
+  "findings": [
+   "R6-C-REPOJS-14",
+   "R6-C-REPOJS-15",
+   "R6-C-REPOPS-05",
+   "R6-C-REPOPS-10",
+   "R6-C-REPOPS-14",
+   "R6-C-REPOPS-16"
+  ],
+  "registry": [
+   "R6-193",
+   "R6-194",
+   "R6-199",
+   "R6-204",
+   "R6-208",
+   "R6-210"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "L17": {
+  "wave": "L",
+  "round": 2,
+  "worktree": "<work>/wt/L17",
+  "branch": "a6/L17",
+  "base": "",
+  "files": [
+   "core/agents/media-maker.md",
+   "core/skills/model-fit/scripts/model-fit.mjs",
+   "core/skills/orchestrator/SKILL.md",
+   "core/skills/orchestrator/org/game/analytics.md",
+   "core/skills/orchestrator/org/game/automated-testing.md",
+   "core/skills/orchestrator/org/game/documentation.md",
+   "core/skills/orchestrator/org/game/game-designer.md",
+   "core/skills/orchestrator/org/game/gameplay-designer.md",
+   "core/skills/orchestrator/org/game/gameplay-testing.md",
+   "core/skills/orchestrator/org/game/localization.md",
+   "core/skills/orchestrator/org/game/marketing.md",
+   "core/skills/orchestrator/org/game/mesh-sculptor.md",
+   "core/skills/orchestrator/org/game/physics-programmer.md",
+   "core/skills/orchestrator/org/game/pixel-artist.md",
+   "core/skills/orchestrator/org/game/publishing.md",
+   "core/skills/orchestrator/org/game/reverse-engineer.md",
+   "core/skills/orchestrator/org/game/system-designer.md",
+   "core/skills/orchestrator/org/game/worldbuilding-designer.md",
+   "core/skills/orchestrator/org/software/tech/web-mobile-desktop-and-user-interface-engineering.md",
+   "core/skills/orchestrator/references/role-format.md",
+   "core/skills/orchestrator/scripts/org.mjs",
+   "tests/skills/orchestrator.test.mjs",
+   "tests/tools/install-repo.test.mjs"
+  ],
+  "findings": [
+   "R6-C-ORG-04",
+   "R6-C-ORG-08",
+   "R6-C-ORG-09",
+   "R6-C-ORG-10",
+   "R6-C-ORG-13",
+   "R6-C-ORG-18",
+   "R6-C-ORG-V1",
+   "R6-X-SCRIPTS-03",
+   "R6-C-ORG-14",
+   "R6-X-GAPS-10"
+  ],
+  "registry": [
+   "R6-171",
+   "R6-173",
+   "R6-174",
+   "R6-175",
+   "R6-178",
+   "R6-183",
+   "R6-184",
+   "R6-425",
+   "R6-179",
+   "R6-413"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L18": {
+  "wave": "L",
+  "round": 2,
+  "worktree": "<work>/wt/L18",
+  "branch": "a6/L18",
+  "base": "",
+  "files": [
+   "clients/claude/files/hooks/cc/client.json",
+   "clients/codex/files/hooks/cc/client.json",
+   "clients/copilot/files/hooks/cc/client.json",
+   "clients/opencode/files/hooks/cc/client.json",
+   "core/hooks/cc/session-start.js",
+   "core/skills/client-content-guard/SKILL.md",
+   "core/skills/gated-ship/SKILL.md",
+   "core/skills/owner-report/SKILL.md",
+   "core/skills/owner-report/evals/evals.json",
+   "core/skills/parallel-helpers/SKILL.md",
+   "core/skills/parallel-helpers/reference.md",
+   "core/skills/program-ledger/SKILL.md",
+   "core/skills/session-closeout/SKILL.md",
+   "core/skills/visual-safe-deploy/SKILL.md",
+   "core/skills/web-quality-audit/SKILL.md",
+   "core/skills/windows-dev-env/SKILL.md",
+   "core/skills/worktree-item-pipeline/SKILL.md"
+  ],
+  "findings": [
+   "R6-S-WIRED-01",
+   "R6-SK-RUN1-13",
+   "R6-SK-RUN2-06",
+   "R6-SK-WIN1-10",
+   "R6-X-OVERLAP-01",
+   "R6-X-USAGE-03"
+  ],
+  "registry": [
+   "R6-279",
+   "R6-365",
+   "R6-373",
+   "R6-395",
+   "R6-418",
+   "R6-430"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "L19": {
+  "wave": "L",
+  "round": 2,
+  "worktree": "<work>/wt/L19",
+  "branch": "a6/L19",
+  "base": "",
+  "files": [
+   "clients/claude/phrases.json",
+   "clients/codex/phrases.json",
+   "clients/copilot/phrases.json",
+   "clients/opencode/phrases.json",
+   "core/rules/global.md",
+   "core/rules/tests.md",
+   "core/scripts/workflow.mjs",
+   "core/skills/finish-checklist/references/agent-review.md",
+   "core/skills/licensed-asset-sourcing/references/recipes.md",
+   "core/skills/playwright-e2e/SKILL.md",
+   "core/skills/skill-authoring/SKILL.md",
+   "core/skills/skill-authoring/evals/evals.json",
+   "core/skills/skill-authoring/references/tailoragents.md",
+   "core/skills/source-verified-research/SKILL.md",
+   "core/skills/source-verified-research/evals/evals.json",
+   "core/skills/teach-me/SKILL.md",
+   "core/skills/web-quality-audit/references/font-match-and-preview.md",
+   "core/skills/web-quality-audit/scripts/font-match.mjs"
+  ],
+  "findings": [
+   "R6-SK-WEB-11",
+   "R6-SK-WEB-20",
+   "R6-SK-WEB-21",
+   "R6-X-USAGE-01",
+   "R6-SK-WEB-19",
+   "R6-SK-WEB-09",
+   "R6-SK-WEB-16",
+   "R6-SK-WEB-22"
+  ],
+  "registry": [
+   "R6-380",
+   "R6-388",
+   "R6-389",
+   "R6-428",
+   "R6-387",
+   "R6-379",
+   "R6-384",
+   "R6-390"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L20": {
+  "wave": "L",
+  "round": 2,
+  "worktree": "<work>/wt/L20",
+  "branch": "a6/L20",
+  "base": "",
+  "files": [
+   ".claude/project/TailorAgents/SPEC.md",
+   "clients/claude/phrases.json",
+   "clients/codex/phrases.json",
+   "clients/copilot/phrases.json",
+   "clients/opencode/phrases.json",
+   "core/skills/worktree-item-pipeline/scripts/merge_item.sh",
+   "docs/CLIENT-FACTS.md",
+   "docs/MANUAL.md",
+   "docs/OPENCODE-FACTS.md",
+   "docs/PARITY.md",
+   "tests/config-parity.test.mjs",
+   "tests/render.test.mjs",
+   "tests/skills/skill-pipeline.test.mjs"
+  ],
+  "findings": [
+   "R6-C-AUD5C-04",
+   "R6-C-INST-10",
+   "R6-C-INST-09",
+   "R6-C-REPOPS-V3",
+   "R6-H-CLIENT-07",
+   "R6-S-PARITY-07",
+   "R6-S-PARITY-08",
+   "R6-S-TEXT-03",
+   "R6-SK-RUN1-12"
+  ],
+  "registry": [
+   "R6-144",
+   "R6-155",
+   "R6-154",
+   "R6-215",
+   "R6-237",
+   "R6-247",
+   "R6-248",
+   "R6-275",
+   "R6-364"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L21": {
+  "wave": "L",
+  "round": 2,
+  "worktree": "<work>/wt/L21",
+  "branch": "a6/L21",
+  "base": "",
+  "files": [
+   "clients/claude/repo/packs.json",
+   "core/skills/audit/SKILL.md",
+   "core/skills/estimate-deadline/evals/evals.json",
+   "core/skills/project-conventions/evals/evals.json",
+   "core/skills/project-docs/SKILL.md",
+   "core/skills/project-docs/evals/evals.json",
+   "core/skills/project-docs/references/catalog.md",
+   "core/skills/project-init/evals/evals.json",
+   "core/skills/project-requirements/evals/evals.json",
+   "core/skills/prompt-builder/evals/evals.json",
+   "core/skills/system-design/scripts/capacity.mjs",
+   "core/skills/task-decompose/evals/evals.json",
+   "tests/skills/capacity-script.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-PLAN-15",
+   "R6-SK-PLAN-09",
+   "R6-SK-PLAN-16",
+   "R6-SK-PLAN-17",
+   "R6-SK-QUAL1-03",
+   "R6-SK-QUAL1-12"
+  ],
+  "registry": [
+   "R6-319",
+   "R6-313",
+   "R6-320",
+   "R6-321",
+   "R6-322",
+   "R6-329"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L22": {
+  "wave": "L",
+  "round": 2,
+  "worktree": "<work>/wt/L22",
+  "branch": "a6/L22",
+  "base": "",
+  "files": [
+   ".agents/project/DESIGN.md",
+   "AGENTS.md",
+   "clients/opencode/files/hooks/guard-core.mjs",
+   "core/hooks/cc/pre-read.js",
+   "core/policy/shell-policy.json",
+   "core/scripts/heavy.mjs",
+   "core/skills/estimate-deadline/SKILL.md",
+   "tests/core/pre-bash.cases.json",
+   "tests/hooks/pre-read.test.mjs",
+   "tests/opencode/guard-core.test.mjs",
+   "tests/scripts/heavy.test.mjs",
+   "tests/shell-policy.test.mjs"
+  ],
+  "findings": [
+   "R6-C-AUD5B-08",
+   "R6-C-AUD5C-07",
+   "R6-C-AUD5B-01",
+   "R6-C-AUD5B-04",
+   "R6-C-AUD5C-01",
+   "R6-C-AUD5C-02",
+   "R6-C-AUD5C-06",
+   "R6-SK-PLAN-05"
+  ],
+  "registry": [
+   "R6-141",
+   "R6-147",
+   "R6-134",
+   "R6-137",
+   "R6-142",
+   "R6-143",
+   "R6-146",
+   "R6-310"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "L23": {
+  "wave": "L",
+  "round": 2,
+  "worktree": "<work>/wt/L23",
+  "branch": "a6/L23",
+  "base": "",
+  "files": [
+   "core/skills/maintainable-code/SKILL.md",
+   "core/skills/performance-engineering/scripts/compare.mjs",
+   "core/skills/performance-engineering/stacks.json",
+   "core/skills/security-audit/SKILL.md",
+   "tests/skills/performance-engineering.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-QUAL1-14",
+   "R6-SK-QUAL1-15",
+   "R6-SK-QUAL1-04",
+   "R6-SK-QUAL2-05",
+   "R6-SK-QUAL2-06",
+   "R6-SK-QUAL2-17"
+  ],
+  "registry": [
+   "R6-331",
+   "R6-332",
+   "R6-323",
+   "R6-336",
+   "R6-337",
+   "R6-348"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L24": {
+  "wave": "L",
+  "round": 2,
+  "worktree": "<work>/wt/L24",
+  "branch": "a6/L24",
+  "base": "",
+  "files": [
+   "install.ps1",
+   "installer/repos.ps1",
+   "tests/install/repos.test.mjs",
+   "tools/repo-git.mjs"
+  ],
+  "findings": [
+   "R6-C-REPOPS-04",
+   "R6-C-REPOPS-06",
+   "R6-C-REPOPS-08",
+   "R6-C-REPOPS-09",
+   "R6-C-REPOPS-12",
+   "R6-C-REPOPS-13",
+   "R6-C-REPOPS-15",
+   "R6-C-REPOPS-17"
+  ],
+  "registry": [
+   "R6-198",
+   "R6-200",
+   "R6-202",
+   "R6-203",
+   "R6-206",
+   "R6-207",
+   "R6-209",
+   "R6-211"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "L25": {
+  "wave": "L",
+  "round": 3,
+  "worktree": "<work>/wt/L25",
+  "branch": "a6/L25",
+  "base": "",
+  "files": [
+   "clients/claude/phrases.json",
+   "clients/codex/phrases.json",
+   "clients/copilot/phrases.json",
+   "clients/opencode/phrases.json",
+   "core/agents/finance-analyst.md",
+   "core/agents/implementer.md",
+   "core/agents/legal-reviewer.md",
+   "core/agents/media-maker.md",
+   "core/agents/planner.md",
+   "core/agents/releaser.md",
+   "core/agents/researcher.md",
+   "core/agents/reviewer.md",
+   "core/agents/security-reviewer.md",
+   "core/agents/tester.md",
+   "core/agents/writer.md",
+   "core/skills/source-verified-research/SKILL.md",
+   "tests/claude/config.test.mjs",
+   "tests/config-parity.test.mjs"
+  ],
+  "findings": [
+   "R6-H-BODY-08",
+   "R6-H-BODY-04",
+   "R6-H-BODY-06",
+   "R6-H-CLIENT-03",
+   "R6-H-BODY-09",
+   "R6-H-BODY-05",
+   "R6-SK-WEB-18",
+   "R6-H-BODY-02",
+   "R6-H-CLIENT-11"
+  ],
+  "registry": [
+   "R6-230",
+   "R6-226",
+   "R6-228",
+   "R6-234",
+   "R6-231",
+   "R6-227",
+   "R6-386",
+   "R6-224",
+   "R6-240"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L26": {
+  "wave": "L",
+  "round": 3,
+  "worktree": "<work>/wt/L26",
+  "branch": "a6/L26",
+  "base": "",
+  "files": [
+   "clients/claude/phrases.json",
+   "clients/codex/phrases.json",
+   "clients/copilot/phrases.json",
+   "clients/opencode/phrases.json",
+   "core/scripts/merge-keep-both.mjs",
+   "core/skills/dependency-upgrades/SKILL.md",
+   "core/skills/dependency-upgrades/evals/evals.json",
+   "core/skills/find-and-search/SKILL.md",
+   "core/skills/gated-ship/SKILL.md",
+   "core/skills/gated-ship/evals/evals.json",
+   "core/skills/gated-ship/reference.md",
+   "core/skills/gated-ship/references/ci-check.md",
+   "core/skills/gated-ship/references/ci-failed.md",
+   "core/skills/gated-ship/references/e2e-server.md",
+   "core/skills/gated-ship/references/gated-push.md",
+   "core/skills/gated-ship/references/land.md",
+   "core/skills/git-gh/SKILL.md",
+   "core/skills/git-gh/evals/evals.json",
+   "core/skills/git-history-ops/SKILL.md",
+   "core/skills/git-history-ops/references/undo-and-squash.md",
+   "tests/render-fresh/claude.paths.txt",
+   "tests/render-fresh/codex.paths.txt",
+   "tests/render-fresh/copilot.paths.txt",
+   "tests/render-fresh/opencode.paths.txt",
+   "tests/scripts/merge-keep-both.test.mjs",
+   "tests/skills/ci-scripts.test.mjs",
+   "tests/skills/gated-push.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-GIT-09",
+   "R6-X-USAGE-02",
+   "R6-SK-GIT-04",
+   "R6-SK-GIT-11",
+   "R6-SK-GIT-12",
+   "R6-SK-GIT-08",
+   "R6-SK-GIT-10"
+  ],
+  "registry": [
+   "R6-306",
+   "R6-429",
+   "R6-301",
+   "R6-308",
+   "R6-309",
+   "R6-305",
+   "R6-307"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L27": {
+  "wave": "L",
+  "round": 3,
+  "worktree": "<work>/wt/L27",
+  "branch": "a6/L27",
+  "base": "",
+  "files": [
+   "core/skills/licensed-asset-sourcing/SKILL.md",
+   "core/skills/lighthouse/SKILL.md",
+   "core/skills/playwright-e2e/SKILL.md",
+   "core/skills/project-requirements/SKILL.md",
+   "core/skills/visual-safe-deploy/SKILL.md",
+   "core/skills/visual-safe-deploy/scripts/browser.mjs",
+   "core/skills/web-quality-audit/scripts/browser.mjs",
+   "core/skills/web-quality-audit/scripts/contrast-scan.mjs",
+   "core/skills/web-quality-audit/scripts/heading-outline.mjs",
+   "core/skills/windows-agent-traps/SKILL.md",
+   "tests/skills/skill-scripts.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-DEPLOY-13",
+   "R6-X-OVERLAP-08",
+   "R6-SK-DEPLOY-12",
+   "R6-SK-DEPLOY-07",
+   "R6-SK-WEB-14",
+   "R6-SK-WEB-15",
+   "R6-SK-DEPLOY-10",
+   "R6-SK-DEPLOY-V1"
+  ],
+  "registry": [
+   "R6-288",
+   "R6-424",
+   "R6-287",
+   "R6-283",
+   "R6-382",
+   "R6-383",
+   "R6-285",
+   "R6-290"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L28": {
+  "wave": "L",
+  "round": 3,
+  "worktree": "<work>/wt/L28",
+  "branch": "a6/L28",
+  "base": "",
+  "files": [
+   "clients/claude/repo/packs.json",
+   "docs/MANUAL.md",
+   "tests/skills/orchestrator.test.mjs",
+   "tests/tools/install-repo.test.mjs",
+   "tools/install-repo.mjs",
+   "tools/repo-clients.mjs",
+   "tools/repo-settings.mjs",
+   "uninstall.ps1"
+  ],
+  "findings": [
+   "R6-C-ORG-17",
+   "R6-C-ORG-12",
+   "R6-C-REPOJS-09",
+   "R6-C-REPOJS-10",
+   "R6-C-REPOJS-11",
+   "R6-C-REPOJS-12",
+   "R6-C-REPOJS-13",
+   "R6-C-REPOJS-17",
+   "R6-C-REPOPS-03",
+   "R6-S-WIRED-02"
+  ],
+  "registry": [
+   "R6-182",
+   "R6-177",
+   "R6-188",
+   "R6-189",
+   "R6-190",
+   "R6-191",
+   "R6-192",
+   "R6-196",
+   "R6-197",
+   "R6-280"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "L29": {
+  "wave": "L",
+  "round": 3,
+  "worktree": "<work>/wt/L29",
+  "branch": "a6/L29",
+  "base": "",
+  "files": [
+   ".claude/project/README.md",
+   ".claude/project/tools/tasks.mjs",
+   "clients/opencode/files/commands/project-spec.md",
+   "clients/opencode/files/commands/project-task-list.md",
+   "core/hooks/cc/session-start.js",
+   "core/project/README.md",
+   "core/scripts/tasks.mjs",
+   "core/skills/clarify-form/scripts/open-decisions.mjs",
+   "core/skills/progress-report/scripts/progress.mjs",
+   "core/skills/project-spec/evals/evals.json",
+   "core/skills/project-task-list/SKILL.md",
+   "core/skills/project-task-list/evals/evals.json",
+   "core/skills/project-tasks/evals/evals.json",
+   "tests/core/tasks.test.mjs",
+   "tests/hooks/session-start.test.mjs",
+   "tests/opencode/config.test.mjs",
+   "tests/render-fresh/claude.paths.txt",
+   "tests/render-fresh/codex.paths.txt",
+   "tests/render-fresh/copilot.paths.txt",
+   "tests/render-fresh/opencode.paths.txt"
+  ],
+  "findings": [
+   "R6-C-TASKS-11",
+   "R6-C-TASKS-09",
+   "R6-C-TASKS-05",
+   "R6-C-TASKS-06",
+   "R6-C-TASKS-07",
+   "R6-S-TEXT-05",
+   "R6-C-TASKS-08",
+   "R6-C-TASKS-10",
+   "R6-C-TASKS-12"
+  ],
+  "registry": [
+   "R6-222",
+   "R6-220",
+   "R6-216",
+   "R6-217",
+   "R6-218",
+   "R6-277",
+   "R6-219",
+   "R6-221",
+   "R6-223"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "L30": {
+  "wave": "L",
+  "round": 3,
+  "worktree": "<work>/wt/L30",
+  "branch": "a6/L30",
+  "base": "",
+  "files": [
+   "core/skills/orient/references/map.md",
+   "core/skills/orient/scripts/map.mjs",
+   "core/skills/owner-report/SKILL.md",
+   "core/skills/owner-report/evals/evals.json",
+   "core/skills/owner-report/references/pictures-and-packs.md",
+   "core/skills/persona-roles/references/roles.md",
+   "core/skills/persona-roles/references/use-with-skills.md",
+   "core/skills/persona-users/references/use-with-skills.md",
+   "tests/render-fresh/claude.paths.txt",
+   "tests/render-fresh/codex.paths.txt",
+   "tests/render-fresh/copilot.paths.txt",
+   "tests/render-fresh/opencode.paths.txt",
+   "tests/skills/long-run-skills.test.mjs",
+   "tests/skills/orient-map.test.mjs",
+   "tests/skills/persona-skills.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-RUN2-02",
+   "R6-SK-RUN2-04",
+   "R6-SK-RUN2-08",
+   "R6-SK-RUN2-07",
+   "R6-X-GAPS-14",
+   "R6-SK-RUN2-10",
+   "R6-SK-RUN2-11",
+   "R6-SK-RUN2-03"
+  ],
+  "registry": [
+   "R6-370",
+   "R6-372",
+   "R6-375",
+   "R6-374",
+   "R6-417",
+   "R6-376",
+   "R6-377",
+   "R6-371"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L31": {
+  "wave": "L",
+  "round": 3,
+  "worktree": "<work>/wt/L31",
+  "branch": "a6/L31",
+  "base": "",
+  "files": [
+   "clients/claude/repo/packs.json",
+   "tests/support/rendered-clients.mjs",
+   "tests/tools/install-repo.test.mjs",
+   "tests/tools/repo-clients.test.mjs"
+  ],
+  "findings": [
+   "R6-C-REPOPS-V2",
+   "R6-S-TESTS-04",
+   "R6-S-TESTS-05",
+   "R6-S-TESTS-06",
+   "R6-S-TESTS-08",
+   "R6-SK-RUN2-12"
+  ],
+  "registry": [
+   "R6-214",
+   "R6-266",
+   "R6-267",
+   "R6-268",
+   "R6-270",
+   "R6-378"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L32": {
+  "wave": "L",
+  "round": 3,
+  "worktree": "<work>/wt/L32",
+  "branch": "a6/L32",
+  "base": "",
+  "files": [
+   "clients/claude/files/skills/workflow/references/models.md",
+   "core/scripts/workflow.mjs",
+   "core/skills/model-fit/SKILL.md",
+   "core/skills/workflow/SKILL.md",
+   "core/skills/workflow/evals/evals.json",
+   "core/skills/workflow/references/change-settings.md",
+   "docs/MANUAL.md",
+   "tests/core/workflow.test.mjs"
+  ],
+  "findings": [
+   "R6-C-MODEL-08",
+   "R6-C-MODEL-10",
+   "R6-C-MODEL-11",
+   "R6-C-MODEL-13",
+   "R6-C-MODEL-14",
+   "R6-C-MODEL-12"
+  ],
+  "registry": [
+   "R6-161",
+   "R6-163",
+   "R6-164",
+   "R6-166",
+   "R6-167",
+   "R6-165"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L33": {
+  "wave": "L",
+  "round": 3,
+  "worktree": "<work>/wt/L33",
+  "branch": "a6/L33",
+  "base": "",
+  "files": [
+   "core/rules/global.md",
+   "core/skills/fresh-pc-setup/SKILL.md",
+   "core/skills/fresh-pc-setup/evals/evals.json",
+   "core/skills/gate-and-ci-verdict/reference.md",
+   "core/skills/security-audit/SKILL.md",
+   "core/skills/workflow/references/tool-versions.md"
+  ],
+  "findings": [
+   "R6-SK-WIN2-04",
+   "R6-SK-WIN2-07",
+   "R6-SK-WIN2-08",
+   "R6-SK-WIN2-09",
+   "R6-X-GAPS-07",
+   "R6-X-GAPS-13"
+  ],
+  "registry": [
+   "R6-403",
+   "R6-406",
+   "R6-407",
+   "R6-408",
+   "R6-410",
+   "R6-416"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L34": {
+  "wave": "L",
+  "round": 3,
+  "worktree": "<work>/wt/L34",
+  "branch": "a6/L34",
+  "base": "",
+  "files": [
+   "core/hooks/cc/pre-bash.js",
+   "core/policy/shell-policy.json",
+   "tests/core/pre-bash.cases.json"
+  ],
+  "findings": [
+   "R6-S-POSIX-06",
+   "R6-S-POSIX-07",
+   "R6-S-PWSH-08",
+   "R6-S-PWSH-09",
+   "R6-S-PWSH-10",
+   "R6-S-PWSH-11",
+   "R6-S-PWSH-12"
+  ],
+  "registry": [
+   "R6-252",
+   "R6-253",
+   "R6-260",
+   "R6-261",
+   "R6-262",
+   "R6-263",
+   "R6-264"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "L35": {
+  "wave": "L",
+  "round": 4,
+  "worktree": "<work>/wt/L35",
+  "branch": "a6/L35",
+  "base": "",
+  "files": [
+   "clients/claude/files/hooks/cc/client.json",
+   "clients/claude/phrases.json",
+   "clients/claude/repo/cloud-hook.cjs",
+   "clients/codex/files/config.toml",
+   "clients/codex/files/hooks/cc/client.json",
+   "clients/copilot/files/hooks/cc/client.json",
+   "clients/copilot/phrases.json",
+   "clients/opencode/files/hooks/cc/client.json",
+   "clients/opencode/phrases.json",
+   "core/agents/security-reviewer.md",
+   "core/hooks/cc/post-edit-write.js",
+   "docs/CLIENT-FACTS.md",
+   "docs/MANUAL.md",
+   "docs/PARITY.md",
+   "tests/hooks/post-edit-write.test.mjs",
+   "tests/tools/install-repo.test.mjs",
+   "tests/tools/repo-clients.test.mjs",
+   "tools/repo-clients.mjs"
+  ],
+  "findings": [
+   "R6-H-CLIENT-05",
+   "R6-H-CLIENT-12",
+   "R6-S-FAILOPEN-05",
+   "R6-S-FAILOPEN-04",
+   "R6-S-PARITY-09",
+   "R6-S-PARITY-05",
+   "R6-S-PARITY-06"
+  ],
+  "registry": [
+   "R6-235",
+   "R6-241",
+   "R6-243",
+   "R6-242",
+   "R6-249",
+   "R6-245",
+   "R6-246"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "L36": {
+  "wave": "L",
+  "round": 4,
+  "worktree": "<work>/wt/L36",
+  "branch": "a6/L36",
+  "base": "",
+  "files": [
+   "core/agents/implementer.md",
+   "core/agents/tester.md",
+   "core/rules/global.md",
+   "core/skills/orchestrator/evals/evals.json",
+   "core/skills/orchestrator/org/music/10-business-research-technology-and-library.md",
+   "core/skills/orchestrator/org/software/16-software-documentation-and-developer-relations.md",
+   "core/skills/prompt-builder/references/agent-briefs.md",
+   "tests/tools/detect-packs.test.mjs",
+   "tools/detect-packs.mjs"
+  ],
+  "findings": [
+   "R6-C-ORG-11",
+   "R6-C-ORG-15",
+   "R6-C-ORG-16",
+   "R6-C-RELEASE-04",
+   "R6-H-CLIENT-09",
+   "R6-C-REPOJS-16",
+   "R6-X-GAPS-06"
+  ],
+  "registry": [
+   "R6-176",
+   "R6-180",
+   "R6-181",
+   "R6-185",
+   "R6-239",
+   "R6-195",
+   "R6-409"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "L37": {
+  "wave": "L",
+  "round": 4,
+  "worktree": "<work>/wt/L37",
+  "branch": "a6/L37",
+  "base": "",
+  "files": [
+   "README.md",
+   "core/skills/SKILLS-INDEX.md",
+   "core/skills/parallel-helpers/reference.md",
+   "core/skills/project-conventions/SKILL.md",
+   "core/skills/skill-authoring/SKILL.md",
+   "core/skills/windows-pc-diagnose/SKILL.md",
+   "core/skills/windows-pc-diagnose/references/slow-or-full.md",
+   "core/skills/windows-pc-diagnose/scripts/collect.ps1",
+   "core/skills/worktree-item-pipeline/references/recovery.md"
+  ],
+  "findings": [
+   "R6-X-GAPS-09",
+   "R6-X-OVERLAP-06",
+   "R6-X-SCRIPTS-06",
+   "R6-X-USAGE-V1"
+  ],
+  "registry": [
+   "R6-412",
+   "R6-422",
+   "R6-427",
+   "R6-431"
+  ],
+  "risky": true,
+  "note": ""
+ },
+ "L38": {
+  "wave": "L",
+  "round": 5,
+  "worktree": "<work>/wt/L38",
+  "branch": "a6/L38",
+  "base": "",
+  "files": [
+   "clients/claude/phrases.json",
+   "clients/codex/phrases.json",
+   "clients/copilot/phrases.json",
+   "clients/opencode/phrases.json",
+   "core/skills/clarify-form/scripts/open-decisions.mjs",
+   "core/skills/system-design/SKILL.md",
+   "core/skills/system-design/references/adr-template.md",
+   "core/skills/system-design/references/design-template.md",
+   "core/skills/task-decompose/SKILL.md",
+   "core/skills/tech-stack-architect/SKILL.md",
+   "core/skills/tech-stack-architect/references/evaluation-template.md",
+   "tests/repo.test.mjs",
+   "tests/skills/open-decisions.test.mjs"
+  ],
+  "findings": [
+   "R6-SK-PLAN-14",
+   "R6-SK-WIN2-06",
+   "R6-X-OVERLAP-03",
+   "R6-SK-PLAN-10",
+   "R6-SK-PLAN-11",
+   "R6-SK-PLAN-13",
+   "R6-SK-PLAN-07",
+   "R6-SK-PLAN-08",
+   "R6-X-OVERLAP-07",
+   "R6-SK-PLAN-12"
+  ],
+  "registry": [
+   "R6-318",
+   "R6-405",
+   "R6-419",
+   "R6-314",
+   "R6-315",
+   "R6-317",
+   "R6-311",
+   "R6-312",
+   "R6-423",
+   "R6-316"
+  ],
+  "risky": false,
+  "note": ""
+ },
+ "O01": {
+  "wave": "M",
+  "round": 3,
+  "worktree": "<work>/wt/O01",
+  "branch": "a6/O01",
+  "base": "",
+  "findings": [
+   "R6-C-AUD5B-07",
+   "R6-H-CLIENT-06",
+   "R6-H-CLIENT-08",
+   "R6-S-WIRED-03"
+  ],
+  "registry": [
+   "R6-140",
+   "R6-236",
+   "R6-238",
+   "R6-281"
+  ],
+  "risky": true,
+  "files": [
+   "clients/claude/files/settings.json",
+   "clients/claude/phrases.json",
+   "clients/opencode/files/opencode.json",
+   "clients/opencode/phrases.json",
+   "core/hooks/cc/secrets.js",
+   "docs/CLIENT-FACTS.md",
+   "docs/PARITY.md",
+   "tests/claude/config.test.mjs",
+   "tests/install/claude.test.mjs",
+   "tests/opencode/modes.test.mjs"
+  ],
+  "note": "Owner-approved changes (2027-01-02) to permission lists and native config values: change exactly what each finding names, nothing else in those lists."
+ }
+}

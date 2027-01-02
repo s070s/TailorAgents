@@ -1,0 +1,127 @@
+{
+ "batch": "M13",
+ "findings": [
+  {
+   "id": "R6-C-AUD5C-03",
+   "outcome": "fixed",
+   "commits": [
+    "land.mjs: a task list that both sides changed is built again after a clean merge too",
+    "land.mjs: after a clean merge a task list is committed and named as built again only when its content changed"
+   ],
+   "why": "mergeBaseIntoBranch returned at merge status 0, so a clean text merge of TASKS.md kept a wrong count. A merge commit whose two sides both changed a .agents/project folder with a tracked TASKS.md now runs tasks.mjs build and amends the merge commit; a failed build restores the folder and warns, and the gate decides. The rule for a manual rebase or merge stands in integrator-protocol.md step 2 and parallel-helpers step 3, not in worktree-item-pipeline/SKILL.md (coordinator note). After review: the built files are staged and compared with HEAD, so under core.autocrlf=true (CRLF checked out, LF written by the build) a merge that left the list as it was is no longer amended or reported.",
+   "tests": [
+    "tests/scripts/land.test.mjs: the generated task list is built again after a clean merge that changed it on both sides",
+    "tests/scripts/land.test.mjs: a clean merge with task changes on one side only is left as it is; a build that fails after it warns and the gate decides",
+    "tests/scripts/land.test.mjs: under core.autocrlf a clean merge that leaves the task list as it was reports nothing as built again"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "One node call more per landing in which both sides changed a project folder with a task list. The built list is amended into the merge commit (as on the conflict path) instead of a commit of its own.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-GIT-01",
+   "outcome": "fixed",
+   "commits": [
+    "gated-ship, land.mjs: a check whose exit code can hide a failure behind \";\", \"&\" or \"|| echo\" is refused",
+    "gated-push: a command in front of \";\" counts as one that cannot fail only when it is that one command, and \"|| cat\", \"|| tail\" and \"|| head\" hide a failure too"
+   ],
+   "why": "land.mjs now refuses such a --gate (exit 2, nothing changed) with unseenFailure of scripts/git-bash.mjs, the check heavy.mjs uses. gated-push.mjs has its own smaller check with the same limits, read as its step shell reads it (/bin/sh or cmd.exe), because a skill cannot import from scripts (Codex installs skills outside its config dir). &> is refused in gated-push: cmd.exe and a POSIX sh read it as & and then >, against the redirect limit of the finding, which holds for bash. --post is no check and is not looked at. After review: on /bin/sh the command in front of \";\" or a line break is harmless only when it is that one command (no \"&&\", \"||\" or substitution behind it, also a substitution inside double quotes or with parentheses of its own); \"|| cat|tail|head\" are refused as in land.mjs. A comparison over 102,139 generated lines finds none that gated-push accepts and unseenFailure refuses apart from redirected commands (allowed by the redirect limit of the finding) and \"$(\" in single quotes or behind a backslash (unseenFailure is stricter than the shell there).",
+   "tests": [
+    "tests/skills/gated-push.test.mjs: a check whose exit code can hide a failure is refused before anything runs, read as the step shell reads it",
+    "tests/scripts/land.test.mjs: a gate whose exit code can hide a failure is refused before anything changes"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "land.mjs --gate: refused now (was run): ';' or a line break behind which a command can fail unseen, a single '&' (also trailing, as in 'sleep 60 & true'), '|| echo|printf|true|:|cat|tail|head|exit 0' and groups of only those, outside quotes",
+    "gated-push.mjs on /bin/sh, --step/--chain part/--e2e: refused now: ';' or a line break outside if/for/while/until/case (also 'cd web; t', 't; exit $?', 'set -e; a; b', 'x=$(t); u'), a single '&' including '&>file', '|| echo|printf|true|:|exit 0' and groups that start with those and do not end in 'exit <n>'",
+    "gated-push.mjs on cmd.exe: refused now: a single '&' including '&>file', a line break, '|| echo|rem|type|ver|true|exit 0|exit /b 0'",
+    "Still accepted in both: '&&', '2>&1', '>&2', quoted or escaped separators, '|| <check>', '|| exit 1', '|| { echo x; exit 1; }'; on /bin/sh also a trailing ';', 'echo|export|set|unset|NAME=value' in front of ';', '|| exit 1; next'",
+    "gated-push.mjs on /bin/sh, refused now (was accepted): echo|printf|true|:|export|set|unset followed by \"&&\" or \"||\" and a \";\" or line break behind the list (e.g. \"export CI=1 && t; u\", \"echo start && t; echo done\", \"set -u && t<newline>u\")",
+    "gated-push.mjs on /bin/sh, refused now: a substitution in front of \";\" or a line break (\"export X=$(t); u\", \"echo $(t); u\", \"X=\\\"$(t)\\\"; u\", \"echo \\\"`t`\\\"; u\", also \"$((1+1))\"), and \"X=1&&t; u\"",
+    "gated-push.mjs on /bin/sh, refused now: \"|| cat\", \"|| tail\", \"|| head\" (and groups that start with them and do not end in \"exit <n>\")",
+    "Still accepted: \"echo start; t\", \"export CI=1; t\", \"CI=1; t\", \"echo '$(a)' \\\"\\\\$(b)\\\"; t\""
+   ],
+   "moved_rules": [],
+   "tradeoffs": "Test inputs changed because the old form is the defect: in land.test.mjs the background-program gate is now bash -c \"sleep 60 & true\"; in gated-push.test.mjs 'cd web; node check.mjs' and 'cd web 2>&1; node check.mjs' stay in the accepted list on Windows only, and 'cd web >out.txt & node check.mjs' left it (the & refusal is covered by the new test). gated-push is a little stricter than unseenFailure (a status saved and returned, set -e and a following 'exit 1' are refused); the message says to join with &&. The arithmetic $((...)) in front of \";\" counts as a substitution, as in land.mjs.",
+   "windows_checks": [
+    "tests/skills/gated-push.test.mjs on Windows: the cmd.exe forms of hidingSeparator did not run here"
+   ],
+   "options": []
+  },
+  {
+   "id": "R6-C-INST-02",
+   "outcome": "fixed",
+   "commits": [
+    "installer: codex and copilot get a plugin that Claude Code keeps off only when it is chosen by its own name"
+   ],
+   "why": "Install-SharedPlugin installed every chosen id and never read enabled. A plugin with enabled=false is now installed only when its own name is in Selection.chosen (-Optional or the menu), else one line says it was left out and how to name it. MANUAL.md says so.",
+   "tests": [
+    "tests/install/shared-plugins.test.mjs: shared plugins: one that Claude Code keeps off is installed only when chosen by its own name (needs pwsh, skipped here)",
+    "tests/install/shared-plugins.test.mjs: install codex,copilot: a group does not install a plugin that Claude Code keeps off, its own name does (dry run) (needs pwsh, skipped here)"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "-Set All and a kept group choice no longer install these plugins for Codex and Copilot; naming the plugin does. One already installed by an earlier run stays.",
+   "windows_checks": [
+    "changed without a Windows run: installer/common.ps1, run tests/install/shared-plugins.test.mjs, and install.ps1 -Clients codex,copilot -Optional gamedev -DryRun (expect 'left out: unity@...') and -Optional unity (expect the add line)"
+   ],
+   "options": []
+  },
+  {
+   "id": "R6-C-MODEL-03",
+   "outcome": "fixed",
+   "commits": [
+    "workflow.mjs: outside Claude Code the helper-model note names the reference that says what the step means"
+   ],
+   "why": "The helper-key note kept Claude Code's wording in every render. Where the session does not switch itself it now says 'every call of that helper follows this step: skill workflow, references/models.md'; Claude Code keeps the short note.",
+   "tests": [
+    "tests/core/workflow.test.mjs: model keys act in every client, each with its own way to switch the session"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "About 30 more characters in the line of Codex, Copilot and OpenCode sessions that set a helper key.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-H-BODY-01",
+   "outcome": "fixed",
+   "commits": [
+    "review-kind: login, secret, payment and upload code is its own risk group, and a reviewer asks for the security review",
+    "review-kind: login and sign-in files and folders are in the login, secrets and payments risk group"
+   ],
+   "why": "reviewer.md now adds a REQUEST line for the security-reviewer when such a change has no security review in its brief (worded to stand before a final verdict line). workflow.mjs has a risk group 'login, secrets and payments' (the auth, secret and permission words plus payment, billing, upload as words and folders), so under review=sized such a change is never a self-review. change-settings.md names the new paths. After review: the group has the login words (login, logins, logon, signin), the names that split into \"sign in\" or \"log in\" (SignInForm.tsx, sign-in.ts) and the folders login/, logins/, logon/, log-in/, signin/, sign-in/, sign_in/, so a login change outside auth/ is no self-review and change-settings.md is true.",
+   "tests": [
+    "tests/core/workflow.test.mjs: review-kind: src/checkout/payment.ts is a risky path (login, secrets and payments) and the other rows of that label",
+    "tests/core/workflow.test.mjs: review-kind: src/login.ts, src/LoginForm.tsx, src/login/form.ts, src/signin.ts, src/SignInForm.tsx and app/sign-in/page.tsx are risky paths (login, secrets and payments)",
+    "tests/core/workflow.test.mjs: review-kind: a file name that only holds a risky word inside another word is not risky (src/assignIn.js added)"
+   ],
+   "red_first": true,
+   "verdict_changes": [
+    "review-kind under review=sized: payment, payments, billing, upload, uploads as file-name words and payments?/, billing/, uploads?/ folders: self -> agent",
+    "review-kind label of auth, secret, token, permission and security paths: 'guard and hook code' -> 'login, secrets and payments' (kind unchanged)",
+    "review-kind under review=sized: login, logins, logon, signin as file-name words, \"sign in\" and \"log in\" as two words, and login/, logins/, logon/, log-in/, signin/, sign-in/, sign_in/ folders: self -> agent"
+   ],
+   "moved_rules": [],
+   "tradeoffs": "About 190 bytes in the reviewer body (per review, not every session); one more agent review for small payment or upload changes (the review key turns it off). The legal-reviewer has no such line (the finding's better fix names the security-reviewer only); an automatic second review stays an owner question. 14 tests of the risky-path table carry the new label in their names, so gate-compare lists the old names as missing.",
+   "windows_checks": [],
+   "options": []
+  }
+ ],
+ "changed_skills": [
+  "gated-ship",
+  "parallel-helpers",
+  "worktree-item-pipeline",
+  "workflow"
+ ],
+ "needs_files": [
+  "core/skills/parallel-helpers/SKILL.md (step 3: the build after a clean merge, as the coordinator note asks)",
+  "core/agents/reviewer.md (the REQUEST line of R6-H-BODY-01; another batch may change the same paragraph for R6-H-BODY-07)"
+ ],
+ "notes": "Scoped runs: M13-5 (gated-push, land) GATE PASSED. M13-9 (workflow, repo, isolation static, rule-size, codex budget): the only failures are repo.test git ls-files 'dubious ownership' in the sandbox (repo.test run alone with safe.directory, M13-10: 80 pass, 0 fail, 1 skip), and the 14 'missing' names are the relabelled risky-path rows. Scorecard: no every-session number grew. Fix round: every must and should issue of both reviews was right and is fixed in three new commits. Red first on a snapshot without the fixes (M13-fr-red: the six login rows, the autocrlf case and the gated-push refusal test of all four clients fail), green after (M13-fr-green: 104 pass). Scoped run M13-fr-scoped (gated-push, land, workflow, isolation static): 561 pass, 2 skip, 7 fail, all 7 failing at the base too; gate-compare with the 14 relabelled rows mapped: GATE PASSED. repo.test (M13-fr-repo, with safe.directory): 80 pass, 0 fail, 1 skip."
+}

@@ -1,0 +1,39 @@
+{
+ "batch": "M09",
+ "round": "r1",
+ "verdict": "changes",
+ "issues": [
+  {
+   "finding": "R6-SK-QUAL1-07",
+   "severity": "must",
+   "place": "core/skills/wired-one-end-hunter/scripts/pair_scan.py:120",
+   "problem": "The --root folder in front of a --tests value is dropped only when the value is an absolute path. With a relative root, the form of the finding's scenario (<root>/tests) still loses the TEST-ONLY row, although the header (line 11) says without a limit that the --root folder in front is dropped. The new test uses only absolute roots, so it does not see this.",
+   "proof": "Trial M09r1-trial (logs/M09r1-trial.log), one producer in pkg/main.ts and the only listener in pkg/tests/t.ts: \"--root repo --tests repo/pkg/tests\", \"--root ./repo --tests ./repo/pkg/tests\", \"--root repo --tests repo/pkg/tests/*.ts\" and \"--root .. --tests ../pkg/tests\" all print \"matches no scanned file\" and \"nothing one-ended found (2 files scanned); 0 test files\". The same folders with absolute paths, and \"--tests pkg/tests\", give TEST-ONLY-CONSUMER k.",
+   "change": "In tests_value also drop the root as it was given: after the absolute check, compare the normalised value with posixpath.normpath(root with forward slashes) + \"/\" (not for root \".\"), with fold_name as now. Add a relative root (run in the parent folder: --root <name> --tests <name>/pkg/tests, and a \"..\" root) to the new test."
+  },
+  {
+   "finding": "R6-SK-QUAL1-05",
+   "severity": "must",
+   "place": "core/skills/finish-checklist/SKILL.md:19",
+   "problem": "Step 8 puts the push gate before the push review (\"First test_gate=push (the whole suite on the exact tree) and the push review\"), and its rule for later fixes repeats only step 7. A fix from the push review is then pushed without the gate having run on that tree. gated-ship step 1 has the opposite order, so the two skills contradict each other in a list whose purpose is the right order.",
+   "proof": "gated-ship/SKILL.md step 1: \"One reviewer pass over that range ..., every finding fixed and committed, then the gate\". change-settings.md, test_gate push: \"the whole suite passes on the exact tree before every push\". With \"set test_gate=push\" alone (the example of workflow/SKILL.md; test_end stays off, review_push stays agent) step 7 is empty, so \"then step 7 again\" runs nothing after the review fix.",
+   "change": "Turn the order round in step 8: first the push review (review_push; review_at=push with its --base; review=off: none), its findings fixed and committed (test_end=on: step 7 again), then test_gate=push on that exact tree, then the push; review and gate run once here also with push=never. Keep the --base string as it is (workflow.test.mjs pins it)."
+  },
+  {
+   "finding": "R6-SK-QUAL2-01",
+   "severity": "should",
+   "place": "core/skills/gate-and-ci-verdict/scripts/verdict.sh:27",
+   "problem": "Two kinds of run that did work, and passed before this change, now fail with \"0 tests ran\": a cargo bench run (cargo counts benchmarks as \"measured\", so passed is 0), and a go run whose lines carry a task runner's prefix (the zero pattern matches anywhere in the line, the new positive go pattern only at its start).",
+   "proof": "Trial M09r1-trial: \"test result: ok. 0 passed; 0 failed; 0 ignored; 1 measured; 0 filtered out\" -> VERDICT FAIL. \"api:test: ?   a [no test files]\" plus \"api:test: ok  b 1.234s\" -> VERDICT FAIL; the same two lines without the prefix -> PASS. At the base neither \"0 passed;\" nor \"[no test files]\" was in ZERO_TESTS_RE, so both logs passed.",
+   "change": "Add a positive form for cargo benchmarks (\"[1-9][0-9]* measured;\") and let the go \"ok\" form start after the line start or after a prefix that ends in white space. Add both logs to the passing cases of the new test."
+  },
+  {
+   "finding": "R6-SK-QUAL1-02",
+   "severity": "should",
+   "place": "core/skills/security-audit/SKILL.md:14",
+   "problem": "The new stop line ends a check-only request before the report step, and with it drops that step's duty to name the scanners (code-health: the tools) that could not run. A check in which a scanner was missing then reads as a clean one.",
+   "proof": "security-audit: \"after this step report the counts and the findings by path:line and stop\"; only step 7 says \"and the scanners that could not run\". code-health/SKILL.md:18 has the same form (\"report the counts and the findings by path:line and stop\"); only its step 7 says \"and the tools that could not run with the reason\".",
+   "change": "In both stop lines: \"report the counts, the findings by path:line and the scanners (code-health: tools) that could not run, and stop\"."
+  }
+ ]
+}

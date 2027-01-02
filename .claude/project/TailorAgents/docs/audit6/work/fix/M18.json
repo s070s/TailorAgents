@@ -1,0 +1,34 @@
+{
+  "batch": "M18",
+  "findings": [
+    {
+      "id": "R6-SK-WEB-01",
+      "outcome": "fixed",
+      "commits": ["web-quality-audit: preview-css fails and says MISSING CSS when a stylesheet of another host was blocked, and --allow-hosts adds to the font hosts"],
+      "why": "preview-css keeps the map guardContext returns, prints reportBlocked for the page's own files and exits 1 on missing CSS, also on the 'no visible element matches' exit. --allow-hosts now adds to the two Google Fonts hosts. Both command lines in the docs name the option. The blocked map is snapshotted before the preview CSS is added, so an @import of that CSS keeps its note and exit 0, as the existing test expects.",
+      "tests": ["tests/skills/skill-scripts.test.mjs: preview-css names the CSS of another host it did not load and fails, and --allow-hosts adds that host to the font hosts"],
+      "red_first": true,
+      "verdict_changes": [],
+      "moved_rules": [],
+      "tradeoffs": "About 30 characters added to one command line in each of two reference files that are opened on demand.",
+      "windows_checks": [],
+      "options": []
+    },
+    {
+      "id": "R6-SK-WEB-05",
+      "outcome": "fixed",
+      "commits": ["web-quality-audit: preview-css --find-variable lists root variables inside @layer, @media, @supports, nesting and @import, and counts the sheets it cannot read"],
+      "why": "The rule loop now goes into grouping rules, nested blocks and imported sheets, and tests each selector with document.documentElement.matches in place of the ':root|html' text pattern, so a theme class on the root element is found. The computed value decides whether a variable holds. Unreadable sheets of other hosts are counted in the output (fonts.googleapis.com not counted: it holds no variables).",
+      "tests": ["tests/skills/skill-scripts.test.mjs: preview-css --find-variable lists the variables of the root element also inside grouping rules, nesting and @import, and counts the sheets of other hosts it cannot read"],
+      "red_first": true,
+      "verdict_changes": [],
+      "moved_rules": [],
+      "tradeoffs": "",
+      "windows_checks": [],
+      "options": []
+    }
+  ],
+  "changed_skills": ["web-quality-audit", "client-content-guard"],
+  "needs_files": [],
+  "notes": "Scoped run M18-2 (skill-scripts and repo tests, final tree): all preview-css tests pass; its 4 gated failures and 1 formerly skipped one are tests/repo.test.mjs stopped by git 'dubious ownership' of the copied worktree (harness). Rerun M18-3 of tests/repo.test.mjs with safe.directory set: 80 pass, 0 fail, 1 skipped. The 8 other failures of M18-2 (verdict.sh tests) are not in the gate set."
+}
