@@ -7,7 +7,8 @@
 // Refuses a drive root, the home folder or any folder above it (the Users folder), the Windows, Program Files and
 // ProgramData folders, the temp folder and this client's folder in it, the user's main folders (MAIN_FOLDER_NAMES, also
 // below OneDrive, and the config dir; folders inside these may go), a folder holding the current directory, a main repo checkout (a folder with a .git
-// directory; worktrees have a .git file and stay removable) and a .git folder itself, also when the path reaches it
+// directory, unless it lies inside the temp folder, where clones are throw-away; worktrees have a .git file and stay
+// removable) and a .git folder itself, also when the path reaches it
 // through a link, a short (8.3) name or a subst drive. Refuses a folder with a git repository (a main checkout or a
 // bare one) anywhere in it too, before it unlinks anything, and names them; only --allow-repos lets those go, or a
 // --path inside the temp folder, where sessions make throw-away clones.
@@ -166,7 +167,7 @@ export function refusal(full) {
   if (mainRefusal) return mainRefusal;
   if (isAtOrAbove(full, process.cwd())) return "it holds the current directory; cd out first";
   if (isDotGit(full) || isDotGit(realPath(full))) return "the .git folder of a repo";
-  try { if (lstatSync(join(full, ".git")).isDirectory()) return "a main repo checkout (.git directory)"; } catch { /* no .git */ }
+  try { if (lstatSync(join(full, ".git")).isDirectory() && !isInsideTemp(full)) return "a main repo checkout (.git directory)"; } catch { /* no .git */ }
   return null;
 }
 

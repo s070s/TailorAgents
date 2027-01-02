@@ -302,6 +302,21 @@ syncBuiltinESMExports();
     }
   });
 
+  test('remove-folder.mjs deletes a throw-away clone in the temp folder that is named directly, but not its .git folder', () => {
+    const temp = makeFolder('rf-clone-temp');
+    const source = makeRepo('rf-clone-source');
+    const clone = path.join(temp, 'lib');
+    git(source, 'clone', '-q', source, clone);
+    const gitFolder = runRemoveFolder(path.join(clone, '.git'), undefined, { temp });
+    assert.equal(gitFolder.code, 1, gitFolder.output);
+    assert.match(gitFolder.output, /\.git folder of a repo/);
+    const result = runRemoveFolder(clone, undefined, { temp });
+    assert.equal(result.code, 0, result.output);
+    assert.match(result.output, /^deleted .*with 1 git repository/m);
+    assert.ok(!fs.existsSync(clone), 'the clone is still there');
+    assert.ok(fs.existsSync(path.join(source, 'base.txt')), 'the source lost files');
+  });
+
   // Asked of the exported refusal(), never of a run that could delete: the only --path given is a folder that is gone.
   test('remove-folder.mjs refuses a drive root', () => {
     const roots = [path.parse(testDir).root, ...(process.platform === 'win32' ? ['Q:\\'] : [])]; // Q: holds neither the home nor a system folder

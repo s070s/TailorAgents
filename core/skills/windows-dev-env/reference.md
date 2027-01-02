@@ -48,7 +48,7 @@ Remove a junction before deleting the worktree: `scripts/remove-folder.mjs --pat
    delete; long paths are emptied by mirroring; locks are reported with the likely holder. It refuses a drive root, the
    home folder (and the Users folder), the Windows, Program Files and ProgramData folders, `%TEMP%` and this client's
    folder in it, Desktop, Documents, Downloads, Pictures, Music, Videos, AppData (Local, Roaming), OneDrive and those
-   folders in it, `.ssh`, `.gnupg` and the config dir (folders inside all of these may go), a main repo checkout, a `.git`
+   folders in it, `.ssh`, `.gnupg` and the config dir (folders inside all of these may go), a main repo checkout (not a clone inside `%TEMP%`), a `.git`
    folder and a folder holding the cwd; exit 1 = something refused or still there. It also refuses a folder with git repos
    anywhere in it and names them (not inside `%TEMP%`, where clones are throw-away). A single file goes only inside
    `%TEMP%`; elsewhere `rm` / `Remove-Item` with its ask.
