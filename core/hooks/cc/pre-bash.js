@@ -6045,11 +6045,14 @@ function credentialsPrinted(command, name, args, words, start, context) {
   return CODE_INTERPRETERS.has(name) ? credentialsInCode(name, args, command) : credentialsOfProgram(name, args);
 }
 
-// jq .State.Status, jq '.[0].Name', jq '.data | keys': one path that names no secret, or names only
+// jq .State.Status, jq '.[0].Name', jq '.data | keys': one path that names no secret and ends above none, or names only
 const PLAIN_JSON_PATH = /^(?:\.?\[\d*\])*(?:\.[\w-]+(?:\[\d*\])*)+$/;
 const SECRET_JSON_PATH = /secret|passw|token|credential|payload|data|\benv\b|environment|\.config$|^(?:\.?\[\d*\])*\.value$/i;
-const picksNoSecret = filter => /\|\s*keys$/.test(filter)
-  || (PLAIN_JSON_PATH.test(filter) && !SECRET_JSON_PATH.test(filter) && !filter.split(/[.[\]]+/).some(lib.secrets.namesCredential));
+// A path that ends above secrets and so prints them: a compose service, the items of a list, the metadata of an object and
+// its annotations (kubectl's last-applied one holds the data of a secret), every key.
+const PARENT_OF_SECRETS = /(?:^|\.)(?:services(?:\[[^\]]*\]|\.[\w-]+(?:\[[^\]]*\])*)?|items(?:\[[^\]]*\]?)*|metadata(?:\[[^\]]*\]?)*|annotations(?![\w-]).*|\*)$/i;
+const picksNoSecret = filter => /\|\s*keys$/.test(filter) || (PLAIN_JSON_PATH.test(filter) && !SECRET_JSON_PATH.test(filter)
+  && !PARENT_OF_SECRETS.test(filter) && !filter.split(/[.[\]]+/).some(lib.secrets.namesCredential));
 
 // Commands of other programs whose output is a secret or holds one: the words that must follow the program in this order, flags
 // and their values between them left out, and the credentials it then prints, from the arguments after those words ('rest') and all of them.
@@ -6063,7 +6066,7 @@ const CREDENTIAL_OUTPUTS = [
   { program: 'docker', words: ['inspect'], printed: rest => printedByInspect(rest) },
   { program: 'docker', words: ['container', 'inspect'], printed: rest => printedByInspect(rest) },
   { program: 'kubectl', words: ['exec'], printed: rest => (rest.includes('--') ? environmentPrinted(rest.slice(rest.indexOf('--') + 1)) : []) },
-  { program: 'kubectl', words: ['get', /^(?:[\w.,]+,)?secrets?(?:[/,].*)?$/], printed: (rest, args) => (showsSecretData(outputFormat(args)) ? ALL_NAMES() : []) },
+  { program: 'kubectl', words: ['get', /^(?:[\w.,]+,)?secrets?(?:[/,].*)?$/], printed: (rest, args) => ([outputFormat(args), flagValue(args, '--template')].some(showsSecretData) ? ALL_NAMES() : []) },
   { program: 'kubectl', words: ['config', 'view'], printed: (rest, args) => (args.includes('--raw') ? ONE_VALUE() : []) },
   { program: 'az', words: ['keyvault', 'secret', 'show'], printed: (rest, args) => (/^(?!.*value).+/i.test(flagValue(args, '--query')) ? [] : ONE_VALUE()) },
   { program: 'terraform', words: ['output'], printed: (rest, args) => {
@@ -6127,15 +6130,28 @@ function environmentPrinted(words) {
 // docker inspect prints a container's variables, unless --format picks something else.
 function printedByInspect(rest) {
   const format = flagValue(rest, '--format') || flagValue(rest, '-f');
-  return format === '' || /\bEnv\b|(?:json\s+|\{\{\s*)\.(?:Config)?\s*\}/i.test(format) ? ALL_NAMES() : [];
+  // (the format json is the whole object, and .Config with no member after it holds the variables)
+  const isShown = format === '' || format === 'json' || /\bEnv\b|\.(?:Container)?Config(?![.\w])/i.test(format) || printsWholeValue(format);
+  return isShown ? ALL_NAMES() : [];
 }
+
+// True when a Go or jsonpath template prints the value it stands on as a whole: {{.}}, {{json .}}, {{printf "%v" .}}, {@}.
+const printsWholeValue = format => (format.match(/\{\{?[\s\S]*?\}\}?/g) || []).some(action => /(?<=[\s{(|-])[.@$](?=[\s})|-])/.test(action));
 
 function outputFormat(args) {
   const glued = args.map(arg => /^(?:-o=?|--output=)(.+)$/.exec(arg)?.[1]).find(Boolean);
   return glued || flagValue(args, '-o') || flagValue(args, '--output');
 }
 
-const showsSecretData = format => /^(?:json|yaml|.*-file\b.*)$/.test(format) || /\bdata\b|stringData|\{\s*[.@$]?\s*\}/.test(format);
+// A kubectl output format that shows a secret's data: the whole object, its data, or a template (jsonpath, go-template,
+// custom-columns) with a path that ends above it.
+function showsSecretData(format) {
+  if (/^(?:json|yaml|.*-file\b.*)$/.test(format) || /\bdata\b|stringData|\{\s*[.@$]?\s*\}/.test(format) || printsWholeValue(format)) return true;
+  // (a template's paths stand in its braces, its strings are printed text; range only walks a list, [?( )] only picks)
+  const paths = /^custom-columns=/.test(format) ? format
+    : (format.replace(/"(?:\\.|[^"\\])*"/g, ' ').replace(/\{\{?-?\s*range\b[^{}]*\}\}?/g, '').match(/\{[^{}]*\}?/g) || []).join(' ');
+  return (paths.replace(/\[\?\([^)]*\)\]/g, '[*]').match(/[\w$@.*\\/[\]-]+/g) || []).some(path => PARENT_OF_SECRETS.test(path));
+}
 
 // True when a search prints more than the lines that match: those around them (-A2, -C1, grep -3, --context) or every
 // line (--passthru). Which credentials stand there is not known.
