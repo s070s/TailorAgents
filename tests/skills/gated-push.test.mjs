@@ -169,7 +169,10 @@ describeEachClient(ALL_CLIENTS, target => {
     const isCmd = process.platform === 'win32';
     const hidden = [`${FAILING_STEP} & ${PASSING_STEP}`, `${FAILING_STEP} || echo failed`, `${FAILING_STEP} ||exit 0`, `${FAILING_STEP} || (echo failed)`,
       `${FAILING_STEP} &> out.txt`, `${FAILING_STEP}\n${PASSING_STEP}`, ...(isCmd ? [`${FAILING_STEP} || rem`] : [`${FAILING_STEP}; ${PASSING_STEP}`,
-        `${FAILING_STEP} || true`, `${FAILING_STEP} || :`, `${FAILING_STEP} || { echo failed; }`, `cd web; ${PASSING_STEP}`, `part=$(${FAILING_STEP}); ${PASSING_STEP}`, `if true; then ${PASSING_STEP}; fi; ${PASSING_STEP}`])];
+        `${FAILING_STEP} || true`, `${FAILING_STEP} || :`, `${FAILING_STEP} || { echo failed; }`, `cd web; ${PASSING_STEP}`, `part=$(${FAILING_STEP}); ${PASSING_STEP}`, `if true; then ${PASSING_STEP}; fi; ${PASSING_STEP}`,
+        // behind a command that cannot fail by itself stands one that can
+        `export CI=1 && ${FAILING_STEP}; ${PASSING_STEP}`, `echo start && ${FAILING_STEP}; echo done`, `set -u && ${FAILING_STEP}\n${PASSING_STEP}`,
+        `export part=$(exit 3); ${PASSING_STEP}`, `export part="$(exit 3)"; ${PASSING_STEP}`, `part=1&&false; ${PASSING_STEP}`, `${FAILING_STEP} || cat out.txt`])];
     for (const checks of [...hidden.map(step => ['--step', step]), ['--chain', `${PASSING_STEP} && ${hidden[0]}`], ['--chain', PASSING_STEP, '--e2e', hidden[1]]]) {
       const run = gatedPush(fixture, ['--dry-run', ...checks]);
       assert.equal(run.status, 2, checks.join(' ') + run.stdout + run.stderr);
@@ -180,7 +183,8 @@ describeEachClient(ALL_CLIENTS, target => {
       `${PASSING_STEP} || exit 1`, `${FAILING_STEP} || ${PASSING_STEP}`, ...(isCmd ? ['echo a^&b', `${PASSING_STEP} &&^\n${PASSING_STEP}`] : [
         `node -e 'process.exit(0); //a;b'`, 'echo a\\;b', `${PASSING_STEP};`, `echo start; ${PASSING_STEP}`, `export CI=1; ${PASSING_STEP}`,
         `CI=1; ${PASSING_STEP}`, `if true; then ${PASSING_STEP}; fi`, `for part in a b; do ${PASSING_STEP}; done`, `${PASSING_STEP} || exit 1; ${PASSING_STEP}`,
-        `${PASSING_STEP} || { echo failed; exit 1; }`, `${PASSING_STEP} &&\n${PASSING_STEP}`, `${PASSING_STEP} # old; new & more`])];
+        `${PASSING_STEP} || { echo failed; exit 1; }`, `${PASSING_STEP} &&\n${PASSING_STEP}`, `${PASSING_STEP} # old; new & more`,
+        `echo '$(a)' "\\$(b)"; ${PASSING_STEP}`])];
     for (const step of shown) {
       const run = gatedPush(fixture, ['--dry-run', '--step', step]);
       assert.equal(run.status, 0, `${step}: ${run.stdout}${run.stderr}`);

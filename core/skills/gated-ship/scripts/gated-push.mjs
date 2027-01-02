@@ -90,11 +90,12 @@ function hasPipe(command) {
 // What after "||" ends with 0 whatever failed before it, per shell; a group that ends in "exit <n>" after a failure is a check.
 const SWALLOWER = {
   cmd: /\|\|\s*\(?\s*(?:echo|rem|type|ver|true|exit(?:\s+\/b)?\s+0)(?![\w-])/i,
-  sh: /\|\|\s*[({\s]*(?:echo|printf|true|:|exit\s+0)(?![\w./-])/,
+  sh: /\|\|\s*[({\s]*(?:echo|printf|true|:|cat|tail|head|exit\s+0)(?![\w./-])/,
 };
 const FAILING_GROUP = /\|\|\s*(?:\{[^{}]*?[;\n]\s*exit\s+[1-9]\d*\s*;?\s*\}|\([^()]*?[;&\n]\s*exit(?:\s+\/b)?\s+[1-9]\d*\s*\))/gi;
-// a segment in front of a ";" whose failure loses nothing
-const CANNOT_FAIL = /^\s*(?:(?:echo|printf|true|:|export|set|unset)(?![\w./-])|(?:\w+=[^\s`]*\s*)+$)/;
+// A segment in front of a ";" whose failure loses nothing: as a whole one command that does not fail by itself, or
+// assignments only, with no "&&", "||" or substitution (a backtick) behind it.
+const CANNOT_FAIL = /^\s*(?:(?:echo|printf|true|:|export|set|unset)(?![\w./-])[^&|`]*|(?:\w+=[^\s`&|]*(?:\s+|$))+)$/;
 // ";", a line break and the words that open and close an if, for, while, until or case block
 const SH_SEPARATORS = /[;\n]|(?<=(?:^|[;&|({\n]|\b(?:then|do|else)\b)\s*)(?:if|for|while|until|case)(?![\w-])|(?<=(?:^|[;&|)\n])\s*)(?:fi|done|esac)(?![\w-])/g;
 
@@ -109,7 +110,12 @@ function separatorsOnly(command, isCmd) {
       if (!quote) bare += command[index + 1] === "\n" ? " " : "q";
       index++; continue;
     }
-    if (quote) { if (char === quote) quote = null; continue; }
+    if (quote) {
+      // a substitution in double quotes runs too: it leaves its mark, as one outside quotes does
+      if (!isCmd && quote === '"' && (char === "`" || command.startsWith("$(", index))) bare += "`";
+      if (char === quote) quote = null;
+      continue;
+    }
     if (char === '"' || (char === "'" && !isCmd)) { quote = char; bare += "q"; continue; }
     if (!isCmd && char === "#" && /(?:^|[\s;&|()])$/.test(bare)) {
       const lineEnd = command.indexOf("\n", index);
@@ -119,6 +125,8 @@ function separatorsOnly(command, isCmd) {
   }
   // a backtick stands for what a $(...) held: its failure is lost behind an assignment
   for (let before = ""; before !== bare;) { before = bare; bare = bare.replace(/\$\([^()]*\)/g, "`"); }
+  // one with parentheses of its own inside is still there
+  bare = bare.replace(/\$\(/g, "`");
   // "&>" is no redirect for cmd.exe or a POSIX sh: they read "&" and then ">"
   return bare.replace(/\d*[<>]&\s*(?:\d+|-)?|\d*>\||\d*>>?|</g, " ");
 }
