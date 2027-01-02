@@ -6,16 +6,16 @@ The inputs and tools of audit 6, kept so that another session can go on with the
 
 | Placeholder | Meaning |
 |---|---|
-| `<work>` | the scratch folder the tools run in (a copy of this folder) |
-| `<repo>` | the checkout of TailorAgents |
-| `<trial>` | the mount point the test wrapper uses inside its private namespace (any unused path) |
-| `<scratch>`, `<home>`, `<tmp>`, `<session files>` | other folders of the first session; only found in logs and results |
+| `@@WORK@@` | the scratch folder the tools run in (a copy of this folder) |
+| `@@REPO@@` | the checkout of TailorAgents |
+| `@@TRIAL@@` | the mount point the test wrapper uses inside its private namespace (any unused path) |
+| `@@SCRATCH@@`, `@@HOME@@`, `@@TMP@@`, `@@SESSION@@` | other folders of the first session; only found in logs and results |
 
 ## Go on in a new session (Linux)
 
-1. Copy this folder to a scratch folder outside the repo and fill the placeholders: `grep -rl '<work>\|<repo>\|<trial>' . | xargs sed -i "s#<work>#$PWD#g; s#<repo>#/path/to/TailorAgents#g; s#<trial>#$TRIAL#g"` (`TRIAL` = an unused path, for example a new folder under `/mnt`).
+1. Copy this folder to a scratch folder outside the repo and fill the placeholders: `grep -rl '@@WORK@@\|@@REPO@@\|@@TRIAL@@' . | xargs sed -i "s#@@WORK@@#$PWD#g; s#@@REPO@@#/path/to/TailorAgents#g; s#@@TRIAL@@#$TRIAL#g"` (`TRIAL` = an unused path, for example a new folder under `/mnt`).
 2. `tools/a6-test.sh` is the only way tests ran (clean environment, Node 24, scratch home). `baseline.json` is the gate set: the tests that passed twice at `e0fc6a5` in the first session's container. On another machine build a new one with two runs (`tools/baseline.mjs`).
-3. Open work per batch: `node tools/ready.mjs <running batch ids>` lists the batches that share no code file with an open earlier batch. `node tools/start.mjs <ids>` makes one git worktree per batch and prints the arguments for `fix-round.workflow.js`.
+3. Open work per batch: `node tools/ready.mjs <running batch ids>` lists the batches that share no code file with an open earlier batch. `node tools/start.mjs <ids>` makes one git worktree per batch and prints the arguments for `fix-round.workflow.js.txt`.
 4. Each batch: the fix agent reads `briefs/FIX.md` and `node tools/batch.mjs <id>` (the findings with the verifier's better fix and the coordinator's note), a reviewer reads `briefs/REVIEW.md`, a repair reads `briefs/FIXROUND.md`. Batches that touch guards, adapters, the repo launcher or PowerShell get a second reviewer.
 5. Landing: `tools/peek.sh <id>` (dry run), `node tools/land.mjs <id>` (cherry-pick onto the work branch), then `node tools/state.mjs`, `node tools/registry.mjs --write`, `node tools/fixes-md.mjs` and `tasks.mjs set`.
 6. Before a push: `tools/gate.sh <commit> <name> <last pushed commit>`.
@@ -31,7 +31,7 @@ The inputs and tools of audit 6, kept so that another session can go on with the
 | `followups.json` | small leftovers a batch could not make because the file was outside its list |
 | `seeds-round2.md` | seeds for audit round 2 |
 | `accepted.md`, `allowed/`, `scan-accepted.json`, `renamed.json` | check lines accepted by the coordinator, each with its reason |
-| `RUBRIC.md`, `decisions.md`, `briefs/`, `tools/`, `fix-round.workflow.js` | the method |
+| `RUBRIC.md`, `decisions.md`, `briefs/`, `tools/`, `fix-round.workflow.js.txt` | the method |
 
 ## Limits set by the owner (2027-01-02)
 

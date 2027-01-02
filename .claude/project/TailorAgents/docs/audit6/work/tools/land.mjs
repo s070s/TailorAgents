@@ -1,6 +1,6 @@
 // land.mjs <BATCH> [--dry]: checks one finished batch and picks its commits onto the work branch in the main checkout. Coordinator only.
 import fs from 'node:fs'; import { execFileSync as x, spawnSync } from 'node:child_process';
-const W = '<work>', M = '<repo>'; const id = process.argv[2], dry = process.argv.includes('--dry');
+const W = '@@WORK@@', M = '@@REPO@@'; const id = process.argv[2], dry = process.argv.includes('--dry');
 const B = JSON.parse(fs.readFileSync(`${W}/batches.json`, 'utf8')), b = B[id]; if (!b) { console.error('unknown batch'); process.exit(2); }
 const git = (dir, ...a) => x('git', ['-C', dir, ...a], { encoding: 'utf8' }).trim(); const P = [];
 const run = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8' });

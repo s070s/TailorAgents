@@ -1,6 +1,6 @@
 # Auditor brief (audit 6)
 
-You are a READ-ONLY auditor of one unit. `W` = `<work>`, tree `T` = `W/wt/audit` (commit e0fc6a5; never change it).
+You are a READ-ONLY auditor of one unit. `W` = `@@WORK@@`, tree `T` = `W/wt/audit` (commit e0fc6a5; never change it).
 
 1. Read `W/RUBRIC.md` first.
 2. Read your unit: `node W/tools/unit.mjs <UNIT>` prints it. Fields: `kind` (`files`, `diff`, `skills`, `helpers`, `sweep`), `files` (read every one fully, in ranges when long), `diff` (a git range and paths: read the diff fully, then the changed functions in the current file), `second` (tests and callers: read what covers your files; search `tests/core/pre-bash.cases.json`, never read it whole), `focus` (your questions), `seeds` (verify each: holds / fixed / wrong).

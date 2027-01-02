@@ -458,5 +458,80 @@
   "state": "fixed",
   "commit": "69aa146",
   "note": ""
+ },
+ "R6-094": {
+  "state": "fixed",
+  "commit": "bb54a3e",
+  "note": ""
+ },
+ "R6-100": {
+  "state": "fixed",
+  "commit": "33ed9d6",
+  "note": ""
+ },
+ "R6-098": {
+  "state": "fixed",
+  "commit": "6c00d52",
+  "note": ""
+ },
+ "R6-099": {
+  "state": "fixed",
+  "commit": "eac5115 7ad3e43 ae3c621",
+  "note": ""
+ },
+ "R6-019": {
+  "state": "fixed",
+  "commit": "91d4123 25227ec",
+  "note": ""
+ },
+ "R6-022": {
+  "state": "fixed",
+  "commit": "3d17179 f1c817c",
+  "note": ""
+ },
+ "R6-020": {
+  "state": "fixed",
+  "commit": "202c258",
+  "note": ""
+ },
+ "R6-024": {
+  "state": "fixed",
+  "commit": "97fe7d5 faa310c",
+  "note": ""
+ },
+ "R6-065": {
+  "state": "fixed",
+  "commit": "08062c8 22131e7",
+  "note": ""
+ },
+ "R6-066": {
+  "state": "fixed",
+  "commit": "14f676e",
+  "note": ""
+ },
+ "R6-073": {
+  "state": "fixed",
+  "commit": "c20dc9f",
+  "note": ""
+ },
+ "R6-116": {
+  "state": "fixed",
+  "commit": "3210658",
+  "note": ""
+ },
+ "R6-123": {
+  "state": "fixed",
+  "commit": "2d3117b ccf4383",
+  "note": ""
+ },
+ "R6-124": {
+  "state": "fixed",
+  "commit": "bd1a09c",
+  "note": ""
+ },
+ "R6-125": {
+  "state": "fixed",
+  "commit": "538c824 9e33526",
+  "note": ""
  }
 }

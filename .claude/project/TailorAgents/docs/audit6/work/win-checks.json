@@ -131,5 +131,29 @@
   "checks": [
    "Run the guardContext test with an installed Chrome or Edge: it relies on --host-resolver-rules, which a forced system proxy could bypass."
   ]
+ },
+ "R6-022": {
+  "batch": "M19",
+  "checks": [
+   "Codex workspace-write on Windows: run model-fit record from a session and see <CODEX_HOME>/projects/model-fit.json written without an approval"
+  ]
+ },
+ "R6-065": {
+  "batch": "M21",
+  "checks": [
+   "new tests not run on Windows: the parse test takes Git Bash, the stand-in run is skipped off Linux"
+  ]
+ },
+ "R6-073": {
+  "batch": "M21",
+  "checks": [
+   "new tests not run on Windows: they use a directory junction and an npm.cmd stand-in"
+  ]
+ },
+ "R6-123": {
+  "batch": "M20",
+  "checks": [
+   "changed without a Windows run: core/skills/fresh-pc-setup/scripts/setup.ps1, run node --test tests/install/toolkit.test.mjs (the new mise test and the R4-SKFRESH-08 test); on a PC with pnpm pinned in mise's global config, setup.ps1 -DryRun, then -SetVersions pnpm=latest and a run, and -SetVersions pnpm= and a run"
+  ]
  }
 }

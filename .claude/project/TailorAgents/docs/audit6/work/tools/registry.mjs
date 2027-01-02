@@ -3,7 +3,7 @@
 // Optional inputs: batches.json ({ batches: [{ id, findings: [R6-nnn] }] }), state.json ({ "R6-nnn": { state, commit, note } }),
 // routes.json ({ "<source id or R6-nnn>": { route, why } }: the coordinator's route where it differs from the verifier's).
 import fs from 'node:fs';
-const W = '<work>', REPO = '<repo>';
+const W = '@@WORK@@', REPO = '@@REPO@@';
 const rd = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 const F = rd(`${W}/findings.json`, null); if (!F) { console.error('no findings.json: run build.mjs first'); process.exit(2); }
 const ids = rd(`${W}/ids.json`, {}), state = rd(`${W}/state.json`, {}), routes = rd(`${W}/routes.json`, {}), B = rd(`${W}/batches.json`, {});

@@ -3,7 +3,7 @@
 // so they run side by side; the coordinator lands a round before the next one starts from the new tip.
 // Shared files (tests, docs, phrases, lists) do not separate batches: two batches may touch them at different places.
 import fs from 'node:fs';
-const W = '<work>'; const rd = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
+const W = '@@WORK@@'; const rd = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 const wave = process.argv[2]; const CAP = { H: 4, M: 7, L: 10 }[wave]; if (!CAP) { console.error('usage: make-batches.mjs H|M|L [--write]'); process.exit(2); }
 const R = rd(`${W}/registry.json`, null); if (!R) { console.error('no registry.json'); process.exit(2); }
 const same = rd(`${W}/same-fix.json`, []); const over = rd(`${W}/wave-override.json`, {}); // { "<source id>": "H|M|L" }

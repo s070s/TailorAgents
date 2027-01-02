@@ -1,6 +1,6 @@
 # Duplicate and conflict check (audit 6)
 
-Read-only. `W` = `<work>`, code at `T` = `W/wt/audit` (commit e0fc6a5).
+Read-only. `W` = `@@WORK@@`, code at `T` = `W/wt/audit` (commit e0fc6a5).
 36 auditors worked on separate parts of one repo. Their verified findings are listed in `W/dedupe/list.md`, one line each: id | severity | kind | title | at | cause | fix. Read the whole list first.
 You are part <N> of 4. Your ids are in `W/dedupe/part<N>.txt`. For EACH of your ids, compare it with every other line of the whole list (your part and the other parts) and look for two things.
 

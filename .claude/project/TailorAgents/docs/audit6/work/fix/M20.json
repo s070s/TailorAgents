@@ -1,0 +1,95 @@
+{
+ "batch": "M20",
+ "findings": [
+  {
+   "id": "R6-SK-WIN1-01",
+   "outcome": "fixed",
+   "commits": [
+    "text_health: --staged also checks renamed files and files whose type changed"
+   ],
+   "why": "staged_files now calls git diff with --no-renames and --diff-filter=ACMT, so a renamed file is listed as added and a type change is checked. Before the fix the new test printed 'nothing staged' with exit 0.",
+   "tests": [
+    "tests/skills/skill-scripts.test.mjs: text_health --staged checks a renamed and edited file and a file whose type changed"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-WIN2-02",
+   "outcome": "fixed",
+   "commits": [
+    "fresh-pc-setup: an own lts or latest moves a mise tool off a fixed version, and a fixed version left without a choice is named",
+    "fresh-pc-setup: a mise tool with a fixed version moves by its own choice, which the three version texts name"
+   ],
+   "why": "As the better fix: an own lts or latest marks a mise tool (name@latest or node@lts) so it replaces a fixed version with a note; a mise tool without a requested version whose global config names a fixed one prints a note with the -SetVersions call. A runtime line without an own choice still keeps the user's Node pin. No record of removed choices was added. The SKILL.md versions line, tool-versions.md and docs/MANUAL.md say it. The three texts (tool-versions.md, the SKILL.md versions line, docs/MANUAL.md) name the per-tool form: <id>=latest, node=lts or node=latest for Node; the latest for all tools moves no tool without an LTS line (Save-VersionChoice empties toolVersions for plain lts or latest, so no own choice reaches the tool).",
+   "tests": [
+    "tests/install/toolkit.test.mjs: toolkit: an own lts or latest replaces the version mise's config names, and a fixed one without a choice is named (skipped here, needs pwsh)"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "One more note line per run for each mise tool pinned to a fixed version without a choice.",
+   "windows_checks": [
+    "changed without a Windows run: core/skills/fresh-pc-setup/scripts/setup.ps1, run node --test tests/install/toolkit.test.mjs (the new mise test and the R4-SKFRESH-08 test); on a PC with pnpm pinned in mise's global config, setup.ps1 -DryRun, then -SetVersions pnpm=latest and a run, and -SetVersions pnpm= and a run"
+   ],
+   "options": []
+  },
+  {
+   "id": "R6-SK-WIN2-03",
+   "outcome": "fixed",
+   "commits": [
+    "fresh-pc-setup, playwright-e2e: the description names versions and MCP servers, and a PC without browser tools is sent there"
+   ],
+   "why": "fresh-pc-setup's description now names set versions and add MCP servers; playwright-e2e says that on a PC without browser_ tools skill fresh-pc-setup's MCP line turns the server on (worded for a PC, since cloud repos get playwright-e2e without fresh-pc-setup).",
+   "tests": [
+    "tests/skills/skill-scripts.test.mjs: playwright-e2e: names the skill that turns its MCP server on"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "fresh-pc-setup description reworded from a sentence to a list: every old trigger word kept ('Toolkit tool is missing' is now 'a missing tool'). It grew by 7 characters, paid for in gated-ship's description (commit of the publish finding); the three descriptions of the batch are 373 characters against 375 before. About 60 bytes more in the playwright-e2e body.",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-X-GAPS-01",
+   "outcome": "fixed",
+   "commits": [
+    "gated-ship: publishing a version has its own steps, from the version number to the way back",
+    "gated-ship: a tag's CI is watched under the tag's own name, and a workflow that publishes on it is the publish"
+   ],
+   "why": "New on-demand reference gated-ship/references/publish-release.md (version, notes, local database migration, release commit through the gate, package from a clean checkout and its file list, clean install, tag and publish on the user's go, check, way back), one pointer line in gated-ship step 1, releaser.md names gated-ship for a published version, description says publish a version, path added to the four render lists. Who commits and tags follows what releaser.md and authority.md already say. publish-release.md: the tag's CI is watched with --branch v<version> (ci-check passes --branch to gh run list, and a run a tag push starts carries the tag as its head branch, so the release branch would show only the older green run), before the install check; a workflow that publishes on the tag or a new release makes that step the publish, nothing is then published by hand.",
+   "tests": [
+    "tests/render-fresh.test.mjs",
+    "tests/repo.test.mjs",
+    "tests/skills/ci-scripts.test.mjs",
+    "tests/skills/gated-push.test.mjs",
+    "tests/isolation/static.test.mjs",
+    "tests/parity.test.mjs"
+   ],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "gated-ship description lost 'on a remote branch', 'known' and 'deploys' to pay for 'publish a version' (9 characters shorter than before). The reference is about 2 KB, read only for a publish. releaser.md body about 25 bytes longer.",
+   "windows_checks": [],
+   "options": []
+  }
+ ],
+ "changed_skills": [
+  "windows-agent-traps",
+  "fresh-pc-setup",
+  "playwright-e2e",
+  "gated-ship",
+  "workflow"
+ ],
+ "needs_files": [
+  "docs/MANUAL.md: setup.ps1's version behaviour changed (repo rule)",
+  "core/skills/workflow/references/tool-versions.md: its 'jq= takes a tool back' sentence now says a mise tool keeps its installed version until latest",
+  "tests/render-fresh/claude.paths.txt, codex.paths.txt, copilot.paths.txt, opencode.paths.txt: the new reference file"
+ ],
+ "notes": "No eval was added for the publish route or the MCP request: evals.json files are not in this batch (gated-ship/evals/evals.json belongs to a later batch; an eval 'publish version 1.2 to npm' would fit there). Scoped runs M20-2 and M20-4: the only failures are git's 'dubious ownership' in files mode (M20-4 reran repo, render-fresh, parity, isolation, rule-size and codex budget with safe.directory: gate passed), browser tests skipped, and baseline failures (verdict.sh, gated-push and land 'caller that does not answer'). The last commit was amended once after the runs (one line of wording in the new reference). Scorecard: description and every-session numbers do not grow. Two later commits repair review findings (publish steps, version wording); run M20-5 (repo, render-fresh, parity, isolation static, rule-size, codex budget, with safe.directory): 122 pass, 0 fail, 1 skip."
+}

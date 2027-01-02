@@ -1,10 +1,10 @@
 {
   "schema_version": "2.0",
-  "task_id": "OAP-AUD6-B-M19",
+  "task_id": "OAP-AUD6-B-M22",
   "tracking": {
     "project_id": "TailorAgents",
-    "execution_order": 7220,
-    "status": "todo",
+    "execution_order": 7250,
+    "status": "done",
     "owner_required": false,
     "depends_on": [],
     "blocked_by": [],
@@ -23,23 +23,23 @@
     },
     "git": {
       "base_commit": null,
-      "completion_commit": null,
+      "completion_commit": "ae3c621",
       "branch": null
     },
     "timestamps": {
       "created_at": "2027-01-02T12:06:43Z",
-      "updated_at": "2027-01-02T12:06:43Z",
-      "completed_at": null
+      "updated_at": "2027-01-02T16:56:09Z",
+      "completed_at": "2027-01-02"
     },
-    "done_date": null,
-    "done_commit": null
+    "done_date": "2027-01-02",
+    "done_commit": "ae3c621"
   },
   "task": {
-    "title": "Audit 6 fix batch M19: 4 Medium findings (round 3)",
-    "objective": "Fix the registry rows R6-019, R6-022, R6-020, R6-024 of docs/audit6/registry.md at their root cause, one commit per row, each with its test or guard case where one can run; a row that is wrong is closed with the evidence.",
+    "title": "Audit 6 fix batch M22: 4 Medium findings (round 3)",
+    "objective": "Fix the registry rows R6-094, R6-100, R6-098, R6-099 of docs/audit6/registry.md at their root cause, one commit per row, each with its test or guard case where one can run; a row that is wrong is closed with the evidence.",
     "source": {
       "type": "other",
-      "reference": ".claude/project/TailorAgents/docs/audit6/registry.md rows R6-019 to R6-024 (batch M19)"
+      "reference": ".claude/project/TailorAgents/docs/audit6/registry.md rows R6-094 to R6-099 (batch M22)"
     }
   },
   "context": {
@@ -59,59 +59,35 @@
     "background": "GitHub repo s070s/TailorAgents (branch main, public; renamed from OptimizeAgentsForPc 2026-12-20). One core (rules, skills, guard hooks, scripts, toolkit) is rendered per client by tools/render.mjs and installed by install.ps1 into each client's own config folder, with no path shared between clients. Audits 1 to 3 are done (their files: git history, commit 2594715d). Audit 4 (base 7616908, 2026-12-26) runs in docs/audit4: STATUS.md is its resume point. Commits after 7616908 are checked on Linux only until task OAP-AUD4-WIN has passed on the Windows PCs.",
     "relevant_files": [
       {
-        "path": "README.md",
+        "path": "clients/claude/files/skills/worktree-item-pipeline/scripts/item-pipeline.js",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "clients/codex/phrases.json",
+        "path": "core/skills/parallel-helpers/SKILL.md",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "core/skills/model-fit/SKILL.md",
+        "path": "core/skills/parallel-helpers/reference.md",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "core/skills/model-fit/scripts/model-fit.mjs",
+        "path": "core/skills/test-suite/assets/test-plan-template.md",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "core/skills/orchestrator/org/software/02-project-program-and-operations-management.md",
+        "path": "core/skills/test-suite/scripts/plan-check.mjs",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "core/skills/orchestrator/org/software/04-software-architecture-and-engineering-architecture.md",
+        "path": "core/skills/worktree-item-pipeline/SKILL.md",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "core/skills/orchestrator/org/software/15-ui-ux-and-product-design.md",
+        "path": "tests/skills/skill-pipeline.test.mjs",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "core/skills/orchestrator/references/role-format.md",
-        "purpose": "named by a finding of this batch"
-      },
-      {
-        "path": "core/skills/orchestrator/scripts/org.mjs",
-        "purpose": "named by a finding of this batch"
-      },
-      {
-        "path": "core/skills/workflow/references/change-settings.md",
-        "purpose": "named by a finding of this batch"
-      },
-      {
-        "path": "docs/MANUAL.md",
-        "purpose": "named by a finding of this batch"
-      },
-      {
-        "path": "tests/skills/model-fit.test.mjs",
-        "purpose": "named by a finding of this batch"
-      },
-      {
-        "path": "tests/skills/orchestrator.test.mjs",
-        "purpose": "named by a finding of this batch"
-      },
-      {
-        "path": "tests/workflow-menu.test.mjs",
+        "path": "tests/skills/test-suite.test.mjs",
         "purpose": "named by a finding of this batch"
       }
     ],
@@ -121,19 +97,19 @@
     "functional": [
       {
         "id": "FR-001",
-        "description": "R6-019 (Medium, defect): model-fit: a left-out risk signal counts as the easier case, not the harder one"
+        "description": "R6-094 (Medium, defect): plan-check.mjs skips a row silently when a cell holds an unescaped \"|\""
       },
       {
         "id": "FR-002",
-        "description": "R6-022 (Medium, effectiveness): model-fit cannot write its record inside the Codex sandbox, and the skill does not say so"
+        "description": "R6-100 (Medium, defect): The rules-file template lacks the evidence table its own checklist demands, and builds worktrees another way than the skill"
       },
       {
         "id": "FR-003",
-        "description": "R6-020 (Medium, defect): The settings menu still calls the seven model keys \"Claude Code only\""
+        "description": "R6-098 (Medium, defect): The temp worktree for a busy main checkout has no node_modules, so the gate that should run there fails"
       },
       {
         "id": "FR-004",
-        "description": "R6-024 (Medium, effectiveness): `find` misses the right role for ordinary requests"
+        "description": "R6-099 (Medium, effectiveness): Neither helper brief passes on the owner's test and review settings"
       }
     ],
     "non_functional": [],
@@ -151,7 +127,7 @@
   "constraints": {
     "scope": {
       "in_scope": [
-        "Fix the registry rows R6-019, R6-022, R6-020, R6-024 of docs/audit6/registry.md at their root cause, one commit per row, each with its test or guard case where one can run; a row that is wrong is closed with the evidence."
+        "Fix the registry rows R6-094, R6-100, R6-098, R6-099 of docs/audit6/registry.md at their root cause, one commit per row, each with its test or guard case where one can run; a row that is wrong is closed with the evidence."
       ],
       "out_of_scope": []
     },

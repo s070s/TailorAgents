@@ -1,5 +1,5 @@
 // baseline.mjs <run> <run> [...]  -> W/baseline.json, W/baseline-table.md. Gate set = tests that passed in every run.
-import fs from 'node:fs'; const W = '<work>', L = `${W}/logs`; const runs = process.argv.slice(2);
+import fs from 'node:fs'; const W = '@@WORK@@', L = `${W}/logs`; const runs = process.argv.slice(2);
 export const norm = id => id.replace(/test-run-\d+-\w{6}/g, 'test-run').replace(/(?<=\/[\w.-]+)-[A-Za-z0-9]{6}(?=\/)/g, '');
 const rd = n => new Map(fs.readFileSync(`${L}/${n}.ndjson`, 'utf8').split('\n').filter(Boolean).map(l => { const x = JSON.parse(l); x.id = norm(x.id); return [x.id, x]; }));
 const R = runs.map(rd), ids = new Set(R.flatMap(m => [...m.keys()])); const B = { commit: 'e0fc6a5', node: 'v24.24.0', wrapper: 4, runs, gate: [], skip: [], fail: {}, unstable: {} };

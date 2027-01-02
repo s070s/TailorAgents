@@ -1,6 +1,6 @@
 // fixes-md.mjs: landed.json + fix/*.json + accepted.md -> docs/audit6/fixes.md (landed batches, guard verdict changes, Windows checks, open parts, accepted check lines)
 import fs from 'node:fs'; import { execFileSync as x } from 'node:child_process';
-const W = '<work>', M = '<repo>', D = `${M}/.claude/project/TailorAgents/docs/audit6`; const rd = (f, d) => { try { return JSON.parse(fs.readFileSync(`${W}/${f}`, 'utf8')); } catch { return d; } };
+const W = '@@WORK@@', M = '@@REPO@@', D = `${M}/.claude/project/TailorAgents/docs/audit6`; const rd = (f, d) => { try { return JSON.parse(fs.readFileSync(`${W}/${f}`, 'utf8')); } catch { return d; } };
 const L = rd('landed.json', {}), ids = rd('ids.json', {}), B = rd('batches.json', {}); const git = (...a) => x('git', ['-C', M, ...a], { encoding: 'utf8' }).trim();
 const cell = s => String(s ?? '').replace(/\/tmp\/claude-0\/s\/\d+\/scratchpad\/a6\/(wt\/[A-Z0-9]+\/)?/g, '<work>/').replace(/\/mnt\/a4\/(repo\/)?/g, '<trial>/').replace(/\r?\n+/g, ' ').replace(/\|/g, '\\|').trim();
 const rows = [], verdicts = [], win = [], open = [], outside = [];

@@ -1,5 +1,5 @@
 // node batch.mjs <BATCH> -> prints the batch (worktree, branch, base, files, findings with their verified details); no id -> list
-import fs from 'node:fs'; const W = '<work>'; const B = JSON.parse(fs.readFileSync(`${W}/batches.json`, 'utf8')); const id = process.argv[2];
+import fs from 'node:fs'; const W = '@@WORK@@'; const B = JSON.parse(fs.readFileSync(`${W}/batches.json`, 'utf8')); const id = process.argv[2];
 if (!id || !B[id]) { console.log(Object.keys(B).join(' ')); process.exit(id ? 1 : 0); }
 const ids = JSON.parse(fs.readFileSync(`${W}/ids.json`, 'utf8')); const F = new Map(JSON.parse(fs.readFileSync(`${W}/findings.json`, 'utf8')).map(f => [f.id, f])); const b = B[id];
 const pick = f => ({ id: f.id, registry: ids[f.id], severity: f.severity, lens: f.lens, route: f.route, title: f.title, location: f.location, symbol: f.symbol, evidence: f.evidence, scenario: f.scenario, root_cause: f.root_cause, fix: f.fix, better_fix: f.better_fix || undefined,

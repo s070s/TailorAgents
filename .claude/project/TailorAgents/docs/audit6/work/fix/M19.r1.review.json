@@ -1,0 +1,31 @@
+{
+ "batch": "M19",
+ "round": "r1",
+ "verdict": "changes",
+ "issues": [
+  {
+   "finding": "R6-C-ORG-02",
+   "severity": "must",
+   "place": "core/skills/orchestrator/scripts/org.mjs:42",
+   "problem": "The new stop-word list holds 'it', so the word IT (information technology) is dropped from every request of find, tech and show. The IT roles (it-manager, it-director, it-project-manager, it-support-engineer) are no longer found by their own names, and a request that worked before now ends with nothing.",
+   "proof": "Old against new org.mjs, all companies: 'IT manager' gives it-manager 1st before and 31st now (the first three are account-manager, agent-knowledge-manager, agent-memory-manager); 'IT director' gives it-director 1st before and 15th now; 'IT helpdesk' printed eight roles before and now prints 'no role found', exit 1; 'tech IT' printed the sheet IT Service Management and Workplace Technology before and now prints 'no technology sheet found'. Run on the claude render too (logs/M19-r1b.log). With 'it' taken out of STOP_WORDS, 'it helpdesk' lists it-director, it-manager, it-project-manager, it-support-engineer and 'it support' has it-support-engineer first.",
+   "change": "Take 'it' out of STOP_WORDS and add requests such as 'IT manager': 'it-manager' and 'IT support': 'it-support-engineer' to PLAIN_REQUESTS in tests/skills/orchestrator.test.mjs."
+  },
+  {
+   "finding": "R6-C-MODEL-04",
+   "severity": "must",
+   "place": "core/skills/model-fit/SKILL.md:51",
+   "problem": "The skill text lost the place of the record: 'The record (`model-fit.json` in the config dir)' became 'The record (`model-fit.json`)', while the same paragraph still says to delete the record for a new model generation. An agent that reads only this file cannot do that step or tell the user where the file is, in all four clients, three of which did not change their place.",
+   "proof": "git diff d3f8084..HEAD -- core/skills/model-fit/SKILL.md, last hunk. No other line of SKILL.md names the place, and stats prints no path ('no tasks recorded yet' or the counts only). The result file lists no moved rule for it.",
+   "change": "Say the place again, right for each client (for example '`model-fit.json` in the config dir' plus the Codex folder through a render slot), or let stats print the path of the record file as a line of its own and point to it here ('`stats` prints it and where it lies')."
+  },
+  {
+   "finding": "R6-C-MODEL-01",
+   "severity": "should",
+   "place": "core/skills/model-fit/scripts/model-fit.mjs:37",
+   "problem": "The comment that the finding asked to correct is still untrue: it says a left-out signal counts as 'the harder case, so it never picks too small', but a left-out size counts as m, not l.",
+   "proof": "pick --kind implement --spec clear --check auto --risk low prints sonnet/medium; the same call with --size l prints sonnet/high (logs/M19-r1b.log).",
+   "change": "Write what is true: a left-out size counts as m, spec, check and risk as the harder case."
+  }
+ ]
+}

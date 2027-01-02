@@ -1,7 +1,7 @@
 # Second verifier brief (audit 6)
 
 The first verifiers of round 1 added findings of their own. Nobody has checked those yet. You check one group of them.
-Follow `W/briefs/VERIFY.md` in full (`W` = `<work>`), with these differences:
+Follow `W/briefs/VERIFY.md` in full (`W` = `@@WORK@@`), with these differences:
 
 1. Your unit is a group id (`V-A` to `V-D`). Its findings are in `W/results/<GROUP>.audit.json`; each keeps its first id (for example `R6-C-REPOPS-V2`) and names who found it (`found_by`).
 2. For context you may read the audit and verify files of the unit a finding came from (`W/results/<UNIT>.audit.json`, `.verify.json`).

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # gate.sh <sha> <name> [base]: full gate on one commit in the gate tree. Coordinator only, with no agent active.
 # base = the last pushed commit (default origin/claude/brave-ride-lyec0d).
-set -uo pipefail; W=<work>; G=$W/wt/gate; M=<repo>; sha=$1; name=$2; base=${3:-$(git -C $M rev-parse origin/claude/brave-ride-lyec0d)}; bad=0; N=/opt/node24/bin/node
+set -uo pipefail; W=@@WORK@@; G=$W/wt/gate; M=@@REPO@@; sha=$1; name=$2; base=${3:-$(git -C $M rev-parse origin/claude/brave-ride-lyec0d)}; bad=0; N=/opt/node24/bin/node
 # the gate tree is a clone of its own: in a linked worktree the test user does not own the git dir and the git tests fail
 [ -d $G ] || git clone -q --no-hardlinks $M $G; git -C $G fetch -q origin "+refs/heads/*:refs/remotes/origin/*"
 git -C $G checkout -q --detach "$sha" && [ "$(git -C $G rev-parse HEAD)" = "$(git -C $M rev-parse "$sha")" ] || { echo "gate tree not at $sha"; exit 2; }

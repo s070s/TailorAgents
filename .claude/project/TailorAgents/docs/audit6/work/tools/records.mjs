@@ -1,6 +1,6 @@
 // records.mjs: registry.json + batches.json -> rows-batches.json (task rows for tasks.mjs import) and docs/audit6/proposal.md
 import fs from 'node:fs';
-const W = '<work>', REPO = '<repo>', D = `${REPO}/.claude/project/TailorAgents/docs/audit6`;
+const W = '@@WORK@@', REPO = '@@REPO@@', D = `${REPO}/.claude/project/TailorAgents/docs/audit6`;
 const R = JSON.parse(fs.readFileSync(`${W}/registry.json`, 'utf8')), B = JSON.parse(fs.readFileSync(`${W}/batches.json`, 'utf8')); const by = new Map(R.map(r => [r.source, r]));
 const c = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 3).trimEnd() + '...' : s; };
 const exists = f => fs.existsSync(`${REPO}/${f}`);

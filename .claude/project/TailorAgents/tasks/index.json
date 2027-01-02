@@ -8691,7 +8691,7 @@
     {
       "task_id": "OAP-AUD6-B-M19",
       "execution_order": 7220,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [],
       "title": "Audit 6 fix batch M19: 4 Medium findings (round 3)"
@@ -8699,7 +8699,7 @@
     {
       "task_id": "OAP-AUD6-B-M20",
       "execution_order": 7230,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [],
       "title": "Audit 6 fix batch M20: 4 Medium findings (round 3)"
@@ -8707,7 +8707,7 @@
     {
       "task_id": "OAP-AUD6-B-M21",
       "execution_order": 7240,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [],
       "title": "Audit 6 fix batch M21: 3 Medium findings (round 3)"
@@ -8715,7 +8715,7 @@
     {
       "task_id": "OAP-AUD6-B-M22",
       "execution_order": 7250,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [],
       "title": "Audit 6 fix batch M22: 4 Medium findings (round 3)"
@@ -9142,7 +9142,7 @@
       "status": "todo",
       "owner_required": false,
       "depends_on": [],
-      "title": "Audit 6: 2 small leftovers of landed fix batches"
+      "title": "Audit 6: 3 small leftovers of landed fix batches"
     },
     {
       "task_id": "OAP-AUD6-EVAL",

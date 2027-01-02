@@ -1,6 +1,6 @@
 # Fix brief (audit 6)
 
-You fix one batch of findings in your own git worktree. `W` = `<work>`.
+You fix one batch of findings in your own git worktree. `W` = `@@WORK@@`.
 Read `W/RUBRIC.md`, the repo's `AGENTS.md`, and your batch: `node W/tools/batch.mjs <BATCH>` prints the worktree path, the branch, the file list and the findings (id, severity, lens, title, location, evidence, root cause, fix, `better_fix` when the verifier gave one: use it). Work only in your worktree. Never push.
 
 First command, before any change: `git -C <your worktree> rev-parse HEAD > W/fix/<BATCH>.base` (the reviewer reads your commits from there). Each finding may carry a `note` from the coordinator (a conflict with another finding and how to settle it, a part you must not make, a budget): follow it.

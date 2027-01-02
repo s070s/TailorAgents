@@ -1,0 +1,15 @@
+{
+  "batch": "M21",
+  "round": "r1",
+  "verdict": "changes",
+  "issues": [
+    {
+      "finding": "R6-S-TESTS-03",
+      "severity": "must",
+      "place": "tests/tools/install-repo.test.mjs:297",
+      "problem": "The test 'a checkout keeps LF in the shell scripts of the folders of every client' is green while the opposite is true for three of the four clients. It asks git about an invented name (any.sh) in .github/tailor-agents, .opencode/tailor-agents and .codex/tailor-agents, where the install with every pack puts no .sh file. The .sh files those clients really get are in .github/skills, .opencode/skills and .agents/skills, which have no eol rule. On Windows with core.autocrlf=true they check out as CRLF and bash cannot run them, which is the scenario the finding names. The result file mentions the gap only in its notes; needs_files is empty.",
+      "proof": "Trial logs/M21r1-lf.log (all packs, four clients, git add, then a clone with core.autocrlf=true): the 9 .sh files under .agents/skills, .github/skills and .opencode/skills have 'eol: unspecified' and come out CRLF; only the 4 under .claude are LF. bash -n .github/skills/flake-triage/scripts/repeat_run.sh then exits 2: syntax error near unexpected token.",
+      "change": "Check the .sh files the install really writes (git ls-files '*.sh' after git add, each with eol: lf). To make that pass, the installer must also give the skill folders of Copilot, OpenCode and Codex an eol rule for the files it owns (tools/repo-clients.mjs, not in the batch's files; a repo's own .gitattributes there must not be overwritten). If that file may not be changed in this batch, name it in needs_files for a follow-up and narrow the test title to what it checks: the rule in .claude and in the three launcher folders."
+    }
+  ]
+}

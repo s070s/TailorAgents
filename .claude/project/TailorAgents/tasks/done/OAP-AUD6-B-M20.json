@@ -1,10 +1,10 @@
 {
   "schema_version": "2.0",
-  "task_id": "OAP-AUD6-B-M22",
+  "task_id": "OAP-AUD6-B-M20",
   "tracking": {
     "project_id": "TailorAgents",
-    "execution_order": 7250,
-    "status": "todo",
+    "execution_order": 7230,
+    "status": "done",
     "owner_required": false,
     "depends_on": [],
     "blocked_by": [],
@@ -23,23 +23,23 @@
     },
     "git": {
       "base_commit": null,
-      "completion_commit": null,
+      "completion_commit": "ccf4383",
       "branch": null
     },
     "timestamps": {
       "created_at": "2027-01-02T12:06:43Z",
-      "updated_at": "2027-01-02T12:06:43Z",
-      "completed_at": null
+      "updated_at": "2027-01-02T16:56:09Z",
+      "completed_at": "2027-01-02"
     },
-    "done_date": null,
-    "done_commit": null
+    "done_date": "2027-01-02",
+    "done_commit": "ccf4383"
   },
   "task": {
-    "title": "Audit 6 fix batch M22: 4 Medium findings (round 3)",
-    "objective": "Fix the registry rows R6-094, R6-100, R6-098, R6-099 of docs/audit6/registry.md at their root cause, one commit per row, each with its test or guard case where one can run; a row that is wrong is closed with the evidence.",
+    "title": "Audit 6 fix batch M20: 4 Medium findings (round 3)",
+    "objective": "Fix the registry rows R6-116, R6-123, R6-124, R6-125 of docs/audit6/registry.md at their root cause, one commit per row, each with its test or guard case where one can run; a row that is wrong is closed with the evidence.",
     "source": {
       "type": "other",
-      "reference": ".claude/project/TailorAgents/docs/audit6/registry.md rows R6-094 to R6-099 (batch M22)"
+      "reference": ".claude/project/TailorAgents/docs/audit6/registry.md rows R6-116 to R6-125 (batch M20)"
     }
   },
   "context": {
@@ -59,35 +59,35 @@
     "background": "GitHub repo s070s/TailorAgents (branch main, public; renamed from OptimizeAgentsForPc 2026-12-20). One core (rules, skills, guard hooks, scripts, toolkit) is rendered per client by tools/render.mjs and installed by install.ps1 into each client's own config folder, with no path shared between clients. Audits 1 to 3 are done (their files: git history, commit 2594715d). Audit 4 (base 7616908, 2026-12-26) runs in docs/audit4: STATUS.md is its resume point. Commits after 7616908 are checked on Linux only until task OAP-AUD4-WIN has passed on the Windows PCs.",
     "relevant_files": [
       {
-        "path": "clients/claude/files/skills/worktree-item-pipeline/scripts/item-pipeline.js",
+        "path": "core/agents/releaser.md",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "core/skills/parallel-helpers/SKILL.md",
+        "path": "core/skills/fresh-pc-setup/SKILL.md",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "core/skills/parallel-helpers/reference.md",
+        "path": "core/skills/fresh-pc-setup/scripts/setup.ps1",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "core/skills/test-suite/assets/test-plan-template.md",
+        "path": "core/skills/gated-ship/SKILL.md",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "core/skills/test-suite/scripts/plan-check.mjs",
+        "path": "core/skills/playwright-e2e/SKILL.md",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "core/skills/worktree-item-pipeline/SKILL.md",
+        "path": "core/skills/windows-agent-traps/scripts/text_health.py",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "tests/skills/skill-pipeline.test.mjs",
+        "path": "tests/install/toolkit.test.mjs",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "tests/skills/test-suite.test.mjs",
+        "path": "tests/skills/skill-scripts.test.mjs",
         "purpose": "named by a finding of this batch"
       }
     ],
@@ -97,19 +97,19 @@
     "functional": [
       {
         "id": "FR-001",
-        "description": "R6-094 (Medium, defect): plan-check.mjs skips a row silently when a cell holds an unescaped \"|\""
+        "description": "R6-116 (Medium, defect): text_health.py --staged skips renamed files and can say \"nothing staged\" with exit 0"
       },
       {
         "id": "FR-002",
-        "description": "R6-100 (Medium, defect): The rules-file template lacks the evidence table its own checklist demands, and builds worktrees another way than the skill"
+        "description": "R6-123 (Medium, defect): Taking a version choice back (jq=, lts, latest) never moves a mise tool off the fixed version"
       },
       {
         "id": "FR-003",
-        "description": "R6-098 (Medium, defect): The temp worktree for a busy main checkout has no node_modules, so the gate that should run there fails"
+        "description": "R6-124 (Medium, effectiveness): The description of fresh-pc-setup does not name MCP servers or tool versions, and playwright-e2e does not send the agent there"
       },
       {
         "id": "FR-004",
-        "description": "R6-099 (Medium, effectiveness): Neither helper brief passes on the owner's test and review settings"
+        "description": "R6-125 (Medium, gap): Publishing a version has no steps: no skill says how to make a version number, tag, release notes, package, installer or store upload, although the releaser is told to publish"
       }
     ],
     "non_functional": [],
@@ -127,7 +127,7 @@
   "constraints": {
     "scope": {
       "in_scope": [
-        "Fix the registry rows R6-094, R6-100, R6-098, R6-099 of docs/audit6/registry.md at their root cause, one commit per row, each with its test or guard case where one can run; a row that is wrong is closed with the evidence."
+        "Fix the registry rows R6-116, R6-123, R6-124, R6-125 of docs/audit6/registry.md at their root cause, one commit per row, each with its test or guard case where one can run; a row that is wrong is closed with the evidence."
       ],
       "out_of_scope": []
     },
@@ -177,7 +177,8 @@
   },
   "implementation": {
     "guidance": [
-      "Fix wave Medium, round 3: batches of one round share no code file."
+      "Fix wave Medium, round 3: batches of one round share no code file.",
+      "Touches guards, adapters, the repo launcher or PowerShell: two reviewers."
     ],
     "rules": [
       "Inspect the existing implementation before modifying files.",

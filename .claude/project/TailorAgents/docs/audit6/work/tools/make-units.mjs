@@ -1,6 +1,6 @@
 // make-units.mjs -> W/units.json. Every unit: kind, files (expanded from patterns), diff, second, focus, seeds.
 import fs from 'node:fs'; import path from 'node:path'; import { execFileSync } from 'node:child_process';
-const W = '<work>', T = `${W}/wt/audit`;
+const W = '@@WORK@@', T = `${W}/wt/audit`;
 const ls = pats => execFileSync('git', ['-C', T, 'ls-files', '--', ...pats], { encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n').filter(Boolean);
 const skill = (names, opts = {}) => names.split(' ').flatMap(n => ls([`core/skills/${n}`]).filter(f => opts.withEvals || true));
 const R5 = '704d7b3e..053f3cbd', R6 = '053f3cbd..e0fc6a5';

@@ -1,0 +1,31 @@
+{
+ "batch": "M20",
+ "round": "r1b",
+ "verdict": "changes",
+ "issues": [
+  {
+   "finding": "R6-SK-WIN2-02",
+   "severity": "must",
+   "place": "core/skills/workflow/references/tool-versions.md:2",
+   "problem": "The three new sentences say a mise tool that is taken back keeps its fixed version \"until `latest`\" / \"until set to `latest`\" / \"choose `latest` to move it\". In tool-versions.md and SKILL.md this stands right after `-SetVersions latest`, the form that sets the line for all tools. That form does not move the tool, and it erases every other own version. For a tool with an LTS line (node) the sentence sends the reader to the newest release, although `node=lts` is the way back to the default.",
+   "proof": "setup.ps1 Save-VersionChoice: for the text `lts` or `latest` it sets runtimeVersion and toolVersions = {}. Resolve-SelectedRuntime then sees $own = \"\" for pnpm, so ownChoice is not set, the package has no version, and Install-MiseToolList only prints \"npm:pnpm stays at 9\". Only `-SetVersions pnpm=latest` moves it, as the script's own note says; the finding names \"or plain latest\" as a failing form. `node=lts` also sets ownChoice and moves node, so \"until latest\" is wrong there too. Same wording in core/skills/fresh-pc-setup/SKILL.md (Versions line) and docs/MANUAL.md (\"Versions.\").",
+   "change": "Name the per-tool form in all three places, e.g. \"a mise tool taken back keeps its fixed version until `<tool>=latest` (node: `node=lts`); plain `latest` or `lts` does not move it\"."
+  },
+  {
+   "finding": "R6-X-GAPS-01",
+   "severity": "should",
+   "place": "core/skills/gated-ship/references/publish-release.md:18",
+   "problem": "Step 6 says a pushed tag may start a publishing workflow and to read the workflows, but not what to do when one publishes. The same sentence then goes on \"push the tag, publish that file\", so an agent that follows it publishes by hand as well.",
+   "proof": "Text: \"A pushed tag may start a publishing workflow: read the workflows, then tag the tested commit (...), push the tag, publish that file.\" With a tag-triggered `npm publish` job, whichever of the two runs second fails because the version exists already, and that version number can never be used again (step 8).",
+   "change": "Say it: \"one publishes on the tag → the tag push is the publish: do not publish by hand, the go must cover it; none → publish that file\"."
+  },
+  {
+   "finding": "R6-X-GAPS-01",
+   "severity": "should",
+   "place": "core/skills/gated-ship/references/publish-release.md:22",
+   "problem": "Step 7 sends the check of the tag's CI to SKILL.md step 6, whose command has `--branch <branch>`. With the release branch there, the runs the tag started are left out and the older run of the release commit gives a pass.",
+   "proof": "ci-check.mjs header: \"--branch judges only the runs of that branch\"; listRuns passes it to `gh run list --commit <sha> --branch <name>`. A run started by a tag push has the tag as its head branch. The release commit has the same SHA and already has a finished green run on the branch from step 3, so `--branch main` reports that run and never the publishing workflow.",
+   "change": "Write \"the CI of the tag: SKILL.md step 6 with `--branch v<version>`\"."
+  }
+ ]
+}

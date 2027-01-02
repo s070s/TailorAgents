@@ -1,7 +1,7 @@
 // Joins the audit result files -> findings.json, coverage and missing work. Usage: build.mjs [--groups]
 // links.json (optional): { "<dup id>": { "keep": "<id>", "why": "" } } cross-unit duplicates judged by the coordinator.
 import fs from 'node:fs';
-const W = '<work>'; const rd = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+const W = '@@WORK@@'; const rd = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const U = rd(`${W}/units.json`), links = rd(`${W}/links.json`) ?? {}; const SEV = ['Critical', 'High', 'Medium', 'Low', 'Info'];
 const F = [], items = [], miss = { audit: [], verify: [], verdicts: [], files: [] };
 for (const [u, def] of Object.entries(U)) {

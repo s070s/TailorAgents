@@ -1,0 +1,31 @@
+{
+  "batch": "M20",
+  "round": "r1",
+  "verdict": "changes",
+  "issues": [
+    {
+      "finding": "R6-X-GAPS-01",
+      "severity": "must",
+      "place": "core/skills/gated-ship/references/publish-release.md:22",
+      "problem": "Step 7 sends the agent to SKILL.md step 6 for the CI of the tag. That step's command passes `--branch <branch>`, and the runs a tag push starts carry the tag name as their branch. Done as written with the release branch, the check sees only the finished run of the earlier branch push and reports green while the tag's publishing workflow fails or has not appeared yet.",
+      "proof": "ci-check.mjs of the worktree with a stand-in gh (scratch/M20r1/gh.js) that holds two runs of the same commit, `ci` on main (success) and `release` on v1.2.0 (failure): `--branch main` prints only `PASS  ci  run 1  main (push)` and exits 0; `--branch v1.2.0` prints `FAIL  release  run 2  v1.2.0 (push)` and exits 1. reference.md:66-67 also says that without --branch an old run of the same commit can pass before the new one exists.",
+      "change": "Name the value in step 7: the CI of the tag as SKILL.md step 6 says, with the tag as `--branch` (`--branch v<version>`)."
+    },
+    {
+      "finding": "R6-X-GAPS-01",
+      "severity": "should",
+      "place": "core/skills/gated-ship/references/publish-release.md:17",
+      "problem": "Step 6 says a pushed tag may start a publishing workflow and to read the workflows, but not what follows from it. The same sentence goes on with push the tag, publish that file. Followed literally in a repo whose tag workflow publishes, the version is published twice: the second upload is refused, or the hand upload wins and the workflow fails, for a number that can never be used again.",
+      "proof": "Reading: `read the workflows, then tag the tested commit (...), push the tag, publish that file` holds no branch for a workflow that publishes.",
+      "change": "Add the consequence: when a workflow publishes on the tag, the tag push is the publish and nothing is published by hand; otherwise publish that file."
+    },
+    {
+      "finding": "R6-SK-WIN2-02",
+      "severity": "should",
+      "place": "core/skills/workflow/references/tool-versions.md:2",
+      "problem": "The text says a mise tool keeps its version `until latest`, right after it names `-SetVersions latest` as the choice for all tools. That all-tools form does not move such a tool: only an own choice (`pnpm=latest`) does. The versions line of fresh-pc-setup/SKILL.md (`until set to latest`, after `-SetVersions lts (or latest) sets it for all tools`) and the new sentence of docs/MANUAL.md (`choose latest to move it`) have the same double meaning.",
+      "proof": "Save-VersionChoice (setup.ps1) with the text `latest` sets runtimeVersion and empties toolVersions, so $own is empty in Resolve-SelectedRuntime, ownChoice is not set, and Install-MiseToolList leaves npm:pnpm at 9 with the note. The finding's scenario lists `or plain latest` as one of the forms.",
+      "change": "Write the single form in the three places: `<id>=latest` (for example `jq=` ... a mise tool already installed keeps its version until `<id>=latest`)."
+    }
+  ]
+}

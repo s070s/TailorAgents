@@ -1,0 +1,15 @@
+{
+ "batch": "M20",
+ "round": "r2b",
+ "verdict": "ok",
+ "issues": [
+  {
+   "finding": "R6-SK-WIN2-02",
+   "severity": "should",
+   "place": "docs/MANUAL.md:114",
+   "problem": "The three version texts now say that Node keeps its fixed version until `node=lts` or `node=latest`. That holds for a run of setup.ps1 alone; the next install.ps1 run moves Node to the saved line without an own choice. tool-versions.md:2 and fresh-pc-setup/SKILL.md:11 say the same.",
+   "proof": "installer/common.ps1 Install-Toolkit always passes `-RuntimeVersion`; setup.ps1:713 then calls Install-MiseToolList with -ReplacePins, and Test-UserPinKept (line 632) replaces the pin. The finding's scenario says it too: \"Only install.ps1 (it always passes -RuntimeVersion) moves node; nothing moves pnpm.\"",
+   "change": "Name the exception for Node in the same sentence, e.g. \"Node: until `node=lts`, `node=latest` or the next install.ps1 run\"."
+  }
+ ]
+}

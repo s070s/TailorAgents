@@ -23,6 +23,10 @@ Written by the coordinator after each landing. Row ids are those of `registry.md
 | M18 | R6-106, R6-110 | `d3f8084..8c4e83a` | 2 | 1 | no |
 | M11 | R6-067, R6-068, R6-069, R6-070, R6-126, R6-071, R6-072 | `8c4e83a..0b3f575` | 9 | 2 | no |
 | L07 | R6-293, R6-328, R6-411, R6-415, R6-294, R6-295, R6-296, R6-291 | `0b3f575..c792a49` | 10 | 2 | no |
+| M22 | R6-094, R6-100, R6-098, R6-099 | `3ccc1b6..ae3c621` | 6 | 2 | no |
+| M19 | R6-019, R6-022, R6-020, R6-024 | `ae3c621..25227ec` | 7 | 2 | no |
+| M21 | R6-065, R6-066, R6-073 | `25227ec..22131e7` | 4 | 2 | no |
+| M20 | R6-116, R6-123, R6-124, R6-125 | `22131e7..ccf4383` | 6 | 4 | yes |
 
 ## Intended guard verdict changes
 
@@ -87,6 +91,8 @@ Each line is a command form whose verdict a fix changed on purpose (from the fix
 - R6-044 (M13): review-kind under review=sized: payment, payments, billing, upload, uploads as file-name words and payments?/, billing/, uploads?/ folders: self -> agent
 - R6-044 (M13): review-kind label of auth, secret, token, permission and security paths: 'guard and hook code' -> 'login, secrets and payments' (kind unchanged)
 - R6-044 (M13): review-kind under review=sized: login, logins, logon, signin as file-name words, "sign in" and "log in" as two words, and login/, logins/, logon/, log-in/, signin/, sign-in/, sign_in/ folders: self -> agent
+- R6-094 (M22): plan-check.mjs: exit 1 instead of 0 for a plan with a row of another cell count
+- R6-094 (M22): plan-check.mjs: a six-column table whose header does not start with Requirement and have Level as third cell is no longer read as the plan (exit 1 "no rows under ... header" when it is the only table)
 
 ## Costs and trade-offs the fixes name
 
@@ -162,6 +168,18 @@ Each line is a command form whose verdict a fix changed on purpose (from the fix
 - R6-295 (L07): Saves about 1.3 KB across the topic files.
 - R6-296 (L07): About 370 bytes, read on demand.
 - R6-291 (L07): About 120 bytes in stages-and-release.md.
+- R6-094 (M22): A plan whose header row was translated or renamed now ends with "no rows under ... header" instead of being checked; the template's header is the contract. One line added to the template, read only when used.
+- R6-100 (M22): A profile's own node_modules recipe now appears only as the install step of the "none" case. About 400 B more in a reference opened only when the skill is used.
+- R6-098 (M22): A dependency copy costs time before the merge, only when the main checkout is busy. About 300 B more in the skill body.
+- R6-099 (M22): About 1.4 KB across two bodies, one reference and the script, read only when used. Each parallel part gets the review the workflow line asks for at the moment it asks for it, which costs usage where review is on. A pipeline copy made from the template must fill one more field.
+- R6-019 (M19): One more word per pick and record. A design, review, security or release call without --risk is now labelled high instead of low, so older record entries of those kinds labelled low no longer count for it. The existing tests now pass --risk low, because relying on the low fallback was the defect.
+- R6-022 (M19): A record written outside the sandbox at the old Codex place is no longer read.
+- R6-024 (M19): 'tune a slow database' (5th) and 'write tests for a web app' (12th) are still outside the first three; 'user interface design' lists ui-designer second. No length correction of the card body was added. The words lines cost a few hundred bytes in files no session loads. The pronoun 'it' counts as a word again, as before this batch, so 'fix it' or 'plan it' also list IT roles; 'deploy it to production' still puts deployment-automation-engineer first.
+- R6-065 (M21): Three more installs of all packs in one test file (a few seconds). The test does not ask about the skill scripts of the other three clients until the installer gives them a rule.
+- R6-073 (M21): When nothing else is found, browser.mjs starts npm once more (npm root -g) before it reports not found.
+- R6-123 (M20): One more note line per run for each mise tool pinned to a fixed version without a choice.
+- R6-124 (M20): fresh-pc-setup description reworded from a sentence to a list: every old trigger word kept ('Toolkit tool is missing' is now 'a missing tool'). It grew by 7 characters, paid for in gated-ship's description (commit of the publish finding); the three descriptions of the batch are 373 characters against 375 before. About 60 bytes more in the playwright-e2e body.
+- R6-125 (M20): gated-ship description lost 'on a remote branch', 'known' and 'deploys' to pay for 'publish a version' (9 characters shorter than before). The reference is about 2 KB, read only for a publish. releaser.md body about 25 bytes longer.
 
 ## Checks to run on Windows (task OAP-AUD6-WIN)
 
@@ -193,9 +211,15 @@ Each line is a command form whose verdict a fix changed on purpose (from the fix
 - R6-069 (M11): In Git Bash, run the step 3 command with --root-redirect /el and --prefixes /el,/en and no prefix: node must find heavy.mjs and the script must read /el.
 - R6-070 (M11): Run page-compare with --local-root <out folder> --root-redirect /el from PowerShell and Git Bash, with a relative folder too; the process must end on its own.
 - R6-071 (M11): Run the guardContext test with an installed Chrome or Edge: it relies on --host-resolver-rules, which a forced system proxy could bypass.
+- R6-022 (M19): Codex workspace-write on Windows: run model-fit record from a session and see <CODEX_HOME>/projects/model-fit.json written without an approval
+- R6-065 (M21): new tests not run on Windows: the parse test takes Git Bash, the stand-in run is skipped off Linux
+- R6-073 (M21): new tests not run on Windows: they use a directory junction and an npm.cmd stand-in
+- R6-123 (M20): changed without a Windows run: core/skills/fresh-pc-setup/scripts/setup.ps1, run node --test tests/install/toolkit.test.mjs (the new mise test and the R4-SKFRESH-08 test); on a PC with pnpm pinned in mise's global config, setup.ps1 -DryRun, then -SetVersions pnpm=latest and a run, and -SetVersions pnpm= and a run
 
 ## PowerShell files changed without a Windows run (parse check only)
 
+- `.claude/project/TailorAgents/docs/audit6/work/tools/ps-parse.ps1`
+- `core/skills/fresh-pc-setup/scripts/setup.ps1`
 - `core/skills/tailor-cv/scripts/docx-hidden.ps1`
 - `core/skills/windows-pc-diagnose/scripts/collect.ps1`
 - `installer/common.ps1`
@@ -216,3 +240,6 @@ Each line is a command form whose verdict a fix changed on purpose (from the fix
 - M13: `more skips: tests/install/shared-plugins.test.mjs`. Two new installer tests skip when PowerShell is missing (`noPwsh`), as every test of that file. No existing test gained a skip.
 - L13: `more skips: tests/skills/tailor-cv-convert.test.mjs`. One new test skips when PowerShell is not installed, as the tests beside it. No existing test gained a skip.
 - M13 (renamed tests): 14 tests of `tests/core/workflow.test.mjs` ("review-kind: <path> is a risky path") now name the new risk group "login, secrets and payments" in place of "guard and hook code". The paths stay risky; the same assertions run under the new names.
+- M20: `more skips: tests/install/toolkit.test.mjs`. One new test skips when PowerShell is missing (`noPwsh`), as the tests beside it. No existing test gained a skip.
+- M21: `more skips: tests/tools/install-repo.test.mjs`. Two new tests: one needs bash, one runs the set-up steps, which are for Linux only. No existing test gained a skip.
+- M20: `more skips: tests/skills/skill-scripts.test.mjs`. One new test (staged_files with a renamed file) skips when Python is missing. No existing test gained a skip.

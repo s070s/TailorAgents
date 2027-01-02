@@ -1,5 +1,5 @@
 // rest-tasks.mjs: the work that is left besides the fix batches -> rows-rest.json (tasks OAP-AUD6-FOLLOW, -EVAL, -R2, -CLOSE)
-import fs from 'node:fs'; const W = '<work>'; const D = '.claude/project/TailorAgents/docs/audit6';
+import fs from 'node:fs'; const W = '@@WORK@@'; const D = '.claude/project/TailorAgents/docs/audit6';
 const F = JSON.parse(fs.readFileSync(`${W}/followups.json`, 'utf8')); const row = (id, order, title, objective, fr, guidance, ac, files, deps = []) => ({ id, title, order, objective, status: 'todo', source_type: 'other', source_ref: `${D}/work/README.md`, depends_on: deps, blocked_by: [], owner_required: false,
   files: files.map(p => ({ path: p, purpose: 'input' })), fr, br: ['Nothing of docs/audit6/PLAN.md section 10 changes without the owner', 'No always-loaded text grows; no budget, ceiling or time-out is raised'], guidance,
   ac: ac.map(d => ({ description: d, verification_method: 'source_inspection', requirement_ids: ['FR-001'] })), commands: [{ command: 'node tools/run-tests.mjs', purpose: 'full suite at the gate', required: true }], allow_deletion: false, allowed_packages: [] });

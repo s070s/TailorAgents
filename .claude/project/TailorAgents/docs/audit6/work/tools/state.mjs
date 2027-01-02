@@ -1,6 +1,6 @@
 // state.mjs: landed.json + fix/<BATCH>.json -> state.json (registry state per row), win-checks.json (Windows checks per row), open-parts.json (parts a fix left open)
 import fs from 'node:fs'; import { execFileSync as x } from 'node:child_process';
-const W = '<work>', M = '<repo>'; const rd = (f, d) => { try { return JSON.parse(fs.readFileSync(`${W}/${f}`, 'utf8')); } catch { return d; } };
+const W = '@@WORK@@', M = '@@REPO@@'; const rd = (f, d) => { try { return JSON.parse(fs.readFileSync(`${W}/${f}`, 'utf8')); } catch { return d; } };
 const L = rd('landed.json', {}), ids = rd('ids.json', {}); const state = {}, win = {}, open = {}; const STATE = { fixed: 'fixed', closed: 'closed', owner: 'owner', windows: 'windows', not_fixed: 'open' };
 for (const [b, l] of Object.entries(L)) { const r = rd(`fix/${b}.json`, null); if (!r) continue;
   const log = x('git', ['-C', M, 'log', '--format=%h\t%s', `${l.before}..${l.after}`], { encoding: 'utf8' }).trim().split('\n').map(s => s.split('\t'));

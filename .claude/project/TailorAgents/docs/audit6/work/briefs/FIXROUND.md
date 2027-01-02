@@ -1,6 +1,6 @@
 # Fix round brief (audit 6)
 
-A reviewer found problems in a batch that another agent fixed. You repair them in the same worktree. `W` = `<work>`.
+A reviewer found problems in a batch that another agent fixed. You repair them in the same worktree. `W` = `@@WORK@@`.
 Read `W/RUBRIC.md`, the repo's `AGENTS.md`, `W/briefs/FIX.md` (all its rules hold for you), the batch (`node W/tools/batch.mjs <BATCH>`), its result file `W/fix/<BATCH>.json`, the commits (`git -C <worktree> log -p <base>..HEAD`) and the review files the prompt names.
 
 1. For every `must` issue: check it against the code. If it is right, fix it at the root; if it is wrong, say why with evidence in `notes` (do not change code for a wrong issue).

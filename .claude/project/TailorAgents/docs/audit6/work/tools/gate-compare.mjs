@@ -1,6 +1,6 @@
 // gate-compare.mjs <run name> [--scoped] [renamed.json] -> exit 0 when every gated test (of the files that ran, with --scoped) passed.
 // renamed.json: { "<old id>": "<new id>" | "removed: reason" }
-import fs from 'node:fs'; const W = '<work>'; const a = process.argv.slice(2); const run = a[0], scoped = a.includes('--scoped'), ren = a.find(x => x.endsWith('.json'));
+import fs from 'node:fs'; const W = '@@WORK@@'; const a = process.argv.slice(2); const run = a[0], scoped = a.includes('--scoped'), ren = a.find(x => x.endsWith('.json'));
 const B = JSON.parse(fs.readFileSync(`${W}/baseline.json`)); const norm = id => id.replace(/test-run-\d+-\w{6}/g, 'test-run').replace(/(?<=\/[\w.-]+)-[A-Za-z0-9]{6}(?=\/)/g, '');
 const m = new Map(fs.readFileSync(`${W}/logs/${run}.ndjson`, 'utf8').split('\n').filter(Boolean).map(l => { const x = JSON.parse(l); x.id = norm(x.id); return [x.id, x]; })); const N = ren && fs.existsSync(ren) ? JSON.parse(fs.readFileSync(ren)) : {};
 const ranFiles = new Set([...m.keys()].map(id => id.split(' > ')[0])); const inScope = id => !scoped || ranFiles.has(id.split(' > ')[0]);

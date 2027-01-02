@@ -1,6 +1,6 @@
 # Review brief (audit 6)
 
-You did not write this change. `W` = `<work>`. Read `W/RUBRIC.md`, the repo's `AGENTS.md`, `W/briefs/FIX.md`, the batch (`node W/tools/batch.mjs <BATCH>`), its result file `W/fix/<BATCH>.json` and the commits (`git -C <worktree> log -p <base>..HEAD`; read-only, you change no file in the worktree).
+You did not write this change. `W` = `@@WORK@@`. Read `W/RUBRIC.md`, the repo's `AGENTS.md`, `W/briefs/FIX.md`, the batch (`node W/tools/batch.mjs <BATCH>`), its result file `W/fix/<BATCH>.json` and the commits (`git -C <worktree> log -p <base>..HEAD`; read-only, you change no file in the worktree).
 
 Check, for each finding:
 - Does the change remove the root cause for every named client and place?

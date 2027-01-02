@@ -10,5 +10,11 @@
   "from": "M03",
   "file": "core/skills/finish-checklist/SKILL.md",
   "what": "the line \"Lighthouse only when I ask or the task is page performance\" should read \"page performance or SEO\", as the lighthouse body and description now do"
+ },
+ {
+  "finding": "R6-S-TESTS-03",
+  "from": "M21",
+  "file": "tools/repo-clients.mjs",
+  "what": "the install gives .github/skills, .opencode/skills and .agents/skills no eol rule, so their .sh files check out as CRLF under core.autocrlf=true: write a .gitattributes with ATTRIBUTES_TEXT into those three skill roots (planFiles keeps a repo own file of that name), then let the LF test in tests/tools/install-repo.test.mjs ask about every .sh file"
  }
 ]

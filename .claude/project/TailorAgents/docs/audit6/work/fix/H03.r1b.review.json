@@ -1,0 +1,39 @@
+{
+  "batch": "H03",
+  "round": "r1b",
+  "verdict": "changes",
+  "issues": [
+    {
+      "finding": "R6-S-PWSH-02",
+      "severity": "must",
+      "place": "core/hooks/cc/pre-bash.js:6364",
+      "problem": "An echo or printf that ends in an unquoted $( ) still prints the credential unchecked when another $( ) stands before it: echo $(date) $(gh auth token). In PowerShell the same holds for Write-Host \"u\" (whoami) \"t\" (gh auth token) and Write-Host (whoami), (gh auth token). isPrintedByOwner takes command.previous as the printer, but there that is the command inside the first group (date, whoami), and the operators before the command are then ) and $(, not openers only, so the command counts as kept. The echo itself does not see the body either: the last group is in lastGroup, not among its words.",
+      "proof": "Trials H03-r1b-t2 and H03-r1b-t6, claude render of HEAD, exit 0 and silent: echo $(date) $(gh auth token) ; echo $(whoami): $(gh auth token) ; echo user $(git config user.name) token $(gh auth token) ; printf \"%s %s\\n\" $(date) $(gh auth token) ; echo $(hostname) $(printenv GITHUB_TOKEN) ; echo $(date) $(env) ; PowerShell Write-Host \"u\" (whoami) \"t\" (gh auth token) ; Write-Host (whoami) \"t\" (gh auth token) ; Write-Host (whoami), (gh auth token). Refused beside them: echo $(gh auth token), echo $(gh auth token) $(date), echo $(date) $(gh auth token) $(date), echo $(date) \"$(gh auth token)\".",
+      "change": "Find the command that holds the group (the outer command, past the closed groups before this one) instead of command.previous, or let the printer also read the body of its last group (lastGroup) as it reads the others. Add these forms to pre-bash.cases.json, with echo $(date) $(gh auth token) | docker login --password-stdin and x=$(echo $(date) $(gh auth token)) as neighbours that stay free."
+    },
+    {
+      "finding": "R6-S-PWSH-02",
+      "severity": "must",
+      "place": "core/hooks/cc/pre-bash.js:6085",
+      "problem": "The usual checks whether a key is set, which print only True or False, passed before this commit and are now refused inside a \"$( )\" or behind Write-Host ( ). The batch's own note asks for one rule 'with the True/False forms free', and the finding keeps \"$($null -ne $env:X)\" free; the same comparison the other way round and ! or !! are not. The result file lists two of these as verdict changes because the bare form was already refused, but that bare refusal is itself a filed false block (R6-S-PWSH-08), so it is no reason to spread it. The hint of the refusal names no way to do the check.",
+      "proof": "Trials H03-r1b-t1 and H03-r1b-t2, base 5f7dc22 silent -> HEAD exit 2 'prints credentials into the chat': Write-Host \"API key set: $(!!$env:API_KEY)\" ; Write-Host \"set: $(!$env:API_KEY)\" ; Write-Host (!!$env:API_KEY) ; Write-Host \"n: $(($env:API_KEY) -ne $null)\" ; Write-Host \"logged in: $((gh auth token) -ne $null)\" ; Write-Host \"x: $((Get-Item env:API_KEY -ErrorAction SilentlyContinue) -ne $null)\" ; Write-Host \"x: $([System.Environment]::GetEnvironmentVariable(\"API_KEY\") -ne $null)\" ; also the count Write-Host \"x: $(\"$env:API_KEY\".Length)\".",
+      "change": "In credentialsPrintedBy, beside the IsNullOrEmpty test, and for a ( ) that a printer takes, leave out a statement that is a ! or !! before one value or that ends in a comparison (-eq, -ne, -like, -match with one right side) after the value or its ( ), anchored to the whole statement so $(!$env:A; $env:A) stays refused. Add the forms above as cases with expect 0."
+    },
+    {
+      "finding": "R6-S-PWSH-02",
+      "severity": "should",
+      "place": "core/hooks/cc/pre-bash.js:6374",
+      "problem": "A PowerShell line that is only $(gh auth token) prints the token and passes: the $( opener alone makes it count as handed on, although no command holds it.",
+      "proof": "Trials H03-r1b-t2 and H03-r1b-t6: PowerShell $(gh auth token) is silent, while (gh auth token), \"$(gh auth token)\" and git status; $(gh auth token) are refused.",
+      "change": "In PowerShell count a $( as handed on only when isArgumentGroup(command) says a command takes it (a $( ) that starts the statement prints like a ( )), and add the case."
+    },
+    {
+      "finding": "R6-S-FAILOPEN-01",
+      "severity": "should",
+      "place": "docs/CLIENT-FACTS.md:251",
+      "problem": "The client facts still tell the next agent to decide the dialect from client.json shellDialect and not from tool_name. Since this change that is wrong for a repo's guards off Windows, where AGENT_SHELL_DIALECT=posix overrides shellDialect and the tool name decides. No document names the variable; only code comments do.",
+      "proof": "pre-bash.js inputDialect() ignores client.json shellDialect when AGENT_SHELL_DIALECT is posix; rg AGENT_SHELL_DIALECT over docs, .agents, README.md and AGENTS.md finds nothing.",
+      "change": "Add to that line: except where a repo's launcher off Windows sets AGENT_SHELL_DIALECT=posix (bash there). The file is outside the batch's list: name it in needs_files."
+    }
+  ]
+}

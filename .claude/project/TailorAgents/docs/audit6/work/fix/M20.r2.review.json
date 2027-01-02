@@ -1,0 +1,15 @@
+{
+  "batch": "M20",
+  "round": "r2",
+  "verdict": "ok",
+  "issues": [
+    {
+      "finding": "R6-SK-WIN2-02",
+      "severity": "should",
+      "place": "core/skills/workflow/references/tool-versions.md:2",
+      "problem": "The new closing clause `the latest for all tools moves no tool without an LTS line` (also in fresh-pc-setup/SKILL.md:11 and docs/MANUAL.md:114) suggests that the all-tools form does move a fixed Node, the one mise tool with an LTS line. It does not. The clause before it (Node until `node=lts` or `node=latest`) is right, so a reader who follows that one still gets the right command.",
+      "proof": "setup.ps1, by reading: `-SetVersions latest` empties toolVersions, so Resolve-SelectedRuntime sets no ownChoice for node; Install-MiseToolList is called with ReplacePins only when -RuntimeVersion is passed (line 713); Test-UserPinKept then keeps the fixed Node and prints `stays at`.",
+      "change": "In the three places write that the `latest` (or `lts`) for all tools moves no fixed version."
+    }
+  ]
+}

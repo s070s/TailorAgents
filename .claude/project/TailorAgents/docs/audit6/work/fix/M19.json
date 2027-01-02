@@ -1,35 +1,96 @@
 {
  "batch": "M19",
  "findings": [
-  {"id": "R6-C-MODEL-01", "outcome": "fixed", "commits": ["model-fit: a pick or record without --risk is refused where the risk changes the floor, and counts as high elsewhere"],
-   "why": "pick and record exit 2 naming low|high without --risk for search, mechanical, docs, implement and debug. design, review, security and release may leave it out and then count as high, so a high-risk design whose risk was left out is not lowered by the record. Comment, usage header and SKILL.md sentence now say so.",
-   "tests": ["tests/skills/model-fit.test.mjs: pick and record: --risk is asked for where it changes the floor, never taken as low", "tests/skills/model-fit.test.mjs: record: a design whose risk was left out never falls below opus/high"],
-   "red_first": true, "verdict_changes": [], "moved_rules": [],
+  {
+   "id": "R6-C-MODEL-01",
+   "outcome": "fixed",
+   "commits": [
+    "model-fit: a pick or record without --risk is refused where the risk changes the floor, and counts as high elsewhere",
+    "model-fit: the comment on left-out signals says that a left-out size counts as m"
+   ],
+   "why": "pick and record exit 2 naming low|high without --risk for search, mechanical, docs, implement and debug. design, review, security and release may leave it out and then count as high, so a high-risk design whose risk was left out is not lowered by the record. Comment, usage header and SKILL.md sentence now say so. After review: the comment at SIGNALS no longer claims that every left-out signal counts as the harder case (size counts as m).",
+   "tests": [
+    "tests/skills/model-fit.test.mjs: pick and record: --risk is asked for where it changes the floor, never taken as low",
+    "tests/skills/model-fit.test.mjs: record: a design whose risk was left out never falls below opus/high"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
    "tradeoffs": "One more word per pick and record. A design, review, security or release call without --risk is now labelled high instead of low, so older record entries of those kinds labelled low no longer count for it. The existing tests now pass --risk low, because relying on the low fallback was the defect.",
-   "windows_checks": [], "options": []},
-  {"id": "R6-C-MODEL-04", "outcome": "fixed", "commits": ["model-fit: Codex keeps its record in the projects folder its sandbox may write, and a failed record is no stop"],
-   "why": "New phrases slot model-fit-record-folder (codex: projects, others empty) in the script; the folder is made when missing; SKILL.md says a failed record is said once and is only a hint; MANUAL.md and PARITY.md name the place. Writable root per docs/CLIENT-FACTS.md Codex 'Sandbox write roots'. No old file is read.",
-   "tests": ["tests/skills/model-fit.test.mjs: record: writes only where the client may write, and pick reads it back", "tests/skills/model-fit.test.mjs: without --config-dir the record lies in the config dir the skill is installed for", "tests/parity.test.mjs"],
-   "red_first": true, "verdict_changes": [], "moved_rules": [],
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-C-MODEL-04",
+   "outcome": "fixed",
+   "commits": [
+    "model-fit: Codex keeps its record in the projects folder its sandbox may write, and a failed record is no stop",
+    "model-fit: stats prints where the record lies, and the skill points there for it"
+   ],
+   "why": "New phrases slot model-fit-record-folder (codex: projects, others empty) in the script; the folder is made when missing; SKILL.md says a failed record is said once and is only a hint; MANUAL.md and PARITY.md name the place. Writable root per docs/CLIENT-FACTS.md Codex 'Sandbox write roots'. No old file is read. After review: SKILL.md had lost the place of the record; stats now prints 'record: <path>' as its first line (the real path for each client and for a changed config dir, also before the first task) and SKILL.md points there.",
+   "tests": [
+    "tests/skills/model-fit.test.mjs: record: writes only where the client may write, and pick reads it back",
+    "tests/skills/model-fit.test.mjs: without --config-dir the record lies in the config dir the skill is installed for",
+    "tests/parity.test.mjs",
+    "tests/skills/model-fit.test.mjs: stats names the record file, also before the first task, and the skill points there"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
    "tradeoffs": "A record written outside the sandbox at the old Codex place is no longer read.",
-   "windows_checks": ["Codex workspace-write on Windows: run model-fit record from a session and see <CODEX_HOME>/projects/model-fit.json written without an approval"], "options": []},
-  {"id": "R6-C-MODEL-02", "outcome": "fixed", "commits": ["workflow: the settings menu and the README offer the model keys in every client, not as Claude Code ones"],
+   "windows_checks": [
+    "Codex workspace-write on Windows: run model-fit record from a session and see <CODEX_HOME>/projects/model-fit.json written without an approval"
+   ],
+   "options": []
+  },
+  {
+   "id": "R6-C-MODEL-02",
+   "outcome": "fixed",
+   "commits": [
+    "workflow: the settings menu and the README offer the model keys in every client, not as Claude Code ones"
+   ],
    "why": "The menu's Models area points to references/models.md instead of saying Claude Code only; README.md lists the keys without a client name and adds model_fit.",
-   "tests": ["tests/workflow-menu.test.mjs: <client>: the workflow menu offers every model key, not as a Claude Code one"],
-   "red_first": true, "verdict_changes": [], "moved_rules": [], "tradeoffs": "", "windows_checks": [], "options": []},
-  {"id": "R6-C-ORG-02", "outcome": "fixed", "commits": ["orchestrator: find matches plurals and word forms, takes C and R, weighs the department name low and searches a card's words line"],
-   "why": "The department name is its own place at weight 1.5; new stemmer (-ies to -y, plural s, -er/-or/-ing/-ion from longer words, final e); c and r are words; stop words are dropped from the request; optional card line words: (searched like the purpose, not printed by show) on seven general roles; role-format.md documents it. On a probe of 40 plain requests the expected role is in the first three for 37 (24 before).",
-   "tests": ["tests/skills/orchestrator.test.mjs: find puts the role for a plain request among the first three, also for plurals and the languages C and R", "tests/skills/orchestrator.test.mjs: the words line of a card is searched like its purpose and is not printed by show"],
-   "red_first": true, "verdict_changes": [], "moved_rules": [],
-   "tradeoffs": "'tune a slow database' (5th) and 'write tests for a web app' (12th) are still outside the first three; 'user interface design' lists ui-designer second. No length correction of the card body was added. The words lines cost a few hundred bytes in files no session loads.",
-   "windows_checks": [], "options": []}
+   "tests": [
+    "tests/workflow-menu.test.mjs: <client>: the workflow menu offers every model key, not as a Claude Code one"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-C-ORG-02",
+   "outcome": "fixed",
+   "commits": [
+    "orchestrator: find matches plurals and word forms, takes C and R, weighs the department name low and searches a card's words line",
+    "orchestrator: find and tech take IT as a word again, so the IT roles and the IT sheet are found by name"
+   ],
+   "why": "The department name is its own place at weight 1.5; new stemmer (-ies to -y, plural s, -er/-or/-ing/-ion from longer words, final e); c and r are words; stop words are dropped from the request; optional card line words: (searched like the purpose, not printed by show) on seven general roles; role-format.md documents it. On a probe of 40 plain requests the expected role is in the first three for 37 (24 before). After review: 'it' is no longer a stop word (it had dropped the field IT: 'IT manager' ranked 31st, 'IT helpdesk' and 'tech IT' found nothing); no other stop word is a meaningful word in a role or sheet name (checked against every role id, name, alias, words line and sheet title).",
+   "tests": [
+    "tests/skills/orchestrator.test.mjs: find puts the role for a plain request among the first three, also for plurals and the languages C and R",
+    "tests/skills/orchestrator.test.mjs: the words line of a card is searched like its purpose and is not printed by show",
+    "tests/skills/orchestrator.test.mjs: PLAIN_REQUESTS 'IT manager', 'IT director', 'IT support' (red with 'it' in the stop list)"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "'tune a slow database' (5th) and 'write tests for a web app' (12th) are still outside the first three; 'user interface design' lists ui-designer second. No length correction of the card body was added. The words lines cost a few hundred bytes in files no session loads. The pronoun 'it' counts as a word again, as before this batch, so 'fix it' or 'plan it' also list IT roles; 'deploy it to production' still puts deployment-automation-engineer first.",
+   "windows_checks": [],
+   "options": []
+  }
  ],
- "changed_skills": ["model-fit", "workflow", "orchestrator"],
+ "changed_skills": [
+  "model-fit",
+  "workflow",
+  "orchestrator"
+ ],
  "needs_files": [
   "clients/claude/phrases.json, clients/opencode/phrases.json, clients/copilot/phrases.json: the new slot model-fit-record-folder must be in all four (changed)",
   "docs/PARITY.md: row for the new slot (changed)",
   "core/skills/orchestrator/org/software/04-software-architecture-and-engineering-software-engineering.md: words lines for software-engineer and performance-engineer (changed)",
   "core/skills/orchestrator/org/software/12-devops-sre-and-platform-engineering.md: words line for deployment-automation-engineer (changed)"
  ],
- "notes": "tests/repo.test.mjs and tests/render-fresh.test.mjs cannot run through a6-test.sh on a worktree (git refuses it as dubious ownership); run through --cmd with safe.directory they passed (106 pass, 1 skip, with parity) before the second commit."
+ "notes": "tests/repo.test.mjs and tests/render-fresh.test.mjs cannot run through a6-test.sh on a worktree (git refuses it as dubious ownership); run through --cmd with safe.directory they passed (106 pass, 1 skip, with parity) before the second commit. Review round 1 (two must, one should): all three were right and are fixed on top. Scoped run M19-fr-green (orchestrator, model-fit) passed the gate compare; repo, render-fresh, parity, isolation static, rule-size and model-fit passed on the final commit through --cmd (185 pass, 1 skip)."
 }

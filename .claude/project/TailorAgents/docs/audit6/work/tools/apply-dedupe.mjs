@@ -1,5 +1,5 @@
 // apply-dedupe.mjs: dedupe/D*.json -> links.json (duplicates), notes.json (conflict notes per finding), same-fix.json (groups that share a lane)
-import fs from 'node:fs'; const W = '<work>';
+import fs from 'node:fs'; const W = '@@WORK@@';
 const F = new Map(JSON.parse(fs.readFileSync(`${W}/findings.json`, 'utf8')).map(f => [f.id, f]));
 const D = [1, 2, 3, 4].map(n => JSON.parse(fs.readFileSync(`${W}/dedupe/D${n}.json`, 'utf8')));
 const links = {}; for (const d of D) for (const l of d.links) if (F.has(l.dup) && F.has(l.keep) && !links[l.keep]) links[l.dup] = { keep: l.keep, why: l.why };

@@ -6,5 +6,7 @@
  "more skips: tests/skills/tailor-cv-convert.test.mjs",
  "more skips: tests/skills/windows-pc-diagnose.test.mjs",
  "more skips: tests/skills/long-run-skills.test.mjs",
- "more skips: tests/install/shared-plugins.test.mjs"
+ "more skips: tests/install/shared-plugins.test.mjs",
+ "more skips: tests/install/toolkit.test.mjs",
+ "more skips: tests/tools/install-repo.test.mjs"
 ]

@@ -1,6 +1,6 @@
 # Verifier brief (audit 6)
 
-You check another agent's findings. Try to PROVE EACH ONE WRONG against the code at `T` = `<work>/wt/audit` (read-only, commit e0fc6a5). `W` = `<work>`.
+You check another agent's findings. Try to PROVE EACH ONE WRONG against the code at `T` = `@@WORK@@/wt/audit` (read-only, commit e0fc6a5). `W` = `@@WORK@@`.
 Read `W/RUBRIC.md`, `W/decisions.md` (search it by topic) and `W/results/<UNIT>.audit.json`.
 
 For each finding: read the cited lines, the callers and the tests; check client behaviour against `docs/CLIENT-FACTS.md` and `docs/OPENCODE-FACTS.md`; run it when a cheap run settles it (rubric, "Trials"). Ask: does the code or text really do that; can it happen; is it already handled elsewhere; is it an accepted decision; is the severity right; does the suggested fix work, fit the budgets of the rubric, and break nothing?

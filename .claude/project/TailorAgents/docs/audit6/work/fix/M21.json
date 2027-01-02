@@ -1,0 +1,72 @@
+{
+ "batch": "M21",
+ "findings": [
+  {
+   "id": "R6-S-TESTS-03",
+   "outcome": "fixed",
+   "commits": [
+    "tests: the set-up script of a repo is parsed, its steps run once with stand-in programs, and shell scripts keep LF for every client",
+    "tests: the line-end check of a repo install asks about the shell scripts written under .claude, and for the other clients only about the rule in their launcher folders"
+   ],
+   "why": "New tests install all packs for all four clients, run bash -n on .claude/cloud-setup.sh, check with git check-attr that every .sh file the install writes under .claude (the set-up script and the skill scripts) is eol=lf and that the three launcher folders carry the same rule, and on Linux run a copy of the script (the /opt, /usr/local and /tmp roots moved into a scratch folder, stand-in programs first on PATH): run 1 does all three steps, run 2 calls no installer. The first commit subject says LF is kept for every client, which is more than its test showed (review r1, confirmed here: the 9 skill scripts under .github/skills, .opencode/skills and .agents/skills have no eol rule); the second commit narrows the test and its title to what holds. The installer gap itself is not fixed here: see needs_files.",
+   "tests": [
+    "tests/tools/install-repo.test.mjs > the set-up script of all packs parses",
+    "tests/tools/install-repo.test.mjs > a checkout keeps LF in every shell script under .claude, and the three launcher folders have the same rule",
+    "tests/tools/install-repo.test.mjs > each set-up step installs what is missing, and a second run installs nothing"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "Three more installs of all packs in one test file (a few seconds). The test does not ask about the skill scripts of the other three clients until the installer gives them a rule.",
+   "windows_checks": [
+    "new tests not run on Windows: the parse test takes Git Bash, the stand-in run is skipped off Linux"
+   ],
+   "options": []
+  },
+  {
+   "id": "R6-S-TEXT-01",
+   "outcome": "fixed",
+   "commits": [
+    "README: install from main, and the Verified section says what was tried on Windows and what was not"
+   ],
+   "why": "README names no commit to install from any more; it states Claude Code on Windows since 2026-12-29 with no recorded install of the newest changes, the other three last tried live on 2026-11-27 (CLIENT-FACTS.md, OPENCODE-FACTS.md) with the rows extended only by what that run showed, and the open second PC. The matching clause of the task's resume note is gone; tasks.mjs check passes.",
+   "tests": [],
+   "red_first": false,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "",
+   "windows_checks": [],
+   "options": []
+  },
+  {
+   "id": "R6-SK-DEPLOY-15",
+   "outcome": "fixed",
+   "commits": [
+    "browser finders: the gate and the web scripts find a linked global Playwright, a moved npm cache and the browsers where each system keeps them"
+   ],
+   "why": "browser-gate takes the browsers folder of the system (LOCALAPPDATA, ~/Library/Caches, XDG_CACHE_HOME or ~/.cache), reads npm_config_cache, and resolves a global playwright or @playwright/test from its real folder. Both browser.mjs copies now try the global package the same way; their `npm config get cache` fallback ran without a shell off Windows and never answered, now it does. A trial with the container's Node 22 and linked global Playwright: the gate passes and browser.mjs launches a browser.",
+   "tests": [
+    "tests/scripts/browser-gate.test.mjs > a global playwright or @playwright/test that is a link is found through its real folder",
+    "tests/scripts/browser-gate.test.mjs > the npx cache is read where npm_config_cache says it is",
+    "tests/scripts/browser-gate.test.mjs > without PLAYWRIGHT_BROWSERS_PATH the browsers are looked for where Playwright puts them on this system",
+    "tests/skills/skill-scripts.test.mjs > loadPlaywright finds a global playwright that is a link, and the npx cache that `npm config get cache` names"
+   ],
+   "red_first": true,
+   "verdict_changes": [],
+   "moved_rules": [],
+   "tradeoffs": "When nothing else is found, browser.mjs starts npm once more (npm root -g) before it reports not found.",
+   "windows_checks": [
+    "new tests not run on Windows: they use a directory junction and an npm.cmd stand-in"
+   ],
+   "options": []
+  }
+ ],
+ "changed_skills": [
+  "visual-safe-deploy",
+  "web-quality-audit"
+ ],
+ "needs_files": [
+  "tools/repo-clients.mjs (not changed, outside the batch list; a later batch lists it): the install gives .github/skills, .opencode/skills and .agents/skills no eol rule, so their .sh files (flake-triage and gate-and-ci-verdict, 3 per client with every pack) check out as CRLF under core.autocrlf=true and bash cannot run them. Fix: write a .gitattributes with ATTRIBUTES_TEXT into those three skill roots as one of our files (planFiles already keeps a repo's own file of that name), then let the LF test in tests/tools/install-repo.test.mjs ask about every .sh file (git ls-files \"*.sh\")."
+ ],
+ "notes": "Scoped run of browser-gate and skill-scripts with --browser: gate passed (the 12 failures also fail at the base: they need pwsh or are a bash job message of this container). Fix round 1: the one must issue of review r1 was right; the test is repaired and passes (run M21-7: 35 of 35, gate passed), and it fails when ATTRIBUTES_TEXT is emptied, when .claude/.gitattributes is not written and when the launcher folders get none (run M21fix-lf). The installer gap it pointed at is open: see needs_files."
+}

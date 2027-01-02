@@ -9,3 +9,6 @@
 - M13: `more skips: tests/install/shared-plugins.test.mjs`. Two new installer tests skip when PowerShell is missing (`noPwsh`), as every test of that file. No existing test gained a skip.
 - L13: `more skips: tests/skills/tailor-cv-convert.test.mjs`. One new test skips when PowerShell is not installed, as the tests beside it. No existing test gained a skip.
 - M13 (renamed tests): 14 tests of `tests/core/workflow.test.mjs` ("review-kind: <path> is a risky path") now name the new risk group "login, secrets and payments" in place of "guard and hook code". The paths stay risky; the same assertions run under the new names.
+- M20: `more skips: tests/install/toolkit.test.mjs`. One new test skips when PowerShell is missing (`noPwsh`), as the tests beside it. No existing test gained a skip.
+- M21: `more skips: tests/tools/install-repo.test.mjs`. Two new tests: one needs bash, one runs the set-up steps, which are for Linux only. No existing test gained a skip.
+- M20: `more skips: tests/skills/skill-scripts.test.mjs`. One new test (staged_files with a renamed file) skips when Python is missing. No existing test gained a skip.

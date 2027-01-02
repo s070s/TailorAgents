@@ -1,6 +1,6 @@
 // node check-result.mjs audit|verify <UNIT>  -> "ok" or a list of problems (exit 1)
 import fs from 'node:fs'; import path from 'node:path';
-const W = '<work>'; const [kind, id] = process.argv.slice(2); const P = [];
+const W = '@@WORK@@'; const [kind, id] = process.argv.slice(2); const P = [];
 const read = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { P.push(`${f}: ${e.message}`); return null; } };
 const SEV = ['Critical', 'High', 'Medium', 'Low', 'Info'], ROUTE = ['fix-here', 'fix-here-win', 'win-session', 'owner'], CL = ['claude', 'opencode', 'copilot', 'codex'];
 const LENS = ['defect', 'effectiveness', 'usage', 'separation', 'gap'];

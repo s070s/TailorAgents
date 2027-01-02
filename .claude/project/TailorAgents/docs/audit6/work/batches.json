@@ -2,7 +2,7 @@
  "H01": {
   "wave": "H",
   "round": 1,
-  "worktree": "<work>/wt/H01",
+  "worktree": "@@WORK@@/wt/H01",
   "branch": "a6/H01",
   "base": "8771d055922d26fbbe5fd5e53fd502905c872a47",
   "files": [
@@ -31,7 +31,7 @@
  "H02": {
   "wave": "H",
   "round": 1,
-  "worktree": "<work>/wt/H02",
+  "worktree": "@@WORK@@/wt/H02",
   "branch": "a6/H02",
   "base": "8771d055922d26fbbe5fd5e53fd502905c872a47",
   "files": [
@@ -54,7 +54,7 @@
  "H03": {
   "wave": "H",
   "round": 2,
-  "worktree": "<work>/wt/H03",
+  "worktree": "@@WORK@@/wt/H03",
   "branch": "a6/H03",
   "base": "5f7dc228d6cde8f9db6d0eff94b6a62818026f26",
   "files": [
@@ -80,7 +80,7 @@
  "M01": {
   "wave": "M",
   "round": 1,
-  "worktree": "<work>/wt/M01",
+  "worktree": "@@WORK@@/wt/M01",
   "branch": "a6/M01",
   "base": "8771d055922d26fbbe5fd5e53fd502905c872a47",
   "files": [
@@ -126,7 +126,7 @@
  "M02": {
   "wave": "M",
   "round": 1,
-  "worktree": "<work>/wt/M02",
+  "worktree": "@@WORK@@/wt/M02",
   "branch": "a6/M02",
   "base": "",
   "files": [
@@ -174,7 +174,7 @@
  "M03": {
   "wave": "M",
   "round": 1,
-  "worktree": "<work>/wt/M03",
+  "worktree": "@@WORK@@/wt/M03",
   "branch": "a6/M03",
   "base": "65afc64a9d0323b0e3e16b7b6eddb40e33adc5b1",
   "files": [
@@ -214,7 +214,7 @@
  "M04": {
   "wave": "M",
   "round": 1,
-  "worktree": "<work>/wt/M04",
+  "worktree": "@@WORK@@/wt/M04",
   "branch": "a6/M04",
   "base": "8771d055922d26fbbe5fd5e53fd502905c872a47",
   "files": [
@@ -251,7 +251,7 @@
  "M05": {
   "wave": "M",
   "round": 1,
-  "worktree": "<work>/wt/M05",
+  "worktree": "@@WORK@@/wt/M05",
   "branch": "a6/M05",
   "base": "8771d055922d26fbbe5fd5e53fd502905c872a47",
   "files": [
@@ -292,7 +292,7 @@
  "M06": {
   "wave": "M",
   "round": 1,
-  "worktree": "<work>/wt/M06",
+  "worktree": "@@WORK@@/wt/M06",
   "branch": "a6/M06",
   "base": "8771d055922d26fbbe5fd5e53fd502905c872a47",
   "files": [
@@ -331,7 +331,7 @@
  "M07": {
   "wave": "M",
   "round": 1,
-  "worktree": "<work>/wt/M07",
+  "worktree": "@@WORK@@/wt/M07",
   "branch": "a6/M07",
   "base": "8771d055922d26fbbe5fd5e53fd502905c872a47",
   "files": [
@@ -363,7 +363,7 @@
  "M08": {
   "wave": "M",
   "round": 1,
-  "worktree": "<work>/wt/M08",
+  "worktree": "@@WORK@@/wt/M08",
   "branch": "a6/M08",
   "base": "",
   "files": [
@@ -396,7 +396,7 @@
  "M09": {
   "wave": "M",
   "round": 1,
-  "worktree": "<work>/wt/M09",
+  "worktree": "@@WORK@@/wt/M09",
   "branch": "a6/M09",
   "base": "8771d055922d26fbbe5fd5e53fd502905c872a47",
   "files": [
@@ -428,7 +428,7 @@
  "M10": {
   "wave": "M",
   "round": 1,
-  "worktree": "<work>/wt/M10",
+  "worktree": "@@WORK@@/wt/M10",
   "branch": "a6/M10",
   "base": "8771d055922d26fbbe5fd5e53fd502905c872a47",
   "files": [
@@ -455,7 +455,7 @@
  "M11": {
   "wave": "M",
   "round": 2,
-  "worktree": "<work>/wt/M11",
+  "worktree": "@@WORK@@/wt/M11",
   "branch": "a6/M11",
   "base": "af14ba4d89bf9e09bbfdb01df0697ac6356fdbc9",
   "files": [
@@ -495,7 +495,7 @@
  "M12": {
   "wave": "M",
   "round": 2,
-  "worktree": "<work>/wt/M12",
+  "worktree": "@@WORK@@/wt/M12",
   "branch": "a6/M12",
   "base": "",
   "files": [
@@ -532,7 +532,7 @@
  "M13": {
   "wave": "M",
   "round": 2,
-  "worktree": "<work>/wt/M13",
+  "worktree": "@@WORK@@/wt/M13",
   "branch": "a6/M13",
   "base": "6afde38bf7745f529911458d9e1371f6ccc3246c",
   "files": [
@@ -570,7 +570,7 @@
  "M14": {
   "wave": "M",
   "round": 2,
-  "worktree": "<work>/wt/M14",
+  "worktree": "@@WORK@@/wt/M14",
   "branch": "a6/M14",
   "base": "",
   "files": [
@@ -604,7 +604,7 @@
  "M15": {
   "wave": "M",
   "round": 2,
-  "worktree": "<work>/wt/M15",
+  "worktree": "@@WORK@@/wt/M15",
   "branch": "a6/M15",
   "base": "",
   "files": [
@@ -638,7 +638,7 @@
  "M16": {
   "wave": "M",
   "round": 2,
-  "worktree": "<work>/wt/M16",
+  "worktree": "@@WORK@@/wt/M16",
   "branch": "a6/M16",
   "base": "",
   "files": [
@@ -671,7 +671,7 @@
  "M17": {
   "wave": "M",
   "round": 2,
-  "worktree": "<work>/wt/M17",
+  "worktree": "@@WORK@@/wt/M17",
   "branch": "a6/M17",
   "base": "",
   "files": [
@@ -700,7 +700,7 @@
  "M18": {
   "wave": "M",
   "round": 2,
-  "worktree": "<work>/wt/M18",
+  "worktree": "@@WORK@@/wt/M18",
   "branch": "a6/M18",
   "base": "af14ba4d89bf9e09bbfdb01df0697ac6356fdbc9",
   "files": [
@@ -723,7 +723,7 @@
  "M19": {
   "wave": "M",
   "round": 3,
-  "worktree": "<work>/wt/M19",
+  "worktree": "@@WORK@@/wt/M19",
   "branch": "a6/M19",
   "base": "d3f8084552f0cba3e75e54030b16488df1a2f250",
   "files": [
@@ -760,7 +760,7 @@
  "M20": {
   "wave": "M",
   "round": 3,
-  "worktree": "<work>/wt/M20",
+  "worktree": "@@WORK@@/wt/M20",
   "branch": "a6/M20",
   "base": "c792a492651b6c5da7b809b40ccf8f7dcf99af58",
   "files": [
@@ -792,7 +792,7 @@
  "M21": {
   "wave": "M",
   "round": 3,
-  "worktree": "<work>/wt/M21",
+  "worktree": "@@WORK@@/wt/M21",
   "branch": "a6/M21",
   "base": "c792a492651b6c5da7b809b40ccf8f7dcf99af58",
   "files": [
@@ -821,7 +821,7 @@
  "M22": {
   "wave": "M",
   "round": 3,
-  "worktree": "<work>/wt/M22",
+  "worktree": "@@WORK@@/wt/M22",
   "branch": "a6/M22",
   "base": "d3f8084552f0cba3e75e54030b16488df1a2f250",
   "files": [
@@ -852,7 +852,7 @@
  "M23": {
   "wave": "M",
   "round": 3,
-  "worktree": "<work>/wt/M23",
+  "worktree": "@@WORK@@/wt/M23",
   "branch": "a6/M23",
   "base": "",
   "files": [
@@ -881,7 +881,7 @@
  "M24": {
   "wave": "M",
   "round": 3,
-  "worktree": "<work>/wt/M24",
+  "worktree": "@@WORK@@/wt/M24",
   "branch": "a6/M24",
   "base": "",
   "files": [
@@ -913,7 +913,7 @@
  "M25": {
   "wave": "M",
   "round": 3,
-  "worktree": "<work>/wt/M25",
+  "worktree": "@@WORK@@/wt/M25",
   "branch": "a6/M25",
   "base": "",
   "files": [
@@ -943,7 +943,7 @@
  "M26": {
   "wave": "M",
   "round": 4,
-  "worktree": "<work>/wt/M26",
+  "worktree": "@@WORK@@/wt/M26",
   "branch": "a6/M26",
   "base": "",
   "files": [
@@ -972,7 +972,7 @@
  "L01": {
   "wave": "L",
   "round": 1,
-  "worktree": "<work>/wt/L01",
+  "worktree": "@@WORK@@/wt/L01",
   "branch": "a6/L01",
   "base": "",
   "files": [
@@ -1034,7 +1034,7 @@
  "L02": {
   "wave": "L",
   "round": 1,
-  "worktree": "<work>/wt/L02",
+  "worktree": "@@WORK@@/wt/L02",
   "branch": "a6/L02",
   "base": "",
   "files": [
@@ -1090,7 +1090,7 @@
  "L03": {
   "wave": "L",
   "round": 1,
-  "worktree": "<work>/wt/L03",
+  "worktree": "@@WORK@@/wt/L03",
   "branch": "a6/L03",
   "base": "6afde38bf7745f529911458d9e1371f6ccc3246c",
   "files": [
@@ -1134,7 +1134,7 @@
  "L04": {
   "wave": "L",
   "round": 1,
-  "worktree": "<work>/wt/L04",
+  "worktree": "@@WORK@@/wt/L04",
   "branch": "a6/L04",
   "base": "",
   "files": [
@@ -1181,7 +1181,7 @@
  "L05": {
   "wave": "L",
   "round": 1,
-  "worktree": "<work>/wt/L05",
+  "worktree": "@@WORK@@/wt/L05",
   "branch": "a6/L05",
   "base": "",
   "files": [
@@ -1222,7 +1222,7 @@
  "L06": {
   "wave": "L",
   "round": 1,
-  "worktree": "<work>/wt/L06",
+  "worktree": "@@WORK@@/wt/L06",
   "branch": "a6/L06",
   "base": "",
   "files": [
@@ -1264,7 +1264,7 @@
  "L07": {
   "wave": "L",
   "round": 1,
-  "worktree": "<work>/wt/L07",
+  "worktree": "@@WORK@@/wt/L07",
   "branch": "a6/L07",
   "base": "af14ba4d89bf9e09bbfdb01df0697ac6356fdbc9",
   "files": [
@@ -1307,7 +1307,7 @@
  "L08": {
   "wave": "L",
   "round": 1,
-  "worktree": "<work>/wt/L08",
+  "worktree": "@@WORK@@/wt/L08",
   "branch": "a6/L08",
   "base": "6afde38bf7745f529911458d9e1371f6ccc3246c",
   "files": [
@@ -1357,7 +1357,7 @@
  "L09": {
   "wave": "L",
   "round": 1,
-  "worktree": "<work>/wt/L09",
+  "worktree": "@@WORK@@/wt/L09",
   "branch": "a6/L09",
   "base": "",
   "files": [
@@ -1401,7 +1401,7 @@
  "L10": {
   "wave": "L",
   "round": 1,
-  "worktree": "<work>/wt/L10",
+  "worktree": "@@WORK@@/wt/L10",
   "branch": "a6/L10",
   "base": "",
   "files": [
@@ -1443,7 +1443,7 @@
  "L11": {
   "wave": "L",
   "round": 1,
-  "worktree": "<work>/wt/L11",
+  "worktree": "@@WORK@@/wt/L11",
   "branch": "a6/L11",
   "base": "",
   "files": [
@@ -1482,7 +1482,7 @@
  "L12": {
   "wave": "L",
   "round": 1,
-  "worktree": "<work>/wt/L12",
+  "worktree": "@@WORK@@/wt/L12",
   "branch": "a6/L12",
   "base": "",
   "files": [
@@ -1524,7 +1524,7 @@
  "L13": {
   "wave": "L",
   "round": 1,
-  "worktree": "<work>/wt/L13",
+  "worktree": "@@WORK@@/wt/L13",
   "branch": "a6/L13",
   "base": "6afde38bf7745f529911458d9e1371f6ccc3246c",
   "files": [
@@ -1570,7 +1570,7 @@
  "L14": {
   "wave": "L",
   "round": 1,
-  "worktree": "<work>/wt/L14",
+  "worktree": "@@WORK@@/wt/L14",
   "branch": "a6/L14",
   "base": "",
   "files": [
@@ -1611,7 +1611,7 @@
  "L15": {
   "wave": "L",
   "round": 1,
-  "worktree": "<work>/wt/L15",
+  "worktree": "@@WORK@@/wt/L15",
   "branch": "a6/L15",
   "base": "",
   "files": [
@@ -1644,7 +1644,7 @@
  "L16": {
   "wave": "L",
   "round": 1,
-  "worktree": "<work>/wt/L16",
+  "worktree": "@@WORK@@/wt/L16",
   "branch": "a6/L16",
   "base": "",
   "files": [
@@ -1677,7 +1677,7 @@
  "L17": {
   "wave": "L",
   "round": 2,
-  "worktree": "<work>/wt/L17",
+  "worktree": "@@WORK@@/wt/L17",
   "branch": "a6/L17",
   "base": "",
   "files": [
@@ -1735,7 +1735,7 @@
  "L18": {
   "wave": "L",
   "round": 2,
-  "worktree": "<work>/wt/L18",
+  "worktree": "@@WORK@@/wt/L18",
   "branch": "a6/L18",
   "base": "",
   "files": [
@@ -1779,7 +1779,7 @@
  "L19": {
   "wave": "L",
   "round": 2,
-  "worktree": "<work>/wt/L19",
+  "worktree": "@@WORK@@/wt/L19",
   "branch": "a6/L19",
   "base": "",
   "files": [
@@ -1828,7 +1828,7 @@
  "L20": {
   "wave": "L",
   "round": 2,
-  "worktree": "<work>/wt/L20",
+  "worktree": "@@WORK@@/wt/L20",
   "branch": "a6/L20",
   "base": "",
   "files": [
@@ -1874,7 +1874,7 @@
  "L21": {
   "wave": "L",
   "round": 2,
-  "worktree": "<work>/wt/L21",
+  "worktree": "@@WORK@@/wt/L21",
   "branch": "a6/L21",
   "base": "",
   "files": [
@@ -1914,7 +1914,7 @@
  "L22": {
   "wave": "L",
   "round": 2,
-  "worktree": "<work>/wt/L22",
+  "worktree": "@@WORK@@/wt/L22",
   "branch": "a6/L22",
   "base": "",
   "files": [
@@ -1957,7 +1957,7 @@
  "L23": {
   "wave": "L",
   "round": 2,
-  "worktree": "<work>/wt/L23",
+  "worktree": "@@WORK@@/wt/L23",
   "branch": "a6/L23",
   "base": "",
   "files": [
@@ -1989,7 +1989,7 @@
  "L24": {
   "wave": "L",
   "round": 2,
-  "worktree": "<work>/wt/L24",
+  "worktree": "@@WORK@@/wt/L24",
   "branch": "a6/L24",
   "base": "",
   "files": [
@@ -2024,7 +2024,7 @@
  "L25": {
   "wave": "L",
   "round": 3,
-  "worktree": "<work>/wt/L25",
+  "worktree": "@@WORK@@/wt/L25",
   "branch": "a6/L25",
   "base": "",
   "files": [
@@ -2075,7 +2075,7 @@
  "L26": {
   "wave": "L",
   "round": 3,
-  "worktree": "<work>/wt/L26",
+  "worktree": "@@WORK@@/wt/L26",
   "branch": "a6/L26",
   "base": "",
   "files": [
@@ -2131,7 +2131,7 @@
  "L27": {
   "wave": "L",
   "round": 3,
-  "worktree": "<work>/wt/L27",
+  "worktree": "@@WORK@@/wt/L27",
   "branch": "a6/L27",
   "base": "",
   "files": [
@@ -2173,7 +2173,7 @@
  "L28": {
   "wave": "L",
   "round": 3,
-  "worktree": "<work>/wt/L28",
+  "worktree": "@@WORK@@/wt/L28",
   "branch": "a6/L28",
   "base": "",
   "files": [
@@ -2216,7 +2216,7 @@
  "L29": {
   "wave": "L",
   "round": 3,
-  "worktree": "<work>/wt/L29",
+  "worktree": "@@WORK@@/wt/L29",
   "branch": "a6/L29",
   "base": "",
   "files": [
@@ -2269,7 +2269,7 @@
  "L30": {
   "wave": "L",
   "round": 3,
-  "worktree": "<work>/wt/L30",
+  "worktree": "@@WORK@@/wt/L30",
   "branch": "a6/L30",
   "base": "",
   "files": [
@@ -2315,7 +2315,7 @@
  "L31": {
   "wave": "L",
   "round": 3,
-  "worktree": "<work>/wt/L31",
+  "worktree": "@@WORK@@/wt/L31",
   "branch": "a6/L31",
   "base": "",
   "files": [
@@ -2346,7 +2346,7 @@
  "L32": {
   "wave": "L",
   "round": 3,
-  "worktree": "<work>/wt/L32",
+  "worktree": "@@WORK@@/wt/L32",
   "branch": "a6/L32",
   "base": "",
   "files": [
@@ -2381,7 +2381,7 @@
  "L33": {
   "wave": "L",
   "round": 3,
-  "worktree": "<work>/wt/L33",
+  "worktree": "@@WORK@@/wt/L33",
   "branch": "a6/L33",
   "base": "",
   "files": [
@@ -2414,7 +2414,7 @@
  "L34": {
   "wave": "L",
   "round": 3,
-  "worktree": "<work>/wt/L34",
+  "worktree": "@@WORK@@/wt/L34",
   "branch": "a6/L34",
   "base": "",
   "files": [
@@ -2446,7 +2446,7 @@
  "L35": {
   "wave": "L",
   "round": 4,
-  "worktree": "<work>/wt/L35",
+  "worktree": "@@WORK@@/wt/L35",
   "branch": "a6/L35",
   "base": "",
   "files": [
@@ -2493,7 +2493,7 @@
  "L36": {
   "wave": "L",
   "round": 4,
-  "worktree": "<work>/wt/L36",
+  "worktree": "@@WORK@@/wt/L36",
   "branch": "a6/L36",
   "base": "",
   "files": [
@@ -2531,7 +2531,7 @@
  "L37": {
   "wave": "L",
   "round": 4,
-  "worktree": "<work>/wt/L37",
+  "worktree": "@@WORK@@/wt/L37",
   "branch": "a6/L37",
   "base": "",
   "files": [
@@ -2563,7 +2563,7 @@
  "L38": {
   "wave": "L",
   "round": 5,
-  "worktree": "<work>/wt/L38",
+  "worktree": "@@WORK@@/wt/L38",
   "branch": "a6/L38",
   "base": "",
   "files": [
@@ -2611,7 +2611,7 @@
  "O01": {
   "wave": "M",
   "round": 3,
-  "worktree": "<work>/wt/O01",
+  "worktree": "@@WORK@@/wt/O01",
   "branch": "a6/O01",
   "base": "",
   "findings": [
