@@ -180,6 +180,10 @@
     "in the scratch folder, turned into the `.docx` with `convert.ps1` (`.html` in, `.docx` out) and that `.docx` into the",
     "`.pdf` the same way"
   ],
+  "tailor-cv-no-poppler": [
+    "In the step 0 message, say what cannot be done without it and ask whether to install Poppler (`winget search poppler`)",
+    "or go on without; install only after a yes. Going on without:"
+  ],
   "model-fit-names": " `haiku`, `sonnet`, `opus` and `fable` are steps here: skill `workflow`, `references/models.md` says which model each one means.",
   "model-fit-prices": "The steps go from cheap to dear; what each costs here is in the client's own model list.",
   "workflow-session-switches": "no",

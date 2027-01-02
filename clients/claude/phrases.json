@@ -348,6 +348,13 @@
     "built with the docx skill (without it: from a copy of the CV's `.docx`, step 7), converted",
     "with `convert.ps1`"
   ],
+  "tailor-cv-no-poppler": [
+    "Read each PDF whole with the Read tool, without the `pages` option (that one needs `pdftoppm`; a CV has under 10 pages):",
+    "it gives the text and a picture of every page, so it reads a `.pdf` master, counts and shows the pages and carries the",
+    "keyword and reading-order check. Only the fonts (`pdffonts`) are **not checked**, and step 0 asks nothing about Poppler.",
+    "Only when that Read fails: say what cannot be done without Poppler, ask whether to install it (`winget search poppler`)",
+    "or go on without, and install only after a yes. Going on without:"
+  ],
   "model-fit-names": "",
   "model-fit-prices": "Prices per million tokens in and out, checked 2026-12-31 (platform.claude.com, models overview and effort): Haiku 5.5 from $0.10 / $0.50, Sonnet 5.6 $2 / $10, Opus 5.6 $4 / $20, Fable 5.2 $8 / $40. How a plan's limits count each model is not published, so the prices stand in for it. `medium` is the documented start for Haiku, Sonnet and Opus.",
   "workflow-session-switches": "yes"
