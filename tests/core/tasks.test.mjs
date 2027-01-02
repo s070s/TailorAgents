@@ -725,6 +725,109 @@ test("coverage does not count task-local IDs of plain-text requirements or dropp
   });
 });
 
+// A plan of batches (skill project-task-list): B01 is written as tasks, B02 is planned, B03 waits for a later release.
+function planText(rows) {
+  return [
+    "# Task plan",
+    "",
+    "Size: mvp. Deadline: 2027-03-01.",
+    "",
+    "| Batch | Release | Goal | Covers | Tasks | State |",
+    "|---|---|---|---|---|---|",
+    ...rows,
+    "",
+  ].join("\n");
+}
+
+const WRITTEN_BATCH = "| B01 | mvp | The list | FR-001, EC-001 | 1 | written |";
+const PLANNED_BATCH = "| B02 | mvp | Sorting | `FR-002` | 3 | planned |";
+const LATER_BATCH = "| B03 | 1.0 | Speed | NFR-001 | 2 | later |";
+
+function makePlannedProject(dir) {
+  const root = makeProject(path.join(dir, "repo"));
+  fs.writeFileSync(projectFile(root, "REQUIREMENTS.md"), COVERAGE_REQUIREMENTS);
+  const rows = [
+    {
+      id: "DM-001",
+      title: "Show the list",
+      objective: "x",
+      fr: [{ id: "FR-001", description: "Shows the list." }],
+      ac: [{ description: "An empty list shows a hint (EC-001).", verification_method: "unit_test", requirement_ids: ["FR-001"] }],
+    },
+  ];
+  assert.equal(run(root, "import", "--root", root, writeRows(dir, rows)).code, 0);
+  return root;
+}
+
+test("coverage counts the requirements of planned and later batches of TASK-PLAN.md, never those of a written one", () => {
+  withTempDir((dir) => {
+    const root = makePlannedProject(dir);
+    const coverageOf = (...rows) => {
+      fs.writeFileSync(projectFile(root, "TASK-PLAN.md"), planText(rows));
+      return run(root, "coverage", "--root", root);
+    };
+    const complete = coverageOf(WRITTEN_BATCH, PLANNED_BATCH, LATER_BATCH);
+    assert.equal(complete.code, 0, complete.out);
+    assert.match(complete.out, /ok: 4 requirement\(s\): 2 covered by 1 task\(s\), 1 in planned batches, 1 left for later/);
+
+    const gap = coverageOf(WRITTEN_BATCH, PLANNED_BATCH);
+    assert.equal(gap.code, 1);
+    assert.match(gap.out, /NFR-001: no task covers it, and no planned or later batch of TASK-PLAN\.md/);
+
+    const writtenWithoutTask = coverageOf(WRITTEN_BATCH, PLANNED_BATCH.replace("planned", "written"), LATER_BATCH);
+    assert.equal(writtenWithoutTask.code, 1);
+    assert.match(writtenWithoutTask.out, /FR-002: no task covers it/);
+  });
+});
+
+test("coverage names an unknown ID, an unknown state and a missing table in TASK-PLAN.md", () => {
+  withTempDir((dir) => {
+    const root = makePlannedProject(dir);
+    const coverageOf = (text) => {
+      fs.writeFileSync(projectFile(root, "TASK-PLAN.md"), text);
+      const result = run(root, "coverage", "--root", root);
+      assert.equal(result.code, 1);
+      return result.out;
+    };
+    const unknownId = coverageOf(planText([PLANNED_BATCH.replace("FR-002", "FR-002, FR-099"), LATER_BATCH]));
+    assert.match(unknownId, /TASK-PLAN\.md:7: B02 covers FR-099, which REQUIREMENTS\.md does not list \(or lists as dropped\)/);
+    assert.match(coverageOf(planText([PLANNED_BATCH.replace("planned", "soon"), LATER_BATCH])), /TASK-PLAN\.md:7: B02 has the state "soon", not one of written, planned, later/);
+    assert.match(coverageOf("# Task plan\n"), /TASK-PLAN\.md: no batch table found/);
+  });
+});
+
+test("next, TASKS.md and the index name the next planned batch once no task is left to work on", () => {
+  withTempDir((dir) => {
+    const root = makePlannedProject(dir);
+    const planPath = projectFile(root, "TASK-PLAN.md");
+    fs.writeFileSync(planPath, planText([WRITTEN_BATCH, PLANNED_BATCH, LATER_BATCH]));
+    assert.match(run(root, "next", "--root", root).out, /^next task: DM-001/);
+
+    const blocked = run(root, "set", "--root", root, "DM-001", "blocked", "--error", "no data", "--note", "wait");
+    assert.equal(blocked.code, 0, blocked.out);
+    const whileBlocked = run(root, "next", "--root", root).out;
+    assert.match(whileBlocked, /^blocked: DM-001/);
+    assert.match(whileBlocked, /also open: write the next batch: B02 Sorting/);
+
+    const done = run(root, "set", "--root", root, "DM-001", "done", "--result", "AC-001=pass:seen");
+    assert.equal(done.code, 0, done.out);
+    assert.equal(run(root, "next", "--root", root).out.trim(), "write the next batch: B02 Sorting (TASK-PLAN.md, skill project-task-list)");
+    const index = readJsonFile(projectFile(root, "tasks", "index.json"));
+    assert.deepEqual([index.resume_task_id, index.resume_label], [null, "write the next batch: B02 Sorting"]);
+    const markdown = fs.readFileSync(projectFile(root, "TASKS.md"), "utf8");
+    assert.match(markdown, /\*\*Resume:\*\* write the next batch: B02 Sorting\./);
+    assert.doesNotMatch(markdown, /all tasks are done|all done/);
+    assert.equal(run(root, "check", "--root", root).code, 0);
+
+    // the plan is an input of the generated files: a change needs a build, and a plan with only later batches is done
+    fs.writeFileSync(planPath, planText([WRITTEN_BATCH, PLANNED_BATCH.replace("planned", "later"), LATER_BATCH]));
+    assert.match(run(root, "check", "--root", root).out, /out of date \(run build\)/);
+    assert.equal(run(root, "build", "--root", root).code, 0);
+    assert.equal(run(root, "check", "--root", root).code, 0);
+    assert.equal(run(root, "next", "--root", root).out.trim(), "all tasks are done");
+  });
+});
+
 // ---------- adopt ----------
 
 function assertAdopts(dir, originalFolder, label) {
