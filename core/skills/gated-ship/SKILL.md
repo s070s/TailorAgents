@@ -1,6 +1,6 @@
 ---
 name: gated-ship
-description: Land finished work on a remote branch (merge, push, ship it), or past a known CI flake. Not for live site deploys (visual-safe-deploy).
+description: Land finished work (merge, push, ship it) or publish a version, also past a CI flake. Not for live sites (visual-safe-deploy).
 ---
 
 # Gated ship
@@ -28,6 +28,7 @@ whether you may push after green checks; known flaky CI errors (or none). Write 
    site), stop and use visual-safe-deploy: unit checks do not show what visitors will see. Otherwise go ahead only with
    the profile's standing go for this repo and branch or the user's go for this job ("merge and push" is that go; it
    never skips the gate); else ask once ("All checks pass on <sha>. Push to <branch>?").
+   A version to publish (tag, release, package, installer, store upload): `references/publish-release.md`.
    **Database check** (a push that deploys or publishes and holds a migration: database structure or stored data): go on
    only when the old code still runs on the new structure (tech-guides `databases/sql`, migrations), a backup exists and
    its restore was tried, and the way back names the code and the data step; otherwise stop and ask.
