@@ -362,6 +362,19 @@ Two settings steer the skill `orchestrator`, in every client. `companies` names 
 
 Two Planning settings change how work starts: `requirements=full` records every functional and non-functional requirement, business rule and edge case (skill project-requirements) before the plan, and `deadline=ask` makes each new task start by asking for its target completion time, which the agent then tracks (`/workflow set requirements=full deadline=ask`). `deadline` is changed only with `set`; no strategy touches it.
 
+**Tasks for a whole project.** First the specification (skill `project-spec`), then the tasks (skill `project-task-list`; Codex: `$project-task-list`). Say how far it should go:
+
+| You write | You get |
+|---|---|
+| `/project-task-list prototype` | the one flow that proves the idea, usually 15-30 tasks |
+| `/project-task-list mvp` | only the features the product cannot work without, usually 40-100 |
+| `/project-task-list complete` | every feature of version 1.0, usually 200-500; 500 is the limit per release |
+| `/project-task-list 120 tasks` | about 120: the most important features that fit, the rest noted for later; never filler tasks to reach a number |
+| `/project-task-list mvp by 1 March` | the same with a deadline: it calculates how many tasks fit from the measured time per task |
+| `/project-task-list` | one question with the estimate for each size |
+
+The number comes from the features in the specification: features x 6, plus 25 %. When the deadline is too short, it shows what fits and asks: fewer features, a later date, or keep both. A list of more than about 50 tasks is planned in batches in `.agents/project/TASK-PLAN.md`: only the next 30-50 tasks are written in detail, and the session start and `tasks.mjs next` say when the next batch is due. Add "write all now" to get every task at once.
+
 Five settings decide the tests. `tests` says how they are written: `tdd` (a failing test first), `first` (all of the change's tests first: happy paths, errors, edge cases), `after` (the default: code, then its tests) or `off` (none). `test_each_task` (on by default) runs the tests related to each task after it. `test_end` (off by default) adds one run after the last task, and `test_scope` says what that run covers: `all` (the whole suite) or `related` (the tests related to the whole change: the changed code, what depends on it and the tests that read the changed files). `test_gate` (`commit`, `push` or `off`) makes the whole suite pass before every commit or every push.
 
 `efficient` writes the tests first, runs none while working and the whole suite once at the end: `/workflow set tests=first test_each_task=off test_end=on`. A `workflow.json` from before these settings (its old test settings) is converted the next time `/workflow` shows or changes the settings.

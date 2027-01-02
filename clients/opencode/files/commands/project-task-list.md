@@ -1,5 +1,5 @@
 ---
-description: Build the complete task list from the spec and the task template, every requirement covered (skill project-task-list)
+description: Build the task list from the spec: prototype, mvp, complete or a number of tasks, with or without a deadline (skill project-task-list)
 ---
 
 Load the `project-task-list` skill and follow it for this project. $ARGUMENTS
