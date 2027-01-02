@@ -8,3 +8,11 @@ List these with exact clicks or commands, say why (elevation, reboot or GUI), an
 - Device Manager driver rollback: Win+X, Device Manager, the device, Properties, Driver tab, Roll Back Driver.
 - BitLocker recovery prompt: the owner finds the recovery key in their Microsoft account or their records and types it; the agent never reads or prints it. Before BIOS or firmware changes the owner suspends BitLocker (`Suspend-BitLocker -MountPoint C: -RebootCount 1`, elevated).
 - A restore point or any repair when the shell is not elevated.
+
+## From a blue screen to its driver, and the memory test
+
+When the report names no cause. A dump holds memory of the PC: never upload, attach or print it; copy only the stop code and the module names.
+
+- Dump (owner, elevated): `Get-ChildItem $env:SystemRoot\Minidump` lists them; `Copy-Item $env:SystemRoot\Minidump\<newest>.dmp $env:TEMP` copies one out. None there: no small dump was written (`$env:SystemRoot\MEMORY.DMP` may hold the last crash). The owner deletes the copy afterwards.
+- Driver: WinDbg is the optional toolkit item `windbg` (skill fresh-pc-setup): ask before installing it. Open the copy (File, Open dump file), run `!analyze -v`; `MODULE_NAME` and `IMAGE_NAME` name the suspect.
+- Memory test (owner): save the work, Win+R, `mdsched`, Restart now and check for problems. The result shows after sign-in, and in the System log under the source MemoryDiagnostics-Results.

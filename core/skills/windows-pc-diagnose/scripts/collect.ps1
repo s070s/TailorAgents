@@ -9,7 +9,8 @@ reason) instead of failing the run; an event section of which only some queries 
 The boot log usually needs an elevated prompt; it is read 90 days back, or -Days when longer.
 The full report goes to -OutDir; the console gets a short summary and the path.
 Event IDs: System log Kernel-Power 41 (restart without a clean shutdown, with its BugcheckCode and
-PowerButtonTimestamp), EventLog 6008 (unexpected shutdown), BugCheck 1001 (blue screen); Application log Application
+PowerButtonTimestamp), EventLog 6008 (unexpected shutdown), BugCheck 1001 (blue screen), every WHEA-Logger event
+(hardware error) and disk 7, 51, 153 (bad block, paging error, retried I/O); Application log Application
 Error 1000 (crash, with its faulting module from the event's named fields, so in any Windows language), Application Hang
 1002 (freeze); Diagnostics-Performance log 100 (how long one start took) and 101 to 110 (what slowed it), in ms.
 Exit codes: 0 report written, 1 bad arguments (PowerShell itself refuses them) or the report could not be written.
@@ -65,12 +66,13 @@ function Get-EventField($Record, [string[]] $Names) {
 function Get-CrashEvent([string] $LogName, [hashtable[]] $Wanted, [datetime] $Since, [Collections.Generic.List[string]] $NotRead) {
     $lastError = $null
     $found = foreach ($want in $Wanted) {
-        $filter = @{ LogName = $LogName; ProviderName = $want.Provider; Id = $want.Id; StartTime = $Since }
+        $filter = @{ LogName = $LogName; ProviderName = $want.Provider; StartTime = $Since }
+        if ($want.ContainsKey('Id')) { $filter['Id'] = $want['Id'] }  # without one: every event of the provider
         try { Get-WinEvent -FilterHashtable $filter -MaxEvents $MAX_EVENTS_PER_LOG -ErrorAction Stop }
         catch {
             if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { continue }
             $lastError = $_
-            $NotRead.Add("$($want.Provider) $($want.Id): $($_.Exception.Message)")
+            $NotRead.Add("$($want.Provider) $($want['Id']): $($_.Exception.Message)")
         }
     }
     if ($NotRead.Count -eq $Wanted.Count) { throw $lastError }
@@ -132,7 +134,10 @@ $elevated = Test-Elevated
 $systemWanted = @(
     @{ Provider = 'Microsoft-Windows-Kernel-Power'; Id = 41 },
     @{ Provider = 'EventLog'; Id = 6008 },
-    @{ Provider = 'Microsoft-Windows-WER-SystemErrorReporting'; Id = 1001 }
+    @{ Provider = 'Microsoft-Windows-WER-SystemErrorReporting'; Id = 1001 },
+    # hardware errors, and the disk's bad block, paging and retried I/O errors: a failing part is not a driver
+    @{ Provider = 'Microsoft-Windows-WHEA-Logger' },
+    @{ Provider = 'disk'; Id = 7, 51, 153 }
 )
 $applicationWanted = @(
     @{ Provider = 'Application Error'; Id = 1000 },

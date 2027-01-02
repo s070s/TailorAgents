@@ -133,6 +133,12 @@ test('without elevation an empty or unreadable boot log is skipped, never "no sl
   assert.deepEqual(read(['none', 'none'], true), { status: 'ok', data: [] });
 });
 
+test('the System queries include the hardware errors (WHEA) and the disk errors, so hardware shows beside a driver', () => {
+  const script = fs.readFileSync(COLLECT, 'utf8');
+  assert.match(script, /@\{ Provider = 'Microsoft-Windows-WHEA-Logger' \}/);
+  assert.match(script, /@\{ Provider = 'disk'; Id = 7, 51, 153 \}/);
+});
+
 test('the skill makes and checks a restore point in Windows PowerShell, because pwsh has no such commands', () => {
   const commands = [...fs.readFileSync(SKILL, 'utf8').matchAll(/`([^`]*(?:Checkpoint-Computer|Get-ComputerRestorePoint)[^`]*)`/g)].map(match => match[1]);
   assert.equal(commands.length, 2, commands.join(' | '));
@@ -196,16 +202,20 @@ test('runs without elevation, exits 0 and writes a report whose sections are ok,
   assert.equal(typeof report.elevated, 'boolean');
   assert.equal(report.days, 1);
   assert.deepEqual(SECTIONS.map(name => sectionProblem(name, report[name])).filter(Boolean), []);
+  // a wrong provider name would only show as a query that was not read
+  assert.deepEqual((report.systemEvents.notRead ?? []).filter(line => /^(Microsoft-Windows-WHEA-Logger|disk) /.test(line)), []);
 });
 
 test('the jq queries of the skill count the events, name the oldest and the newest time and print no message', t => {
   if (spawnSync('jq', ['--version'], { encoding: 'utf8' }).status !== 0) return t.skip('jq is not available on this PC');
   const event = (id, day, message = 'a long message') => ({ time: `2026-12-${day}T08:00:00.0000000+02:00`, id, message });
-  const restart = (day, BugcheckCode, PowerButtonTimestamp) => ({ ...event(41, day), BugcheckCode, PowerButtonTimestamp });
+  const power = 'Microsoft-Windows-Kernel-Power';
+  const restart = (day, BugcheckCode, PowerButtonTimestamp) => ({ ...event(41, day), provider: power, BugcheckCode, PowerButtonTimestamp });
+  const from = (provider, id, day) => ({ ...event(id, day), provider });
   const crash = (day, module) => event(1000, day, `Faulting application name: app.exe, version: 1.0\r\nFaulting module name: ${module}, version: 2.0`);
   // Newest first, as collect.ps1 writes them.
   const report = {
-    systemEvents: { status: 'ok', data: [restart(25, '159', '0'), event(6008, 24), restart(22, '0', '131728546170882432'), restart(20, '0', '0')] },
+    systemEvents: { status: 'ok', data: [restart(25, '159', '0'), from('disk', 153, 25), from('EventLog', 6008, 24), from('Microsoft-Windows-WHEA-Logger', 18, 23), restart(22, '0', '131728546170882432'), restart(20, '0', '0')] },
     applicationEvents: { status: 'ok', data: [event(1002, 26, 'The program app.exe stopped interacting with Windows'), crash(25, 'one.dll'), crash(23, 'two.dll'), event(1000, 22, 'a message in another language'), crash(21, 'one.dll')] },
     bootPerformance: { status: 'ok', data: [
       { ...event(100, 25), BootTime: '300000', MainPathBootTime: '90000', BootPostBootTime: '210000' },
@@ -227,7 +237,12 @@ test('the jq queries of the skill count the events, name the oldest and the newe
     return JSON.parse(result.stdout);
   });
   const time = day => event(0, day).time;
-  assert.deepEqual(system, [{ id: 41, count: 3, first: time(20), last: time(25) }, { id: 6008, count: 1, first: time(24), last: time(24) }]);
+  assert.deepEqual(system, [
+    { provider: 'EventLog', id: 6008, count: 1, first: time(24), last: time(24) },
+    { provider: power, id: 41, count: 3, first: time(20), last: time(25) },
+    { provider: 'Microsoft-Windows-WHEA-Logger', id: 18, count: 1, first: time(23), last: time(23) },
+    { provider: 'disk', id: 153, count: 1, first: time(25), last: time(25) },
+  ]);
   assert.deepEqual(restarts, [
     { time: time(25), BugcheckCode: '159', PowerButtonTimestamp: '0' },
     { time: time(22), BugcheckCode: '0', PowerButtonTimestamp: '131728546170882432' },
