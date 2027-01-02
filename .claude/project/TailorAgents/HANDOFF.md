@@ -33,10 +33,10 @@ New sessions open in the project's own repo and work on the repo `C:\Users\me\De
 - Skill `model-fit`: picks the smallest pair for a task, checks the result, one fix or one fresh try, then the next pair; the record is `model-fit.json` in the config dir. The owner uses it with `model_fit=on`.
 
 ## 2026-12-31 19:05: game-dev skill and merged CV skill: main 9f4f5cc9 pushed, installed on the desktop for Claude Code only
-- Owner request: bring the project-bound gd-* skills of the game-a folder (80) and cv-optimize's linkedin-cv into the bundle without duplicates.
+- Owner request: bring the project-bound gd-* skills of the game-a folder (80) and the private CV repo's CV skill into the bundle without duplicates.
 - New skill `game-dev`: a router with nine topic files. What another skill already does is only pointed to. 80 separate skills could not fit: the descriptions of all skills share 8,000 characters; now 20 are left for Codex and OpenCode, 178 for Claude Code and Copilot. The next new skill needs others shortened first.
-- `tailor-cv` took over the general parts of linkedin-cv: the folder's own tools and job rules first, no CV for a job that breaks them, letter and messages checked. The personal data and build tools stay in the private cv-optimize repo.
-- Licences of the two MIT sources: docs/THIRD-PARTY-NOTICES.md. The 80 gd-* originals were removed from the game-a folder on the owner's word (2026-12-31); copy: `game-a/archive/gd-skills`. Its 34 gd-* agents stay. linkedin-cv stays in cv-optimize.
+- `tailor-cv` took over the general parts of that CV skill: the folder's own tools and job rules first, no CV for a job that breaks them, letter and messages checked. The personal data and build tools stay in the private CV repo.
+- Licences of the two MIT sources: docs/THIRD-PARTY-NOTICES.md. The 80 gd-* originals were removed from the game-a folder on the owner's word (2026-12-31); copy: `game-a/archive/gd-skills`. Its 34 gd-* agents stay. Its CV skill stays in that repo.
 - Three old skill folders with only .bak files (audit-swarm-to-fix-batches, optimize-performance, refactor-modular) deleted from ~/.claude/skills on the owner's word.
 - Tests: 1,369 related tests pass, 0 fail. The Godot claims were checked against the 4.5 source, the balance formulas with a simulation; the evals were not run.
 
