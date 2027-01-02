@@ -6068,9 +6068,9 @@ function credentialsPrinted(command, name, args, words, start, context) {
 // jq .State.Status, jq '.[0].Name', jq '.data | keys': one path that names no secret and ends above none, or names only
 const PLAIN_JSON_PATH = /^(?:\.?\[\d*\])*(?:\.[\w-]+(?:\[\d*\])*)+$/;
 const SECRET_JSON_PATH = /secret|passw|token|credential|payload|data|\benv\b|environment|\.config$|^(?:\.?\[\d*\])*\.value$/i;
-// A path that ends above secrets and so prints them: a compose service, the items of a list, the metadata of an object and
-// its annotations (kubectl's last-applied one holds the data of a secret), every key.
-const PARENT_OF_SECRETS = /(?:^|\.)(?:services(?:\[[^\]]*\]|\.[\w-]+(?:\[[^\]]*\])*)?|items(?:\[[^\]]*\]?)*|metadata(?:\[[^\]]*\]?)*|annotations(?![\w-]).*|\*)$/i;
+// A path that ends above secrets and so prints them: a compose service, the items of a list, the metadata of an object, its
+// annotations as a whole or the last-applied one (which holds the data of a secret), every key.
+const PARENT_OF_SECRETS = /(?:^|\.)(?:services(?:\[[^\]]*\]|\.[\w-]+(?:\[[^\]]*\])*)?|items(?:\[[^\][]*\]?)*|metadata(?:\[[^\][]*\]?)*|annotations(?![\w-])(?:(?:\[[^\][]*\]?|\.\*)*|.*last-applied-configuration.*)|\*)$/i;
 const picksNoSecret = filter => /\|\s*keys$/.test(filter) || (PLAIN_JSON_PATH.test(filter) && !SECRET_JSON_PATH.test(filter)
   && !PARENT_OF_SECRETS.test(filter) && !filter.split(/[.[\]]+/).some(lib.secrets.namesCredential));
 
