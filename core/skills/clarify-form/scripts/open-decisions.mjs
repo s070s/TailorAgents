@@ -16,8 +16,9 @@
 //     "blocked (owner)" or "blocked_owner" there (a ledger's table of what is running),
 // and it is answered when it is struck through, ticked [x], holds an answer in an Answer column (or a Decision column
 // beside a Question, Topic or Title column), or says "Answered <date>: ..." (also decided, resolved, dropped; without a
-// date only where a sentence or cell starts and not in a question). An assumption (A-###) is never one. The same ID in
-// two places is one decision, answered in one of them is answered; one Q-### over two different questions stays two.
+// date only where a sentence or cell starts and not in a question). Under an open heading or with an open mark an
+// assumption (A-###) is none. The same ID in two places is one decision, answered in one of them is answered; one Q-###
+// over two different questions stays two.
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -245,7 +246,13 @@ function decisionsInFile(repo, filePath) {
   const told = new Set();
   const isNewest = item => !(isLedger && told.has(item.id));
   return blocks.flatMap(block => {
-    const asOne = () => (isMarkedOpen(block) ? [decisionFromBlock(block, source)] : []);
+    const asOne = () => {
+      if (!isMarkedOpen(block)) return [];
+      const decision = decisionFromBlock(block, source);
+      // A-<n> can number a task or an audit finding too: a row sent to the owner stays, like a blocked item
+      const isAssumption = ASSUMPTION_ID.test(decision.id ?? '') && !(block.cells && isOpenRow(block));
+      return isAssumption ? [] : [decision];
+    };
     if (block.cells) {
       // a marked row, and beside it each item that a cell says the owner blocks
       const row = asOne();
@@ -258,7 +265,7 @@ function decisionsInFile(repo, filePath) {
     const current = items.filter(isNewest);
     for (const id of states.keys()) told.add(id);
     return LEDGER_MARK.test(withoutInlineCode(block.text)) ? current : asOne();
-  }).filter(decision => !ASSUMPTION_ID.test(decision.id ?? ''));
+  });
 }
 
 // ---------- task files ----------

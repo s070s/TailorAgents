@@ -160,6 +160,12 @@ describeEachClient([FULL_RUN_CLIENT], target => {
       '.agents/project/REQUIREMENTS.md': '## 6. Assumptions and open questions\n- A-001: prices hold no tax\n- Q-002: Which tax rate?\n\n| ID | Assumption |\n|---|---|\n| A-002 | one shop |\n',
     });
     assert.deepEqual(idsOf(gather(project)), ['Q-002', 'Q-004']);
+    // A-<n> can also be the ID of a ledger item or of an audit finding, which the owner is asked about
+    const owned = projectWith({
+      'wip.md': '- A-7 blocked (owner): which host gets the files?\n',
+      'docs/register.md': '| ID | Title | Route |\n|---|---|---|\n| A-9 | Delete the old table? | owner |\n',
+    });
+    assert.deepEqual(idsOf(gather(owned)), ['A-7', 'A-9']);
   });
 
   test('a design written from the template of system-design lists its question, not its risks', () => {
