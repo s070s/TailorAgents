@@ -1,12 +1,13 @@
 // Finds playwright-core and a system Chrome/Edge without installing anything, and launches it headless.
 // Order: env PLAYWRIGHT_CORE (folder) → `playwright-core` resolvable from the working directory → the newest copy
-// that `npx playwright` left in the npm cache. Browser: env CHROME_PATH → usual Chrome/Edge install paths.
+// that `npx playwright` left in the npm cache → a global `npm install -g playwright` (or @playwright/test).
+// Browser: env CHROME_PATH → usual Chrome/Edge install paths.
 // Also: the read-only request guard and the page loader every script uses, and the static server of a built folder.
 // (Identical copy in the web-quality-audit and visual-safe-deploy skills, so each skill works on its own:
 // after editing one copy, copy it over the other and check that `diff` prints nothing.)
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import http from "node:http";
 import { homedir, tmpdir } from "node:os";
@@ -43,10 +44,26 @@ function npmCacheCopies(extraCacheRoots = []) {
   return found.sort(newerFirst); // an old cached copy may not know the installed Chrome
 }
 
-// Asked only when nothing else was found: `npm config get cache` costs a process start.
-function npmConfiguredCache() {
-  const result = spawnSync("npm config get cache", { encoding: "utf8", timeout: 15000, shell: process.platform === "win32" });
+// One command string through the shell: npm is a .cmd on Windows. Asked only when nothing else was found: each call
+// costs a process start.
+function npmAnswer(command) {
+  const result = spawnSync(command, { encoding: "utf8", timeout: 15000, shell: true });
   return result.status === 0 ? result.stdout.trim() : "";
+}
+
+// npm install -g keeps the playwright-core of a package below that package, or beside its real folder when the global
+// entry is a link, so it is resolved from there.
+function globalCopy() {
+  const root = npmAnswer("npm root -g");
+  if (!root) return null;
+  if (existsSync(join(root, "playwright-core"))) return join(root, "playwright-core");
+  for (const owner of ["playwright", "@playwright/test"]) {
+    try {
+      const packageFile = join(realpathSync(join(root, owner)), "package.json");
+      return dirname(createRequire(packageFile).resolve("playwright-core/package.json"));
+    } catch { /* not installed globally */ }
+  }
+  return null;
 }
 
 export function loadPlaywright() {
@@ -55,9 +72,11 @@ export function loadPlaywright() {
   try { return require("playwright-core"); } catch { /* not installed here; try the npm cache */ }
   const cached = npmCacheCopies()[0];
   if (cached) return require(cached);
-  const configured = npmConfiguredCache();
+  const configured = npmAnswer("npm config get cache");
   const configuredCopy = configured ? npmCacheCopies([configured])[0] : null;
   if (configuredCopy) return require(configuredCopy);
+  const global = globalCopy();
+  if (global) return require(global);
   throw new Error("playwright-core not found: set PLAYWRIGHT_CORE to its folder (run `npx playwright --version` once to cache it)");
 }
 

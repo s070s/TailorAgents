@@ -215,6 +215,39 @@ describeEachClient(ALL_CLIENTS, target => {
     });
   }
 
+  claudeRenderTest('loadPlaywright finds a global playwright that is a link, and the npx cache that `npm config get cache` names', () => {
+    const root = makeFolder('load-playwright');
+    const bin = path.join(root, 'bin');
+    const project = path.join(root, 'empty-project');
+    const home = path.join(root, 'home');
+    for (const dir of [bin, project, home]) fs.mkdirSync(dir, { recursive: true });
+    const fakeCore = (folder, marker) => {
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, 'package.json'), JSON.stringify({ name: 'playwright-core', version: '1.0.0', main: 'index.js' }));
+      fs.writeFileSync(path.join(folder, 'index.js'), `exports.marker = ${JSON.stringify(marker)};\n`);
+    };
+    const globalRoot = path.join(root, 'global');
+    const store = path.join(root, 'store', 'node_modules');
+    fs.mkdirSync(path.join(store, 'playwright'), { recursive: true });
+    fs.mkdirSync(globalRoot, { recursive: true });
+    fs.symlinkSync(path.join(store, 'playwright'), path.join(globalRoot, 'playwright'), 'junction');
+    fakeCore(path.join(store, 'playwright-core'), 'global');
+    const cache = path.join(root, 'moved-cache');
+    fakeCore(path.join(cache, '_npx', 'abc', 'node_modules', 'playwright-core'), 'configured cache');
+    const load = (npmRoot, npmCache) => {
+      fs.writeFileSync(path.join(bin, 'npm.cmd'), `@echo off\r\nif "%1"=="root" (echo ${npmRoot}) else (echo ${npmCache})\r\n`);
+      fs.writeFileSync(path.join(bin, 'npm'), `#!/bin/sh\nif [ "$1" = root ]; then echo "${npmRoot}"; else echo "${npmCache}"; fi\n`, { mode: 0o755 });
+      const code = `import(${JSON.stringify(pathToFileURL(path.join(SAFE_DEPLOY_SCRIPTS, 'browser.mjs')).href)}).then(m => console.log(m.loadPlaywright().marker))`;
+      const result = run(process.execPath, ['-e', code], {
+        cwd: project,
+        env: { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: home, npm_config_cache: '', NPM_CONFIG_CACHE: '', PLAYWRIGHT_CORE: '', PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+      });
+      return result.stdout.trim() || result.stderr;
+    };
+    assert.equal(load(globalRoot, path.join(root, 'no-cache')), 'global');
+    assert.equal(load(path.join(root, 'no-global-root'), cache), 'configured cache');
+  });
+
   claudeRenderTest('guardContext: a page\'s own script sends nothing but GET and loads no tracker, also with every host allowed', async (t) => {
     const { guardContext, loadPlaywright, withBrowserTemp } = await import(pathToFileURL(path.join(SAFE_DEPLOY_SCRIPTS, 'browser.mjs')).href);
     const seen = []; let html = '';

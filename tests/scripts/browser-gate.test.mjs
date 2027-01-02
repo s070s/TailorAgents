@@ -376,6 +376,67 @@ describeEachClient(ALL_CLIENTS, target => {
     run({ PLAYWRIGHT_CORE: path.join('..', 'core-relative') });
   });
 
+  // A linked global package (a linked npm prefix, as in a cloud container): its playwright-core lies beside the real folder.
+  fullTest('a global playwright or @playwright/test that is a link is found through its real folder', () => {
+    const emptyDir = path.join(testDir, 'empty-linked-project');
+    const fakeBin = path.join(testDir, 'fake-linked-bin');
+    const home = path.join(testDir, 'linked-home');
+    for (const dir of [emptyDir, fakeBin, home]) fs.mkdirSync(dir, { recursive: true });
+    for (const owner of ['playwright', '@playwright/test']) {
+      const store = path.join(testDir, `store-${path.basename(owner)}`, 'node_modules');
+      const globalRoot = path.join(testDir, `linked-${path.basename(owner)}`);
+      fs.mkdirSync(path.join(store, owner), { recursive: true });
+      fs.mkdirSync(path.dirname(path.join(globalRoot, owner)), { recursive: true });
+      fs.symlinkSync(path.join(store, owner), path.join(globalRoot, owner), 'junction');
+      fakePlaywright(path.join(store, 'playwright-core'));
+      fs.writeFileSync(path.join(fakeBin, 'npm.cmd'), `@echo off\r\necho ${globalRoot}\r\n`);
+      fs.writeFileSync(path.join(fakeBin, 'npm'), `#!/bin/sh\necho "${globalRoot}"\n`, { mode: 0o755 });
+      const result = spawnSync(process.execPath, [SCRIPT, '--url', 'about:blank', '--ready', 'true', '--run', '[{ name: "a", pass: true }]'], {
+        cwd: emptyDir,
+        encoding: 'utf8',
+        timeout: RUN_TIMEOUT_MS,
+        env: { ...process.env, TEMP: scriptTemp, TMP: scriptTemp, HOME: home, USERPROFILE: home, LOCALAPPDATA: home, npm_config_cache: '', PLAYWRIGHT_CORE_DIR: '', PLAYWRIGHT_CORE: '', PLAYWRIGHT_BROWSERS_PATH: '0', PATH: `${fakeBin}${path.delimiter}${process.env.PATH}` },
+      });
+      assert.equal(result.status, 0, `${owner}: ${result.stdout}${result.stderr}`);
+    }
+  });
+
+  fullTest('the npx cache is read where npm_config_cache says it is', () => {
+    const emptyDir = path.join(testDir, 'empty-cache-project');
+    const fakeBin = path.join(testDir, 'fake-cache-bin');
+    const home = path.join(testDir, 'cache-home');
+    for (const dir of [emptyDir, fakeBin, home]) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(fakeBin, 'npm.cmd'), `@echo off\r\necho ${path.join(testDir, 'no-global-root')}\r\n`);
+    fs.writeFileSync(path.join(fakeBin, 'npm'), `#!/bin/sh\necho "${path.join(testDir, 'no-global-root')}"\n`, { mode: 0o755 });
+    const cache = path.join(testDir, 'moved-cache');
+    fakePlaywright(path.join(cache, '_npx', 'abc', 'node_modules', 'playwright-core'));
+    const result = spawnSync(process.execPath, [SCRIPT, '--url', 'about:blank', '--ready', 'true', '--run', '[{ name: "a", pass: true }]'], {
+      cwd: emptyDir,
+      encoding: 'utf8',
+      timeout: RUN_TIMEOUT_MS,
+      env: { ...process.env, TEMP: scriptTemp, TMP: scriptTemp, HOME: home, USERPROFILE: home, LOCALAPPDATA: home, npm_config_cache: cache, PLAYWRIGHT_CORE_DIR: '', PLAYWRIGHT_CORE: '', PLAYWRIGHT_BROWSERS_PATH: '0', PATH: `${fakeBin}${path.delimiter}${process.env.PATH}` },
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+  });
+
+  fullTest('without PLAYWRIGHT_BROWSERS_PATH the browsers are looked for where Playwright puts them on this system', () => {
+    const home = path.join(testDir, 'browsers-home');
+    const usual = { win32: ['AppData', 'Local'], darwin: ['Library', 'Caches'] }[process.platform] ?? ['.cache'];
+    const env = {
+      ...fakePlaywright(path.join(testDir, 'core-usual')), PLAYWRIGHT_BROWSERS_PATH: '', XDG_CACHE_HOME: '',
+      HOME: home, USERPROFILE: home, LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
+    };
+    const args = ['--url', 'about:blank', '--ready', 'true', '--run', '[{ name: "a", pass: true }]'];
+    fs.mkdirSync(path.join(home, ...usual, 'ms-playwright', 'chromium_headless_shell-1'), { recursive: true });
+    const found = gate(args, env);
+    assert.equal(found.status, 0, JSON.stringify(found.json));
+    if (process.platform !== 'linux') return;
+    const xdg = path.join(testDir, 'xdg-cache');
+    fs.mkdirSync(path.join(xdg, 'ms-playwright', 'chromium_headless_shell-1'), { recursive: true });
+    const moved = gate(args, { ...env, HOME: path.join(testDir, 'no-home'), XDG_CACHE_HOME: xdg });
+    assert.equal(moved.status, 0, JSON.stringify(moved.json));
+  });
+
   fullTest('a Playwright copy whose Chromium revision is installed only as full chromium (no headless shell) is not usable', () => {
     const fakeCore = path.join(testDir, 'fake-core');
     fs.mkdirSync(fakeCore, { recursive: true });

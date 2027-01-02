@@ -13,9 +13,10 @@
 // <temp>/{{agents:temp-name}}/browser-profiles, created first, so Chromium's profile folders never land anywhere else; a TEMP that
 // already ends in browser-profiles is used as it is.
 // Playwright is not a dependency of this repo: it is found, in order, at $PLAYWRIGHT_CORE_DIR or $PLAYWRIGHT_CORE (the
-// playwright-core folder, the name the Playwright skills use too; used alone when set), from the current folder, in `npm root -g`, then in the npx cache. A candidate counts only
-// when the headless shell of the Chromium revision it wants is installed under %PLAYWRIGHT_BROWSERS_PATH% (default
-// %LOCALAPPDATA%\ms-playwright; 0 = inside the playwright-core folder); a headless launch needs it, the full Chromium alone is not enough.
+// playwright-core folder, the name the Playwright skills use too; used alone when set), from the current folder, in `npm root -g`, then in the npx cache
+// (where npm_config_cache says it is, else the usual places). A candidate counts only when the headless shell of the Chromium
+// revision it wants is installed under %PLAYWRIGHT_BROWSERS_PATH% (default: where Playwright puts it, %LOCALAPPDATA%\ms-playwright
+// on Windows, ~/Library/Caches or ~/.cache elsewhere; 0 = inside the playwright-core folder); a headless launch needs it, the full Chromium alone is not enough.
 // When none qualifies the gate fails with stage "playwright" and installs nothing.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -85,7 +86,11 @@ function browsersRoot(coreDir) {
   // 0 is Playwright's own value for browsers kept inside the package
   if (process.env.PLAYWRIGHT_BROWSERS_PATH === '0') return path.join(coreDir, '.local-browsers');
   if (process.env.PLAYWRIGHT_BROWSERS_PATH) return process.env.PLAYWRIGHT_BROWSERS_PATH;
-  return path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'ms-playwright');
+  const cache = {
+    win32: () => process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'),
+    darwin: () => path.join(os.homedir(), 'Library', 'Caches'),
+  }[process.platform]?.() ?? (process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'));
+  return path.join(cache, 'ms-playwright');
 }
 
 // True when the headless shell of the Chromium revision the playwright-core folder wants is installed.
@@ -107,7 +112,8 @@ function globalNpmRoot() {
 }
 
 function npxCacheDirs() {
-  const cacheRoots = [path.join(process.env.LOCALAPPDATA || '', 'npm-cache', '_npx'), path.join(os.homedir(), '.npm', '_npx')];
+  const movedCache = process.env.npm_config_cache || process.env.NPM_CONFIG_CACHE;
+  const cacheRoots = [...(movedCache ? [path.join(movedCache, '_npx')] : []), path.join(process.env.LOCALAPPDATA || '', 'npm-cache', '_npx'), path.join(os.homedir(), '.npm', '_npx')];
   const dirs = [];
   for (const cacheRoot of cacheRoots) {
     if (!fs.existsSync(cacheRoot)) continue;
@@ -119,6 +125,17 @@ function npxCacheDirs() {
   return dirs.sort((first, second) => second.modifiedMs - first.modifiedMs).map(entry => entry.coreDir);
 }
 
+// npm install -g keeps the playwright-core of a package below that package, or beside its real folder when the global
+// entry is a link, so it is resolved from there; null when the package is not there.
+function globalCoreDir(globalRoot, owner) {
+  try {
+    const packageFolder = fs.realpathSync(path.join(globalRoot, owner));
+    return path.dirname(createRequire(path.join(packageFolder, 'package.json')).resolve('playwright-core/package.json'));
+  } catch {
+    return null;
+  }
+}
+
 function* candidateDirs() {
   try {
     yield path.dirname(createRequire(path.join(process.cwd(), 'noop.js')).resolve('playwright-core/package.json'));
@@ -126,9 +143,13 @@ function* candidateDirs() {
     // not installed for the current folder
   }
   const globalRoot = globalNpmRoot();
-  // npm install -g keeps the playwright-core of a package below that package
-  const owners = [[], ['playwright', 'node_modules'], ['@playwright', 'test', 'node_modules']];
-  if (globalRoot) yield* owners.map(owner => path.join(globalRoot, ...owner, 'playwright-core'));
+  if (globalRoot) {
+    yield path.join(globalRoot, 'playwright-core');
+    for (const owner of ['playwright', '@playwright/test']) {
+      const coreDir = globalCoreDir(globalRoot, owner);
+      if (coreDir) yield coreDir;
+    }
+  }
   yield* npxCacheDirs();
 }
 
