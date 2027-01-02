@@ -26,6 +26,8 @@ posting's keywords in English, with the original term beside a name (licence, de
 Scratch folder for this run (page pictures, conversion checks): `{{agents:temp}}/tailor-cv/<company>-<yyyyMMdd-HHmm>/`;
 create it. Each time pages are drawn, use a new subfolder (`master`, `converted`, `cv-1`, `cv-2`, …): an old one can
 still hold a page the shorter PDF no longer has.
+A `.pdf` master needs Word to become a `.docx`: once it is there, convert it (step 7) into scratch before the interview;
+no Word → ask in the same message for the master's `.docx`.
 `<Company>` in file names is as the posting names it; `<Role>` is the posting's title without a team suffix ("Data
 Analyst - Retail Insights" → "Data Analyst"); drop characters a file name cannot hold.
 
@@ -94,13 +96,13 @@ itself, is never written over (it may be the sent version with hand edits): name
 `<First Last> - CV - <Company> - <Role>`, and when one of the four is still taken, end all four names with the same free
 number (` (2)`). Only files this run made are replaced. Name the kept files in the report.
 {{agents:tailor-cv-docx-edit}}
-- `.pdf` master: first `convert.ps1` it to `.docx`, convert that back to a PDF in scratch and compare its pages with the
+- `.pdf` master: first `convert.ps1` it to `.docx` (step 0's copy when made), convert that back to a PDF in scratch and compare its pages with the
   master's. Looser spacing or a changed page break: set paragraph spacing back to the master's look before editing.
   Overlapping text, lost columns or moved blocks: {{agents:tailor-cv-pdf-rebuild}}
 - PDF from the finished `.docx` (Word draws it, so it looks exactly like the `.docx`):
   `pwsh -NoProfile -NonInteractive -File "{{agents:skills-dir}}/tailor-cv/scripts/convert.ps1" -In "<cv.docx>" -Out "<cv.pdf>"`
-  Same command, `.pdf` in and `.docx` out, converts a PDF master. Exit 0 = done, 1 = no Word/LibreOffice, conversion
-  failed or PowerShell rejected a parameter (message on stderr), 2 = bad arguments. Word is stopped after
+  Same command, `.pdf` in and `.docx` out, converts a PDF master. Exit 0 = done, 1 = no Word (a PDF master
+  needs it) or LibreOffice, conversion failed or PowerShell rejected a parameter (message on stderr), 2 = bad arguments. Word is stopped after
   `-TimeoutSeconds` (default 240); on a loaded PC a PDF can take minutes, so after a time-out run it once more with a
   higher limit.
 
