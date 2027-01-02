@@ -36,6 +36,7 @@ Secret values never go into notes, findings or requirements: mask them; never pa
 | console ROM (NES, SNES, Game Boy, GBA, N64, DS, Mega Drive) | `parts/game.md` (`references/consoles.md`), then `parts/native.md` | `triage.py` header, Ghidra processor from the table |
 | disc image (ISO, BIN/CUE, PlayStation disc) | `parts/triage.md` to list and extract, then `parts/game.md` | `triage.py <image>`; raw 2352-byte sectors (most BIN files) first into an ISO (`references/consoles.md`), then `7z x` into a fresh folder, triage the boot file |
 | data file with a known or unknown format (saves, assets, archives, captures) | this skill, `references/file-formats.md` | samples, header table, then the unknown-format route (entropy, magic search, ImHex patterns, compare variants) |
+| two versions of one program | the part of its type, and `## Versions` of `parts/native.md` | one workspace each (`--name`), then diff the two exports or decompiled folders |
 | behaviour that static reading cannot settle | `parts/dynamic.md` | sandbox first |
 | a rebuilt program that must match the original | `parts/verify.md` | parity checks against the original's behaviour |
 | findings ready | `parts/spec.md` | requirements, then tasks |

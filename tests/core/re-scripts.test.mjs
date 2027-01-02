@@ -148,6 +148,15 @@ test('the routing table names every part and tools.md has the game and emulator 
   }
 });
 
+test('the routing table has a row for two versions of one program, and the section it names compares decompiled folders too', () => {
+  const row = fs.readFileSync(path.join(RE_DIR, 'SKILL.md'), 'utf8').split('\n').find(line => line.startsWith('| two versions of one program |'));
+  assert.ok(row, 'no row');
+  assert.match(row, /`## Versions` of `parts\/native\.md`/);
+  const versions = fs.readFileSync(path.join(RE_DIR, 'parts', 'native.md'), 'utf8').split('\n## Versions')[1].split('\n## ')[0];
+  assert.match(versions, /parity\.py" tree "<temp>\/re\/<a>\/src" "<temp>\/re\/<b>\/src"/);
+  assert.match(versions, /git diff --no-index/);
+});
+
 test('every bundled Python script compiles', { skip: SKIP_REASON }, () => {
   const scripts = fs.readdirSync(TRIAGE_SCRIPTS).map(name => path.join(TRIAGE_SCRIPTS, name)).filter(file => file.endsWith('.py'));
   assert.ok(scripts.length >= 5, `found ${scripts.length} scripts`);
