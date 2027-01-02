@@ -3,17 +3,24 @@
 // (DevTools CSS.getPlatformFontsForNode). A fallback font showing up here means the web font is missing a glyph
 // (often Greek) or did not load. A variable web font reports its file's default name ("Commissioner Thin") even when
 // it draws weight 700 — the css weight is the one used.
-// Usage: node fonts-drawn.mjs --url <url> [--url <url2>] [--width 1280] [--selectors "h1,h2,h3,p,nav a,button"]
+// Usage: node fonts-drawn.mjs (--url <url> [--url <url2>] | --base <url> [--sitemap <url|file>] [--prefixes /el,/en]
+//        [--paths /a,/b]) [--widths 390,1280] [--selectors "h1,h2,h3,p,nav a,button"] [--show-all] [--json <file>]
 //        [--shot <folder>]
+// --url prints every sample of those pages (width 1280). --base reads every page of the list at each width (390 and
+// 1280) and prints only the samples drawn with a system font or with nothing, each kind once (--show-all: every
+// sample), then the fonts of the whole site; --json holds every sample.
 // Loads pages GET-only with no trackers (other hosts are allowed: web fonts often come from a CDN).
 // Exit 1 when a page did not load.
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { guardContext, launchBrowser, readArguments, visit } from "./browser.mjs";
+import { guardContext, launchBrowser, pagePaths, readArguments, visit } from "./browser.mjs";
 
-const options = readArguments(process.argv.slice(2), "url width selectors shot");
-const urls = [].concat(options.url ?? []);
-if (!urls.length) { console.error("missing --url"); process.exit(2); }
+const options = readArguments(process.argv.slice(2), "url base sitemap prefixes paths width widths selectors show-all json shot");
+if (!options.url === !options.base) { console.error("give --url <url> for single pages or --base <url> for a whole site"); process.exit(2); }
+const base = options.base ? String(options.base).replace(/\/$/, "") : null;
+const targets = base ? (await pagePaths(options, base)).map((path) => ({ url: base + path, place: path })) : [].concat(options.url).map((url) => ({ url, place: url }));
+const widths = String(options.widths ?? options.width ?? (base ? "390,1280" : "1280")).split(",").map(Number);
+const listAll = !base || Boolean(options["show-all"]);
 const selectors = String(options.selectors ?? "h1,h2,h3,p,nav a,button");
 const PER_SELECTOR = 2; // a couple of samples per kind keeps the output short
 
@@ -39,32 +46,46 @@ function markSamples({ selectors, perSelector }) {
 const browser = await launchBrowser();
 // Closed in finally, so a failed page never leaves the browser (and its profile folder) behind.
 try {
-  const failed = [];
+  const failed = []; const checked = []; const faults = new Map(); const siteFonts = new Map(); let faulty = 0;
   if (options.shot) mkdirSync(String(options.shot), { recursive: true });
-  for (const url of urls) {
-    const context = await browser.newContext({ viewport: { width: Number(options.width ?? 1280), height: 900 }, serviceWorkers: "block" });
+  for (const width of widths) for (const { url, place } of targets) {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block" });
     await guardContext(context, url, ["*"]);
     const page = await context.newPage();
     const answer = await visit(page, url);
-    if (!answer.ok) { failed.push(`${url}: ${answer.status || answer.error}`); await context.close(); continue; }
+    if (!answer.ok) { failed.push(`${widths.length > 1 ? `${place}@${width}` : place}: ${answer.status || answer.error}`); await context.close(); continue; }
     await page.evaluate(() => document.fonts.ready);
     const samples = await page.evaluate(markSamples, { selectors, perSelector: PER_SELECTOR });
     const loaded = await page.evaluate(() => [...new Set([...document.fonts].filter((font) => font.status === "loaded").map((font) => `${font.family.replace(/"/g, "")} ${font.weight}`))]);
     const devtools = await page.context().newCDPSession(page);
     await devtools.send("DOM.enable"); await devtools.send("CSS.enable");
     const { root } = await devtools.send("DOM.getDocument", { depth: -1 });
-    console.log(`== ${url}\nweb fonts loaded: ${loaded.join(", ") || "none"}`);
+    if (listAll) console.log(`== ${url}${widths.length > 1 ? ` (width ${width})` : ""}\nweb fonts loaded: ${loaded.join(", ") || "none"}`);
     for (const sample of samples) {
       const { nodeId } = await devtools.send("DOM.querySelector", { nodeId: root.nodeId, selector: `[data-fonts-drawn="${sample.id}"]` });
       const { fonts } = await devtools.send("CSS.getPlatformFontsForNode", { nodeId });
-      const drawn = fonts.map((font) => `${font.familyName}${font.isCustomFont ? "" : " (system)"} ×${font.glyphCount}`).join(", ");
-      console.log(`${sample.selector.padEnd(6)} "${sample.text}"  css=${sample.family} w${sample.weight} ${sample.size} ${sample.transform}  drawn=${drawn}`);
+      const names = fonts.map((font) => `${font.familyName}${font.isCustomFont ? "" : " (system)"}`);
+      const drawn = fonts.map((font, index) => `${names[index]} ×${font.glyphCount}`).join(", ");
+      const line = `${sample.selector.padEnd(6)} "${sample.text}"  css=${sample.family} w${sample.weight} ${sample.size} ${sample.transform}  drawn=${drawn}`;
+      checked.push({ place, width, ...sample, drawn });
+      for (const name of names.length ? names : ["nothing"]) siteFonts.set(name, (siteFonts.get(name) ?? 0) + 1);
+      if (listAll) console.log(line);
+      if (fonts.length && fonts.every((font) => font.isCustomFont)) continue;
+      faulty++;
+      const kind = JSON.stringify([sample.selector, sample.family, sample.weight, names]);
+      const fault = faults.get(kind) ?? { line, places: [] };
+      fault.places.push(`${place}@${width}`);
+      faults.set(kind, fault);
     }
     const shotName = (new URL(url).hostname + new URL(url).pathname).replace(/\W+/g, "-").replace(/-+$/, ""); // one file per page, not per host
-    if (options.shot) await page.screenshot({ path: join(String(options.shot), shotName + ".png") });
+    if (options.shot) await page.screenshot({ path: join(String(options.shot), `${shotName}${widths.length > 1 ? `-${width}` : ""}.png`) });
     await context.close();
   }
+  if (!listAll) for (const { line, places } of faults.values()) console.log(`${line}  — ${places.length} places, e.g. ${places[0]}`);
   if (failed.length) console.log(`NOT LOADED (${failed.length}): ${failed.join("; ")}`);
+  if (options.json) writeFileSync(String(options.json), JSON.stringify({ failed, samples: checked }, null, 1));
+  // Last, because heavy.mjs prints only the end of the output.
+  if (base) console.log(`fonts drawn in ${checked.length} samples: ${[...siteFonts].sort((a, b) => b[1] - a[1]).map(([name, count]) => `${name} ${count}`).join(", ") || "none"}\npages ${targets.length} × widths ${widths.join(",")}; text samples checked ${checked.length}; drawn with a system font or nothing ${faulty}`);
   process.exitCode = failed.length ? 1 : 0;
 } finally {
   await browser.close();

@@ -617,6 +617,52 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  claudeRenderTest('fonts-drawn --base reads every page at both widths and prints only the samples not drawn with a web font', async (t) => {
+    const fontFile = ['/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf', 'C:/Windows/Fonts/arial.ttf'].find((file) => fs.existsSync(file));
+    if (!fontFile) return t.skip('no font file to serve here');
+    const root = makeFolder('site-fonts');
+    fs.copyFileSync(fontFile, path.join(root, 'web.ttf'));
+    const style = '<style>@font-face{font-family:"Web";src:url(/web.ttf)}h1{font-family:"Web";font-weight:400}</style>';
+    fs.writeFileSync(path.join(root, 'one.html'), plainPage(`${style}<h1>Welcome</h1><p>A paragraph that is long enough to be a real one, drawn with a font of this PC.</p>`));
+    fs.writeFileSync(path.join(root, 'two.html'), plainPage(`${style}<h1>Contact</h1>`));
+    fs.writeFileSync(path.join(root, 'sitemap.xml'), `<urlset>${['one', 'two'].map((name) => `<url><loc>https://example.com/${name}</loc></url>`).join('')}</urlset>`);
+    const server = await startServeStatic(root);
+    try {
+      const drawn = (...args) => auditScript('fonts-drawn.mjs', '--base', server.base, '--selectors', 'h1,p', ...args);
+      const result = drawn();
+      if (noBrowserHere(result)) return t.skip('no playwright-core or Chrome here');
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      const lines = result.stdout.trim().split(/\r?\n/);
+      assert.equal(lines.length, 3, result.stdout);
+      assert.match(lines[0], /^p +"A paragraph .*drawn=.*\(system\) .* 2 places, e\.g\. \/one@390$/);
+      assert.match(lines[1], /^fonts drawn in 6 samples: /);
+      assert.equal(lines[2], 'pages 2 × widths 390,1280; text samples checked 6; drawn with a system font or nothing 2');
+      const all = drawn('--show-all', '--widths', '800');
+      assert.equal(all.status, 0, all.stdout + all.stderr);
+      assert.equal([...all.stdout.matchAll(/^(h1|p) +".*"  css=.*  drawn=/gm)].length, 3, all.stdout);
+      const both = drawn('--url', `${server.base}/one`);
+      assert.equal(both.status, 2, both.stdout + both.stderr);
+    } finally {
+      server.stop();
+    }
+  });
+
+  claudeRenderTest('heading-outline reads each page at a phone and a desktop width, and names the width where they differ', async (t) => {
+    const root = makeFolder('two-width-headings');
+    fs.writeFileSync(path.join(root, 'mobile.html'), plainPage('<style>@media (max-width:600px){h1{display:none}}</style><h1>Clinic</h1>').replace('<!doctype html>', '<!doctype html><html lang="en">'));
+    const server = await startServeStatic(root);
+    try {
+      const result = auditScript('heading-outline.mjs', '--base', server.base, '--paths', '/mobile');
+      if (noBrowserHere(result)) return t.skip('no playwright-core or Chrome here');
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.deepEqual(result.stdout.trim().split(/\r?\n/), ['/mobile @390  PROBLEMS: 0 visible h1 (want 1)', 'pages 1; checked 1; with heading problems 1']);
+      const desktop = auditScript('heading-outline.mjs', '--base', server.base, '--paths', '/mobile', '--widths', '1280');
+      assert.deepEqual(desktop.stdout.trim().split(/\r?\n/), ['pages 1; checked 1; with heading problems 0']);
+    } finally {
+      server.stop();
+    }
+  });
+
   claudeRenderTest('preview-css applies its CSS on a page whose security policy forbids inline styles, and fails when it cannot', async (t) => {
     const root = makeFolder('strict-site');
     const text = '<main><p>A paragraph that is long enough to be the sample of the preview.</p></main>';

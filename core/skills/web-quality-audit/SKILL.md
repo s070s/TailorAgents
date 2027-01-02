@@ -25,8 +25,8 @@ fonts are listed first, so read the whole log whenever the output is longer.
 |---|---|
 | contrast of all text | `node "$S/contrast-scan.mjs" --base <url> [--prefixes /el,/en] [--widths 390,1280] [--light-weight 300] [--color-scheme dark] [--allow-hosts <cdn host>] [--json f]` |
 | ratio of a proposed colour, and the nearest of its hue that passes (no browser, no heavy.mjs) | `node "$S/contrast-scan.mjs" --pair "<text>,<background>[,<background2>]" [--target 7]` |
-| heading outline | `node "$S/heading-outline.mjs" --base <url> [--prefixes …] [--show-all] [--allow-hosts <cdn host>]` |
-| fonts really drawn | `node "$S/fonts-drawn.mjs" --url <url> [--url <url2>] [--shot <folder>]` |
+| heading outline | `node "$S/heading-outline.mjs" --base <url> [--prefixes …] [--widths 390,1280] [--show-all] [--allow-hosts <cdn host>]` |
+| fonts really drawn | `node "$S/fonts-drawn.mjs" --base <url> [--prefixes …] [--widths 390,1280] [--shot <folder>]`; single pages: `--url <url> [--url <url2>]` instead of `--base` |
 
 Font match (the closest free font to a lettering image), preview of a CSS change, side-by-side sheet, only when asked, or for the preview of step 6
 -> `references/font-match-and-preview.md`.
