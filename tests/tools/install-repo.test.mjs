@@ -270,6 +270,74 @@ test('a failing set-up step is named at the session start', { skip: spawnSync('b
   assert.equal(runHook(repo, 'setup', {}, { CLAUDE_CODE_REMOTE: 'true' }).stdout, '');
 });
 
+// Git Bash on Windows, never the WSL bash.exe that PATH may find first there.
+function findBash() {
+  if (process.platform !== 'win32') return spawnSync('bash', ['-c', 'true']).status === 0 ? 'bash' : null;
+  const execPath = spawnSync('git', ['--exec-path'], { encoding: 'utf8' }).stdout?.trim();
+  const candidate = execPath ? path.resolve(execPath, '..', '..', '..', 'bin', 'bash.exe') : '';
+  return fs.existsSync(candidate) ? candidate : null;
+}
+const BASH = findBash();
+
+// Every pack and every client: the set-up script holds all three steps.
+function makeRepoWithEveryStep() {
+  const repo = makeRepo({ packs: Object.keys(PACKS), clients: ['claude', 'copilot', 'opencode', 'codex'], setup: { NODE_MAJOR: '24', GODOT_VERSION: '4.7.2' } });
+  repo.install();
+  return repo;
+}
+
+test('the set-up script of all packs parses', { skip: !BASH && 'needs bash' }, () => {
+  const repo = makeRepoWithEveryStep();
+  const script = repo.read('.claude/cloud-setup.sh');
+  for (const step of ['setup_node', 'setup_dotnet', 'setup_godot']) assert.match(script, new RegExp(`^${step}$`, 'm'));
+  const parsed = spawnSync(BASH, ['-n', '.claude/cloud-setup.sh'], { cwd: repo.repoDir, encoding: 'utf8' });
+  assert.equal(parsed.status, 0, parsed.stderr);
+});
+
+test('a checkout keeps LF in the shell scripts of the folders of every client', () => {
+  const repo = makeRepoWithEveryStep();
+  for (const folder of ['.claude', '.github/tailor-agents', '.opencode/tailor-agents', '.codex/tailor-agents']) {
+    assert.match(git(repo.repoDir, 'check-attr', 'eol', '--', `${folder}/any.sh`), /eol: lf/, folder);
+  }
+});
+
+// The steps write under /opt, /usr/local and /tmp and call package managers: they run in a copy in which those three
+// folders are in a scratch folder, with stand-ins for the programs first on PATH.
+test('each set-up step installs what is missing, and a second run installs nothing', { skip: process.platform !== 'linux' && 'the steps are for Linux' }, () => {
+  const repo = makeRepoWithEveryStep();
+  const machine = path.join(repo.root, 'machine');
+  const calls = path.join(machine, 'calls');
+  const envFile = path.join(machine, 'env-file');
+  for (const folder of ['bin', 'stand-ins', 'tmp', 'usr/local/bin']) fs.mkdirSync(path.join(machine, folder), { recursive: true });
+  const program = (name, ...lines) => fs.writeFileSync(path.join(machine, name), ['#!/bin/sh', ...lines, ''].join('\n'), { mode: 0o755 });
+  const log = name => `echo "${name} $*" >> "$CALLS"`;
+  program('bin/node', 'echo v22.0.0');
+  program('bin/npm', log('npm'), 'mkdir -p "$3/node_modules/node/bin"', 'cp "$STAND_INS/node" "$3/node_modules/node/bin/node"');
+  program('bin/curl', log('curl'), 'for output; do :; done', 'case "$4" in *dotnet-install.sh) cp "$STAND_INS/dotnet-install" "$output";; *) echo zip > "$output";; esac');
+  program('bin/unzip', log('unzip'), 'mkdir -p "$4"', 'cp "$STAND_INS/godot" "$4/Godot_v4.7.2-stable_linux.x86_64"');
+  program('bin/apt-get', log('apt-get'), 'exit 1');
+  program('bin/dotnet', 'exit 1');
+  program('stand-ins/node', 'echo v24.0.0');
+  program('stand-ins/godot', 'echo 4.7.2.stable');
+  program('stand-ins/dotnet-install', 'mkdir -p "$4"', 'cp "$STAND_INS/dotnet" "$4/dotnet"');
+  program('stand-ins/dotnet', 'if [ "$1" = tool ]; then', log('dotnet'), 'mkdir -p "$HOME/.dotnet/tools"', 'cp "$STAND_INS/godot" "$HOME/.dotnet/tools/roslynator"', 'fi');
+  const script = path.join(machine, 'cloud-setup.sh');
+  fs.writeFileSync(script, repo.read('.claude/cloud-setup.sh').replace(/(?<![\w.])\/(opt|usr\/local|tmp)(?=\/)/g, `${machine}/$1`));
+  const env = { PATH: `${path.join(machine, 'bin')}:/usr/bin:/bin`, HOME: repo.homeDir, CLAUDE_ENV_FILE: envFile, CALLS: calls, STAND_INS: path.join(machine, 'stand-ins') };
+  const run = () => {
+    fs.writeFileSync(calls, '');
+    const result = spawnSync('bash', [script], { cwd: repo.repoDir, env, encoding: 'utf8', timeout: 60000 });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    return fs.readFileSync(calls, 'utf8').split('\n').filter(Boolean).map(line => line.split(' ')[0]).sort();
+  };
+  assert.deepEqual(run(), ['curl', 'curl', 'dotnet', 'npm', 'unzip']);
+  const exported = fs.readFileSync(envFile, 'utf8');
+  for (const line of [`PATH="${machine}/opt/node-24/node_modules/node/bin:$PATH"`, `DOTNET_ROOT="${machine}/usr/local/dotnet"`, `GODOT=${machine}/usr/local/bin/godot`]) {
+    assert.ok(exported.includes(`export ${line}\n`), `${line} in ${exported}`);
+  }
+  assert.deepEqual(run(), []);
+});
+
 test('the guide table loses a section without guides and keeps text without links', () => {
   const text = 'Intro\n\n## A\n| [one](a/one.md) | x |\n\n## B\n| [two](b/two.md) | y |\n\nAuthors: [f](guide-format.md)\n';
   const filtered = filterGuideTable(text, new Set(['a/one']));
