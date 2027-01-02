@@ -12,7 +12,8 @@
 // (6) keep the worktree and the branch when they got files or commits after the gate, else remove the worktree from a cwd outside it and delete a leftover folder; (7) delete the branch locally and, when it exists on the remote and
 // the push worked and its tip is already merged, there (a lease on that tip, never a force). --gate and --post run through
 // bash (Git Bash on Windows) with a timeout (the whole process tree is killed on expiry), so $HOME, ~ and single quotes work, and with
-// pipefail, so a failing suite before a pipe fails the gate. Run this script from a folder outside the
+// pipefail, so a failing suite before a pipe fails the gate. A --gate whose exit code can hide a failure otherwise (";",
+// a line break, "&", "|| echo"; unseenFailure in git-bash.mjs) is a usage error. Run this script from a folder outside the
 // worktree: a parent process whose cwd is inside it keeps Windows from deleting it; the script then reports the exact
 // command to run instead of crashing.
 // It stops when the program that started it has ended (a stopped background task, a closed shell): a running gate or post
@@ -28,7 +29,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bashCommand, killProcessTree } from './git-bash.mjs';
+import { bashCommand, killProcessTree, unseenFailure } from './git-bash.mjs';
 
 const FAILED_EXIT_CODE = 1;
 const USAGE_EXIT_CODE = 2;
@@ -117,6 +118,8 @@ function parseArgs(argv) {
   for (const required of ['repo', 'branch', 'gate']) {
     if (!options[required]) throw new Stop('usage', 'nothing changed', `missing --${required}. ${USAGE_TEXT}`, USAGE_EXIT_CODE);
   }
+  const hidden = unseenFailure(options.gate);
+  if (hidden) throw new Stop('usage', 'nothing changed', `--gate: a failure before ${hidden} would not show in the exit code; join the commands with &&`, USAGE_EXIT_CODE);
   options.timeoutMinutes = Number(options.timeoutMinutes);
   if (!(options.timeoutMinutes > 0)) throw new Stop('usage', 'nothing changed', '--timeout must be a positive number of minutes', USAGE_EXIT_CODE);
   options.repo = path.resolve(options.repo); // cleanUp changes the current folder

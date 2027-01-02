@@ -6,6 +6,7 @@
 //   node gated-push.mjs --repo <path> --from-log <file> [--remote origin] [--branch main]
 // --chain is split on "&&" outside quotes so each command is reported separately; --step adds more commands after it.
 // A step with a pipe is refused (exit 2): its exit code would be that of the last command, so a failing suite would pass.
+// So is one with a single "&", "|| echo" or the like, a line break or (on /bin/sh) ";" outside quotes: join with "&&".
 // Each command runs in a shell of its own, in --repo. One that only changes its shell (cd web, set CI=1) is refused (exit 2):
 // the next one would run without it, e.g. the tests of the repo root instead of web's. Write --step "cd web && npm test".
 // At least one check is required: with none the script refuses (exit 2) instead of pushing an untested commit.
@@ -84,6 +85,68 @@ function hasPipe(command) {
     index++;
   }
   return false;
+}
+
+// What after "||" ends with 0 whatever failed before it, per shell; a group that ends in "exit <n>" after a failure is a check.
+const SWALLOWER = {
+  cmd: /\|\|\s*\(?\s*(?:echo|rem|type|ver|true|exit(?:\s+\/b)?\s+0)(?![\w-])/i,
+  sh: /\|\|\s*[({\s]*(?:echo|printf|true|:|exit\s+0)(?![\w./-])/,
+};
+const FAILING_GROUP = /\|\|\s*(?:\{[^{}]*?[;\n]\s*exit\s+[1-9]\d*\s*;?\s*\}|\([^()]*?[;&\n]\s*exit(?:\s+\/b)?\s+[1-9]\d*\s*\))/gi;
+// a segment in front of a ";" whose failure loses nothing
+const CANNOT_FAIL = /^\s*(?:(?:echo|printf|true|:|export|set|unset)(?![\w./-])|(?:\w+=[^\s`]*\s*)+$)/;
+// ";", a line break and the words that open and close an if, for, while, until or case block
+const SH_SEPARATORS = /[;\n]|(?<=(?:^|[;&|({\n]|\b(?:then|do|else)\b)\s*)(?:if|for|while|until|case)(?![\w-])|(?<=(?:^|[;&|)\n])\s*)(?:fi|done|esac)(?![\w-])/g;
+
+// The command with quoted text, escaped characters, comments and $(...) cut out, and redirects too, so that what is left
+// of ";", "&" and "||" is a separator of the step's own shell.
+function separatorsOnly(command, isCmd) {
+  let bare = ""; let quote = null;
+  for (let index = 0; index < command.length; index++) {
+    const char = command[index];
+    if (isCmd ? char === "^" && !quote : char === "\\" && quote !== "'") {
+      // an escaped line end only continues the line
+      if (!quote) bare += command[index + 1] === "\n" ? " " : "q";
+      index++; continue;
+    }
+    if (quote) { if (char === quote) quote = null; continue; }
+    if (char === '"' || (char === "'" && !isCmd)) { quote = char; bare += "q"; continue; }
+    if (!isCmd && char === "#" && /(?:^|[\s;&|()])$/.test(bare)) {
+      const lineEnd = command.indexOf("\n", index);
+      index = (lineEnd === -1 ? command.length : lineEnd) - 1; continue;
+    }
+    bare += char;
+  }
+  // a backtick stands for what a $(...) held: its failure is lost behind an assignment
+  for (let before = ""; before !== bare;) { before = bare; bare = bare.replace(/\$\([^()]*\)/g, "`"); }
+  // "&>" is no redirect for cmd.exe or a POSIX sh: they read "&" and then ">"
+  return bare.replace(/\d*[<>]&\s*(?:\d+|-)?|\d*>\||\d*>>?|</g, " ");
+}
+
+// The first separator outside quotes behind which a failure would not show in the step's exit code, as text for the
+// refusal, or null. ";" is none for cmd.exe. The limits of unseenFailure in scripts/git-bash.mjs, which a skill that is
+// installed on its own cannot import: redirects, "&&" and quoted or escaped separators are none, nor is a ";" in an if,
+// for, while or case block.
+function hidingSeparator(command) {
+  const isCmd = process.platform === "win32";
+  const bare = separatorsOnly(command, isCmd).trim().replace(FAILING_GROUP, "&& q").replace(/(&&|\|\||\|)\s*\n/g, "$1 ");
+  const swallowed = SWALLOWER[isCmd ? "cmd" : "sh"].exec(bare);
+  if (swallowed) return `"${swallowed[0].replace(/\s+/g, " ")}"`;
+  if (/(?<!&)&(?!&)/.test(bare)) return '"&"';
+  if (isCmd) return bare.includes("\n") ? "a line break" : null;
+  // the shell ends at a "|| exit", so what stands behind it runs after a pass only
+  const checked = bare.replace(/\|\|\s*exit(?:\s+(?:q|\$\?|[1-9]\d*))?\s*[;\n]/g, "&& q &&");
+  let depth = 0; let start = 0;
+  for (const { 0: found, index } of checked.matchAll(SH_SEPARATORS)) {
+    if (found !== ";" && found !== "\n") { depth += /^(?:fi|done|esac)$/.test(found) ? -1 : 1; continue; }
+    const segment = checked.slice(start, index);
+    start = index + 1;
+    // at the end, or in front of the "}" or ")" that closes its group, a ";" only ends the command
+    if (depth <= 0 && !CANNOT_FAIL.test(segment) && !/^[\s;]*(?:$|[})])/.test(checked.slice(index + 1))) {
+      return found === ";" ? '";"' : "a line break";
+    }
+  }
+  return null;
 }
 
 // Whether the command is a single one that only changes the shell it runs in: a cd, pushd, set, export, sourced file or bare
@@ -318,6 +381,12 @@ if (!options["from-log"] && !steps.length) { console.error("no checks given (--c
 if (options.e2e && !(Number.isInteger(e2eRuns) && e2eRuns >= 1)) { console.error("--runs must be an integer >= 1"); process.exit(2); }
 const piped = [...steps, options.e2e ?? ""].find(hasPipe);
 if (piped) { console.error(`a check with a pipe is refused, its exit code is that of the last command: ${piped} (leave out "| tail": a failed step's last lines are printed anyway)`); process.exit(2); }
+for (const check of [...steps, options.e2e ?? ""]) {
+  const separator = hidingSeparator(check);
+  if (!separator) continue;
+  console.error(`a check whose exit code can hide a failure is refused: a failure before ${separator} would not show: ${check} (join the commands with &&; what stands after || must itself be a check)`);
+  process.exit(2);
+}
 const lost = steps.find(changesOnlyItsShell);
 if (lost) {
   // without its "|| exit 1": cmd.exe reads "a || exit 1 && b" as "a || (exit 1 && b)" and would pass without running b

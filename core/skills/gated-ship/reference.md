@@ -3,7 +3,7 @@
 ## gated-push.mjs
 - A failed or timed-out step prints its last 40 lines before its FAIL line (also into `--log`); a passing step prints only what it prints itself. A flag value may start with `--` (e.g. `--flaky "--foo"`) unless it is exactly another flag of this script.
 - `--repo` = local checkout path. `--chain` is split on `&&` outside quotes; `--step "<cmd>"` adds one command as is
-  (use it for a command with `||`, `;` or a quoted `&&`).
+  (use it for a quoted `&&`; join commands with `&&` only: what stands after `||` must itself be a check).
 - Each part of `--chain` and each `--step` runs in a shell of its own, in `--repo` (land.mjs runs its whole `--gate` in one):
   a `cd` or `set` holds only inside its own part. Write `--step "cd web && npm test"`, not `--chain "cd web && npm test"`.
 - Commands run through the platform shell: cmd.exe on Windows, `/bin/sh` elsewhere. Bash-only syntax (`VAR=x cmd`,
@@ -13,7 +13,8 @@
   not an integer ≥ 1; HEAD on a branch other than `--branch` (merge first; a detached temp merge worktree is allowed);
   an unknown option; a flag without a value; `--step-timeout` not a positive number; a check with a `|` outside quotes (the shell returns the
   exit code of the last command, so a failing suite before `| tail` would pass; no tail is needed, a failed step prints
-  its last lines; `||` in a `--step` is fine); a check that is only a `cd`, `pushd`, `set`, `export` or the like (the next
+  its last lines); likewise a `;` (not on cmd.exe), a single `&`, a line break or `|| echo`, `|| true`, `|| exit 0` outside quotes (a failure before
+  it would pass); a check that is only a `cd`, `pushd`, `set`, `export` or the like (the next
   check would run without it, in the wrong folder).
 - Stops, exit 1, with `reason` in the SUMMARY: tracked changes before the checks; a failed step; a step or e2e run over `--step-timeout` (minutes, default 30; its whole process tree is killed, reason `step timed out`); an e2e run that failed or timed out (the gate stops there: `e2e run <n>/<N> failed`, the later runs do not start; `e2ePassed` counts the runs before it);
   HEAD moved or tracked files changed during the checks; the push refused or timed out (3 min,
@@ -41,7 +42,7 @@ A reviewed worktree branch lands in one call with
 it merges main in (append-only conflicts via merge-keep-both.mjs, the generated task list built again with `tasks.mjs build`, also after a clean merge in which both sides changed the project folder, anything else, also a file that is new on both sides, aborts), runs the gate in the
 worktree, merges exactly the commit the gate ran on `--no-ff` under a lock (exit 12 = main moved: rerun; a commit added to the branch during the gate stops it with "moved during the gate": land again), pushes without force, runs `--post`, removes
 the worktree and deletes the branch locally and on origin (only when origin's tip is already merged). `--gate` and
-`--post` run through bash (Git Bash on Windows), so `$HOME`, `~` and single quotes work there, with `pipefail`: a failing suite before a pipe fails the gate. Pipe nothing to shorten the output (`detail` holds only its end): a passing gate that ends in `| head` or `| grep -q` can fail with 141. `--timeout` (default 30 minutes) kills the gate's or post's whole process tree; `gateExit`/`postExit` is then 124. When the program that started land.mjs has ended (a stopped task or a closed shell), a running gate or post is killed the same way (129) and nothing more is merged or pushed; `state` says how far it got. Run it from a folder
+`--post` run through bash (Git Bash on Windows), so `$HOME`, `~` and single quotes work there, with `pipefail`: a failing suite before a pipe fails the gate. A `--gate` with a `;`, a single `&`, a line break or `|| echo` outside quotes is refused (exit 2): join its commands with `&&`. Pipe nothing to shorten the output (`detail` holds only its end): a passing gate that ends in `| head` or `| grep -q` can fail with 141. `--timeout` (default 30 minutes) kills the gate's or post's whole process tree; `gateExit`/`postExit` is then 124. When the program that started land.mjs has ended (a stopped task or a closed shell), a running gate or post is killed the same way (129) and nothing more is merged or pushed; `state` says how far it got. Run it from a folder
 outside the worktree: a parent shell whose cwd is inside it keeps Windows from deleting it, and the script then
 reports `failedStep: "cleanup"` with the exact command to run. Files or commits that reach the worktree after the
 gate also give `failedStep: "cleanup"`: the worktree and the branch are kept. After a failed push or post a rerun stops at "not

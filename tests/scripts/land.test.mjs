@@ -201,6 +201,21 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(posted.json.postExit, 3);
   });
 
+  fullTest('a gate whose exit code can hide a failure is refused before anything changes', () => {
+    const fixture = makeFixture();
+    const mainBefore = git(fixture.main, 'rev-parse', 'HEAD');
+    const branchBefore = git(fixture.worktree, 'rev-parse', 'HEAD');
+    for (const gate of [`${gateFail}; echo done`, `${gateFail}\necho done`, `${gateFail} & ${gatePass}`, `${gateFail} || echo failed`]) {
+      const { status, json } = land(fixture, ['--gate', gate]);
+      assert.equal(status, USAGE_EXIT_CODE, `${gate}: ${JSON.stringify(json)}`);
+      assert.equal(json.failedStep, 'usage');
+      assert.match(json.detail, /^--gate: a failure before .* would not show/);
+      assert.equal(json.gateExit, null);
+    }
+    assert.equal(git(fixture.main, 'rev-parse', 'HEAD'), mainBefore);
+    assert.equal(git(fixture.worktree, 'rev-parse', 'HEAD'), branchBefore);
+  });
+
   fullTest('push failure: main holds the finished merge locally, nothing is deleted, no force push', () => {
     const fixture = makeFixture();
     git(fixture.main, 'push', '-q', 'origin', BRANCH);
@@ -1386,7 +1401,7 @@ describeEachClient(ALL_CLIENTS, target => {
     // The background program runs far longer than a landing takes even on a loaded PC, so the check does not hang on
     // the PC's speed: a landing that waited for it would take at least BACKGROUND_SECONDS.
     const BACKGROUND_SECONDS = 60;
-    const { status, json } = land(fixture, ['--no-push', '--gate', `sleep ${BACKGROUND_SECONDS} & true`, '--timeout', '0.2']);
+    const { status, json } = land(fixture, ['--no-push', '--gate', `bash -c "sleep ${BACKGROUND_SECONDS} & true"`, '--timeout', '0.2']);
     assert.equal(status, 0, JSON.stringify(json));
     assert.equal(json.gateExit, 0);
     assert.ok(Date.now() - startedAt < (BACKGROUND_SECONDS / 2) * 1000, 'the landing waited for the background program');

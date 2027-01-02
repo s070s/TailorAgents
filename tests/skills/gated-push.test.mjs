@@ -163,6 +163,31 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(git(fixture.origin, 'rev-parse', 'main'), originBefore);
   });
 
+  test('a check whose exit code can hide a failure is refused before anything runs, read as the step shell reads it', () => {
+    const fixture = makeFixture();
+    const originBefore = git(fixture.origin, 'rev-parse', 'main');
+    const isCmd = process.platform === 'win32';
+    const hidden = [`${FAILING_STEP} & ${PASSING_STEP}`, `${FAILING_STEP} || echo failed`, `${FAILING_STEP} ||exit 0`, `${FAILING_STEP} || (echo failed)`,
+      `${FAILING_STEP} &> out.txt`, `${FAILING_STEP}\n${PASSING_STEP}`, ...(isCmd ? [`${FAILING_STEP} || rem`] : [`${FAILING_STEP}; ${PASSING_STEP}`,
+        `${FAILING_STEP} || true`, `${FAILING_STEP} || :`, `${FAILING_STEP} || { echo failed; }`, `cd web; ${PASSING_STEP}`, `part=$(${FAILING_STEP}); ${PASSING_STEP}`, `if true; then ${PASSING_STEP}; fi; ${PASSING_STEP}`])];
+    for (const checks of [...hidden.map(step => ['--step', step]), ['--chain', `${PASSING_STEP} && ${hidden[0]}`], ['--chain', PASSING_STEP, '--e2e', hidden[1]]]) {
+      const run = gatedPush(fixture, ['--dry-run', ...checks]);
+      assert.equal(run.status, 2, checks.join(' ') + run.stdout + run.stderr);
+      assert.match(run.stderr, /a check whose exit code can hide a failure is refused/, checks.join(' '));
+      assert.doesNotMatch(run.stdout, /^(PASS|FAIL)/m);
+    }
+    const shown = [`${PASSING_STEP} && ${PASSING_STEP}`, `node -e "process.exit(0); //a;b&c||echo"`, `${PASSING_STEP} 2>&1`, `${PASSING_STEP} >&2`,
+      `${PASSING_STEP} || exit 1`, `${FAILING_STEP} || ${PASSING_STEP}`, ...(isCmd ? ['echo a^&b', `${PASSING_STEP} &&^\n${PASSING_STEP}`] : [
+        `node -e 'process.exit(0); //a;b'`, 'echo a\\;b', `${PASSING_STEP};`, `echo start; ${PASSING_STEP}`, `export CI=1; ${PASSING_STEP}`,
+        `CI=1; ${PASSING_STEP}`, `if true; then ${PASSING_STEP}; fi`, `for part in a b; do ${PASSING_STEP}; done`, `${PASSING_STEP} || exit 1; ${PASSING_STEP}`,
+        `${PASSING_STEP} || { echo failed; exit 1; }`, `${PASSING_STEP} &&\n${PASSING_STEP}`, `${PASSING_STEP} # old; new & more`])];
+    for (const step of shown) {
+      const run = gatedPush(fixture, ['--dry-run', '--step', step]);
+      assert.equal(run.status, 0, `${step}: ${run.stdout}${run.stderr}`);
+    }
+    assert.equal(git(fixture.origin, 'rev-parse', 'main'), originBefore);
+  });
+
   function isAlive(pid) {
     try {
       process.kill(pid, 0);
@@ -296,7 +321,9 @@ describeEachClient(ALL_CLIENTS, target => {
 
   test('a check that starts like a shell change but runs a program is not refused', () => {
     const fixture = makeFixture();
-    for (const step of ['cd web; node check.mjs', 'cd web || node check.mjs', 'cd web 2>&1; node check.mjs', 'cd web >out.txt & node check.mjs', 'cd web || exit 1; node check.mjs', 'set-version.cmd', 'export-docs', './check.sh', 'source/build.sh', 'settings check', 'cdk synth', 'CI=1 node check.mjs']) {
+    // ";" is a separator for /bin/sh, whose refusal of a hidden failure comes first there
+    const semicolon = process.platform === 'win32' ? ['cd web; node check.mjs', 'cd web 2>&1; node check.mjs'] : [];
+    for (const step of [...semicolon, 'cd web || node check.mjs', 'cd web || exit 1; node check.mjs', 'set-version.cmd', 'export-docs', './check.sh', 'source/build.sh', 'settings check', 'cdk synth', 'CI=1 node check.mjs']) {
       // the second check is never reached or fails: what counts is that the script went past its refusals (exit 1, not 2)
       const run = gatedPush(fixture, ['--dry-run', '--step', FAILING_STEP, '--step', step]);
       assert.equal(run.status, STEP_FAILED_EXIT_CODE, `${step}: ${run.stdout}${run.stderr}`);
