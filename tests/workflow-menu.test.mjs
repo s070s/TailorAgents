@@ -33,3 +33,13 @@ for (const client of ALL_CLIENTS) {
     assert.match(menu, /Reset: ask the scope[^\n]*`reset` \(with `--project`[^\n]*after a yes/);
   });
 }
+
+const MODEL_KEYS = ['model', 'effort', 'ultracode', 'model_fit', 'searcher', 'implementer', 'reviewer'];
+for (const client of ALL_CLIENTS) {
+  test(`${client}: the workflow menu offers every model key, not as a Claude Code one`, () => {
+    const menu = menuParagraph(renderClient(client).get('skills/workflow/references/change-settings.md').toString('utf8'));
+    const models = /Models \(([^)]*)\)/.exec(menu)?.[1] ?? '';
+    for (const key of MODEL_KEYS) assert.ok(models.includes(`\`${key}\``), key);
+    assert.doesNotMatch(menu, /Claude Code only/);
+  });
+}
