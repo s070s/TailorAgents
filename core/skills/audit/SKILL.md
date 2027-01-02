@@ -17,7 +17,7 @@ Take each choice from the request; ask once, batched, only for what the request 
   - named files, folders or globs;
   - current changes: uncommitted (`git diff --name-only HEAD` plus, for new files, `git ls-files --others --exclude-standard`, both from the repo's root folder: the scope is both lists together), staged (`git diff --cached --name-only`), the branch against its base (`git diff --name-only <base>...HEAD`), or a commit range (`git diff --name-only <from>..<to>`).
   The audit reads the scope plus only what it needs to judge it (callers, tests, config).
-- **Areas** [auto]: domain or area ids from `references/areas.md` (`1`, `3.7`, `UX 7`, several at once), or `auto` (the stack and scope pick the domains, as areas.md says). Print the chosen area ids and names.
+- **Areas** [auto]: domain or area ids from `references/areas.md` (`1`, `3.7`, `UX 7`, several at once), or `auto` (the stack and scope pick the domains, as areas.md says). Read that file's head (above its first `## `), then only the sections of those domains. Print the chosen area ids and names.
 - **Severities** [all, info last]: a set (`critical,high`) or a minimum (`>=medium`), as `references/severity.md` defines them.
 - **Rounds** [1]: "audit 3 times" → 3 rounds, "audit until clean" → `until-clean`; no number → one audit, whatever `audit_rounds` says (that setting only starts audits by itself).
 - **Personas** [none]: end users and reviewers that test the app, only when the request names them.

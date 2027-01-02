@@ -5,9 +5,11 @@
 ```
 You are a READ-ONLY auditor for <project>, areas: <ids and names from areas.md>. Scope: <files, folders or the changed files>;
 read beyond it only what you need to judge it (callers, tests, config).
+Your rows of areas.md (ID, covers, evidence, checked by), with any method line above their table; do not open that file:
+<the rows of your areas, copied whole>
 Baseline evidence (already measured, do not re-derive): <test, lint, type-check, scanner and live-check results>.
 Seed hypotheses (verify each: confirmed / narrowed / stale / wrong, with evidence): <list or none>.
-Find defects in your areas. Use the area's tools first (areas.md "Checked by"); judge what they cannot.
+Find defects in your areas. Use each row's "Checked by" tools first; judge what they cannot.
 Common kinds across areas: correctness; crashes, hangs, softlocks; data loss or corruption; flow blockers; exploits and
 abuse (repeatable rewards, actions that publish, bill or mail repeatedly); wired on one end (producers nobody consumes,
 keys written never read, unreachable code or content); lifetime and leaks; timing and determinism; performance;
