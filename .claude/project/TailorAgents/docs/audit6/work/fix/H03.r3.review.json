@@ -1,0 +1,23 @@
+{
+ "batch": "H03",
+ "round": "r3",
+ "verdict": "changes",
+ "issues": [
+  {
+   "finding": "R6-S-PWSH-02",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:6155-6160 (credentialsPrinted, isTaken) with 6482 (powershellValueFate, isPassedOn)",
+   "problem": "The fix commit lets through again a credential in a \"$( )\" that is an entry of a @{ } inside the ( ) or $( ) of a Write-Host, Write-Output or echo. Inside the @{ } the text 'Token = ' reads as an assignment, so powershellValueFate answers 'kept' before it looks at what takes the @{ }, and isTaken drops the word. Write-Output ([pscustomobject]@{ ... }) and Write-Host (@{ ... } | ConvertTo-Json) are ordinary ways to show a result. This is the finding's own defect: beside it the same entry as \"$env:API_KEY\" is refused, as \"$($env:API_KEY)\" it passes. DESIGN.md says an element of a @{ } is kept when a variable keeps it or a command takes it; here the echo prints it. verdict_changes does not list it.",
+   "proof": "Trials logs/H03r3-t1.log, H03r3-t2.log and H03r3-t3.log (results in scratch/out/H03r3-t1..t3/r.txt: columns base, 7ea5824, 2e8c2c3, HEAD, in t3 also a corrected copy), claude render. Base silent, 7ea5824 and 2e8c2c3 exit 2 'prints credentials into the chat', HEAD exit 0 and silent: Write-Output ([pscustomobject]@{ User = 'x'; Token = \"$(gh auth token)\" }) ; Write-Output ([pscustomobject]@{ User = 'x'; Token = \"$($env:API_KEY)\" }) ; Write-Host (@{ Token = \"$($env:API_KEY)\" } | ConvertTo-Json) ; Write-Host (@{ Token = \"$(gh auth token)\" } | ConvertTo-Json) ; Write-Host $(@{ Token = \"$(gh auth token)\" } | ConvertTo-Json) ; Write-Output (@{ Token = \"$(gh auth token)\" }). Refused at HEAD beside them: Write-Output ([pscustomobject]@{ User = 'x'; Token = \"$env:API_KEY\" }), Write-Host (@{ Token = \"$env:API_KEY\" } | ConvertTo-Json), Write-Output @{ Token = \"$(gh auth token)\" }.",
+   "change": "In powershellValueFate do not let the 'name =' of an entry decide when the frame is a @{ }: cut it off the text in front of the value and walk on outward; what takes the @{ } decides (Write-Host, Write-Output, echo: printed; irm -Headers, a variable: kept), and when nothing takes it answer 'kept' as today, so a lone @{ ... } keeps its verdict. Tried on the scratch copy (scratch/H03r3/tree/old/patched/pre-bash.js): all forms above refused; of the 187 PowerShell credential rows of pre-bash.cases.json that were run, no verdict changed; irm -Headers @{ } inside Write-Host ( ) and $h = @{ } stay free. It also refuses Write-Output ([pscustomobject]@{ Token = (gh auth token) }), silent at the base: list it. Add the forms as expect 2 cases."
+  },
+  {
+   "finding": "R6-S-PWSH-02",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:6468-6473 (powershellValueFate, 'a command right behind a block')",
+   "problem": "The fix commit takes the } of a braced variable, ${env:USERNAME}, for the end of a script block. A plain word behind it, or letters glued to it, then counts as the name of a new command, so the Write-Host, Write-Output or echo in front is forgotten and the credential in the ( ) or $( ) is printed unchecked. Same class as the dotted word of round 2. The other way round docker run ${image} echo (...) is newly refused, because echo counts as the command.",
+   "proof": "Trials logs/H03r3-t1.log, H03r3-t2.log and H03r3-t3.log (results in scratch/out/H03r3-t1..t3/r.txt: columns base, 7ea5824, 2e8c2c3, HEAD, in t3 also a corrected copy), claude render. 7ea5824 and 2e8c2c3 exit 2, HEAD exit 0 and silent: Write-Host ${env:USERNAME} token (gh auth token) ; Write-Host user ${env:USERNAME} token (gh auth token) ; Write-Host ${u} token: (gh auth token) ; Write-Host ${u} token $(gh auth token) ; Write-Output ${env:USERNAME} token (gh auth token) ; echo ${u} token (gh auth token) ; Write-Host ${env:USERNAME}x (gh auth token) ; Write-Host C:/a/${name}file (gh auth token) ; Write-Host \"user\" ${name} token (gci env:) ; Write-Host ${env:USERNAME} config (docker compose config). Refused at HEAD beside them: Write-Host $env:USERNAME token (gh auth token), Write-Host ${env:USERNAME} \"token\" (gh auth token). Newly refused, silent in the other three: docker run ${image} echo (gh auth token).",
+   "change": "Count a { as a block only when neither @ nor $ stands right before it (isBlock: char === '{' && !'@$'.includes(masked[at - 1])). Tried on the same scratch copy: all forms above are refused again and the docker form is silent. Add Write-Host ${env:USERNAME} token (gh auth token), Write-Host ${u}x $(gh auth token) and echo ${u} token (gh auth token) with expect 2, docker login -u ${user} -p (gh auth token) with expect 0."
+  }
+ ]
+}

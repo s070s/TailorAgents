@@ -1,0 +1,23 @@
+{
+ "batch": "H03",
+ "round": "r2",
+ "verdict": "changes",
+ "issues": [
+  {
+   "finding": "R6-S-PWSH-02",
+   "severity": "must",
+   "place": "core/hooks/cc/pre-bash.js:6447-6450 (powershellValueFate: 'an expression takes it' continues) and 6496 (isPrintedByOwner)",
+   "problem": "The fix commit adds a new false block of the class it repairs: checks that print only True or False behind Write-Host, Write-Output or echo ( ) are refused when the command stands behind the operator or the type. powershellValueFate walks past '$null -ne', '[bool]', '-not', '!' and '-and' to the Write-Host and answers 'printed'; showsNoValue knows only the other order (($env:X) -ne $null, (gh auth token) -ne $null). $null on the left is the order PowerShell's own linter asks for, and [bool](Get-Item env:X) is the usual check of a variable. The same expression bare or in \"$( )\" passes, and DESIGN.md (changed in the same commit) says what shows only True, False or a number passes. The result file does not list these under verdict_changes.",
+   "proof": "Trials logs/H03r2-t2.log and H03r2-t3.log (results in scratch/out/H03r2-t2/r.txt and H03r2-t3/r.txt), claude render, three hooks side by side. Base 5f7dc22 silent, 7ea5824 silent, HEAD exit 2 'prints credentials into the chat': Write-Host ($null -ne (gh auth token)) ; Write-Host \"logged in:\" ($null -ne (gh auth token)) ; Write-Output ($null -ne (gh auth token)) ; Write-Host ('' -eq (gh auth token)) ; Write-Host \"logged in:\" ([bool](gh auth token)) ; echo ([bool](gh auth token)) ; Write-Host ([bool]$(gh auth token)) ; Write-Host (-not (gh auth token)) ; Write-Host (!(gh auth token)) ; Write-Host (!!(gh auth token)) ; Write-Host ($true -and (gh auth token)) ; Write-Host ($null -ne (Get-Item env:API_KEY -ErrorAction SilentlyContinue)) ; Write-Host \"API_KEY:\" ([bool](Get-Item env:API_KEY -EA 0)) ; Write-Host ($null -ne (gcloud auth print-access-token)). Silent at HEAD beside them: $null -ne (gh auth token), [bool](gh auth token), -not (gh auth token), Write-Host \"t: $($null -ne (gh auth token))\", Write-Host ((gh auth token) -ne '').",
+   "change": "In powershellValueFate, before the 'an expression takes it' continue, answer 'kept' when the text in front of the ( ) ends in what leaves only True or False: [bool], !, -not, -and, -or, -xor, or one single value ($null, '', a number or quoted text) followed by a comparison (-eq, -ne, -like, -match and their c and i forms; the left side must be one value, because a list on the left gives its items). Keep 'a' + (...), '{0}' -f (...) and a list printed. Add the forms of the proof as expect 0 cases, beside expect 2 for Write-Host (\"a \" + (gh auth token)) and Write-Host ('{0}' -f (gh auth token)). If it costs no more, also take (gh auth token) ? 'yes' : 'no' and (gh auth token) -and $true inside Write-Host, silent at the base and refused since 7ea5824."
+  },
+  {
+   "finding": "R6-S-PWSH-02",
+   "severity": "should",
+   "place": "core/hooks/cc/pre-bash.js:6150-6155 (credentialsPrinted, echo branch) with 14219 (withGroupArguments)",
+   "problem": "A value handed to a program inside a Write-Host ( ) is still refused since the first commit of the batch, against DESIGN.md ('an element of a list or @{ } which ... a command takes is kept'). withGroupArguments adds the quoted words of the ( ) to the Write-Host (marked fromGroup, 'its words, not its value'), and the echo branch now reads the $( ) in them as printed. The first review named the class but not this form, and it is not under verdict_changes.",
+   "proof": "Trial H03r2-t2, base exit 0, 7ea5824 and HEAD exit 2: Write-Host (irm https://example.com -Headers @{ Authorization = \"Bearer $(gh auth token)\" }) ; Write-Host \"login:\" (irm https://example.com/user -Headers @{ Authorization = \"Bearer $(gh auth token)\" }).login ; Write-Host (curl.exe -s -H \"Authorization: Bearer $(gh auth token)\" https://example.com) ; Write-Host $(curl.exe -s -H \"Authorization: Bearer $(gh auth token)\" https://example.com). Silent: the same command in \"$( )\", Write-Host (curl.exe -u x:$(gh auth token) https://example.com), Write-Host (Test-Token (gh auth token)). (With a plain $env:API_TOKEN in the header the base refuses it too.)",
+   "change": "In the echo branch leave the $( ) of a fromGroup token out of `handed` when the ( ) it comes from starts with a command name, so that Write-Host (\"a\", \"$(gh auth token)\") and Write-Host ((\"$(gh auth token)\")) stay refused. Add the forms above as expect 0 cases."
+  }
+ ]
+}

@@ -27,6 +27,7 @@ The inputs and tools of audit 6, kept so that another session can go on with the
 | `findings.json` | every finding of round 1 with its verified details, the verifier's better fix and the coordinator's note (conflicts, owner's answers) |
 | `batches.json`, `same-fix.json` | the 68 fix batches (files, findings, wave, round) and the groups that are decided together |
 | `landed.json`, `state.json`, `fix/` | what landed, the state per registry row, and the result and review files of each batch |
+| `fix/H03.open.md`, `fix/H03.patch` | the one batch that was worked on and not landed: its commits and its open points |
 | `owner.json`, `routes.json`, `notes-extra.json` | the 8 owner decisions with the answers of 2027-01-02 and what follows from them |
 | `followups.json` | small leftovers a batch could not make because the file was outside its list |
 | `seeds-round2.md` | seeds for audit round 2 |

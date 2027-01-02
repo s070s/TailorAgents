@@ -1,0 +1,31 @@
+{
+  "batch": "H03",
+  "round": "r3b",
+  "verdict": "changes",
+  "issues": [
+    {
+      "finding": "R6-S-PWSH-02",
+      "severity": "must",
+      "place": "core/hooks/cc/pre-bash.js:6480",
+      "problem": "PowerShell: a variable in braces followed by a plain word frees what an echo, Write-Output or Write-Host prints. The fix commit starts a new segment at a word right behind a closing } of a block, and the } of ${name} counts as one (isBlock is true for every { that no @ precedes). In Write-Host ${env:USERNAME} token: (gh auth token) the taker is then read as 'token:', an unknown command, and the value is 'kept'. Both earlier commits of the batch refused these forms. A script block given as an argument ($x.ForEach{ $_ } foo) has the same cause.",
+      "proof": "Trials H03-r3b-t1 and H03-r3b-t2, claude render, 7ea5824 and 04b68c2 exit 2 'prints credentials' -> HEAD exit 0 and silent: Write-Host ${env:USERNAME} token: (gh auth token) ; Write-Host \"user:\" ${env:USERNAME} token: (gh auth token) ; Write-Host ${u} logged in with (gh auth token) ; echo ${u} token: (gh auth token) ; Write-Output ${u} token: $(gh auth token) ; Write-Host ${u}token (gh auth token) ; if ($a) { Write-Host ${u} token: (gh auth token) } ; Write-Host ${u} token (gci env:) ; the same with (docker compose config) and (git credential fill). Refused beside them: Write-Host $u token: (gh auth token), Write-Host ${u} \"token:\" (gh auth token), Write-Host ${u}: (gh auth token).",
+      "change": "Do not count the { of ${name} as a block (the character before it is $), and start the new segment behind a } only when the block belongs to a statement (if, else, foreach, try and the like), not when it is an argument of a command. Add the ${ } forms as cases with expect 2, beside if ($a) { 1 } docker login -p (gh auth token) and docker login -u ${u} -p (gh auth token) with expect 0."
+    },
+    {
+      "finding": "R6-S-PWSH-02",
+      "severity": "should",
+      "place": "core/hooks/cc/pre-bash.js:6447",
+      "problem": "The ? : issue of the last round is fixed on one line only: with a line break behind the ? the value is not seen, because choosesCredential reads the text only up to the line break. PowerShell reads on there.",
+      "proof": "Trial H03-r3b-t1, exit 2 at 7ea5824 -> HEAD exit 0 and silent: Write-Host \"$(($env:API_KEY) -ne $null ?<newline> $env:API_KEY : 'no')\" ; Write-Host ((gh auth token) ?<newline> $env:API_KEY : 'no') (this one exit 2 at 04b68c2 too). Both parse without an error in PowerShell 7.4. Refused beside them: the same on one line.",
+      "change": "Read past a line break that stands behind the ? or the : (or to the end of the ( ) around the value), and add the two forms with expect 2."
+    },
+    {
+      "finding": "R6-S-PWSH-02",
+      "severity": "should",
+      "place": "core/hooks/cc/pre-bash.js:6542",
+      "problem": "A lone \"$(...)\" with .Contains( or .StartsWith( as the condition of a ? : counts as showing no value, without asking choosesCredential, so the credential behind the ? is printed. The fix commit added these methods to showsNoValue.",
+      "proof": "Trial H03-r3b-t2, 7ea5824 and 04b68c2 exit 2 -> HEAD exit 0 and silent: \"$(gh auth token)\".StartsWith(\"ghp\") ? \"$(gh auth token)\" : \"no\" ; \"$(gh auth token)\".Contains(\"x\") ? $env:API_KEY : \"no\" ; the same with (gh auth token) as the value. Refused beside it: the first form inside Write-Host ( ).",
+      "change": "Ask choosesCredential for the text test in showsNoValue too, and add one form with expect 2 beside \"$(gh auth token)\".Contains(\"x\") with expect 0."
+    }
+  ]
+}

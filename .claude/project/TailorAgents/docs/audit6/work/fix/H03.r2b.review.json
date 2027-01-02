@@ -1,0 +1,31 @@
+{
+  "batch": "H03",
+  "round": "r2b",
+  "verdict": "changes",
+  "issues": [
+    {
+      "finding": "R6-S-PWSH-02",
+      "severity": "must",
+      "place": "core/hooks/cc/pre-bash.js:6435",
+      "problem": "PowerShell: after && an echo, Write-Output or Write-Host that takes a ( ) or a $( ) prints the credential unchecked. The first commit of the batch refused these forms, the fix commit lets them through again. powershellValueFate starts a new segment at |, ; and a line break, but not at &&, so the text before the ( ) is 'gh auth status && Write-Host', the name it reads is the first one (gh, git, cd), and the value counts as taken by that program: 'kept'. With || it works only because the | resets the segment.",
+      "proof": "Trials H03-r2b-t1 and H03-r2b-t2, claude render, 7ea5824 exit 2 'prints credentials' -> HEAD exit 0 and silent: gh auth status && Write-Host (gh auth token) ; gh auth status && Write-Host \"token:\" (gh auth token) ; gh auth status && Write-Output (gh auth token) ; gh auth status && Write-Host $(gh auth token) ; git status && echo (gh auth token) ; cd C:/x && Write-Host (gh auth token) ; if ($true) { gh auth status && Write-Host (gh auth token) }. Refused beside them: the same with ; or ||.",
+      "change": "Start a new segment (not a new statement, because $x = a && b assigns both) at && and at a lone & in powershellValueFate. Add the && forms as cases with expect 2, and git status && docker login -p $(gh auth token) and $x = git log && \"$(gh auth token)\" with expect 0."
+    },
+    {
+      "finding": "R6-S-PWSH-02",
+      "severity": "must",
+      "place": "core/hooks/cc/pre-bash.js:6448",
+      "problem": "PowerShell: when the word before the ( ) ends in a dot and a name ($u.login, github.com, v1.2), Write-Host, Write-Output and echo print the credential unchecked. The first commit refused these, the fix commit lets them through. The taker text is trimmed before the test for a method call, so 'Write-Host $u.login ' with a space before the ( reads like the call $u.login( and the value counts as a method's argument.",
+      "proof": "Trials H03-r2b-t1 and H03-r2b-t2, 7ea5824 exit 2 -> HEAD exit 0 and silent: Write-Host $u.login (gh auth token) ; Write-Host github.com (gh auth token) ; Write-Host example.com $(gh auth token) ; Write-Host v1.2 (gh auth token) ; Write-Output $u.login (gh auth token) ; echo $x.Name (gh auth token) ; Write-Host $u.login (gci env:) ; Write-Host github.com (git credential fill) ; Write-Host $u.login (docker compose config). Refused beside them: Write-Host \"github.com\" (gh auth token), Write-Host $u.login, (gh auth token).",
+      "change": "Test for the method call on the text that stands directly before the ( , without trimming the space at its end (PowerShell takes name( as a call only when nothing stands between them); keep the trim for [void] and for the name of the command. Add these forms as cases with expect 2, beside $c.Headers.Add('A', $(gh auth token)) with expect 0."
+    },
+    {
+      "finding": "R6-S-PWSH-02",
+      "severity": "should",
+      "place": "core/hooks/cc/pre-bash.js:6490",
+      "problem": "A comparison that is the condition of a ? : counts as showing only True or False, although the value stands behind the ?. The first commit refused it, the fix commit lets it through. Only the operator after the ) is looked at, not what follows the right side.",
+      "proof": "Trial H03-r2b-t2, 7ea5824 exit 2 -> HEAD exit 0 and silent: Write-Host \"$(($env:API_KEY) -ne $null ? $env:API_KEY : 'no')\". Refused beside it: the same with ; or && in place of the ? :.",
+      "change": "Let the comparison count only when the command after the ) holds no ? word behind its right side (or only the operator and one right side), and add the case with expect 2."
+    }
+  ]
+}

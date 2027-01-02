@@ -1,0 +1,1426 @@
+From 195d8a0b65170a6e13f3fd9faa622dbad24ec034 Mon Sep 17 00:00:00 2001
+From: s070s <23123850+s070s@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 14:32:43 +0000
+Subject: [PATCH 1/5] repo guards: off Windows the guards of Copilot and Codex
+ read commands as bash, so a broken line or a file name in a variable hides
+ nothing
+
+---
+ clients/codex/files/hooks/codex-adapter.mjs   | 93 +++++++++++++------
+ .../copilot/files/hooks/copilot-adapter.mjs   | 21 +++--
+ core/hooks/cc/pre-bash.js                     |  6 +-
+ tests/codex/adapter.test.mjs                  | 14 +++
+ tests/copilot/adapter.test.mjs                | 11 +++
+ tests/tools/repo-clients.test.mjs             | 20 ++++
+ tools/repo-launcher/launch.cjs                |  6 +-
+ 7 files changed, 132 insertions(+), 39 deletions(-)
+
+diff --git a/clients/codex/files/hooks/codex-adapter.mjs b/clients/codex/files/hooks/codex-adapter.mjs
+index b52386d..7a70238 100644
+--- a/clients/codex/files/hooks/codex-adapter.mjs
++++ b/clients/codex/files/hooks/codex-adapter.mjs
+@@ -126,6 +126,8 @@ export const ASK_HINT = 'Codex asks before an ask-first command only when it run
+   + 'before the subcommand), so this form was not run. Use: that plain form on its own, in another folder with '
+   + '`Set-Location <dir>; git push` or workdir instead of git -C, so '
+   + 'Codex asks the user; or ask the user in chat and let them run it';
++// bash has no Set-Location
++const askHint = () => (onPosix() ? ASK_HINT.replace('Set-Location', 'cd') : ASK_HINT);
+ // A plain command no prompt rule starts like (rsync --delete, robocopy /MIR, node land.mjs): its plain form is refused
+ // again, so the hint sends the agent to the user at once.
+ export const NO_RULE_HINT = `no Codex prompt rule (${RULES_FILE_NAME}) covers this command in any spelling, so it was not run. Use: ask the user in chat and let them run it`;
+@@ -149,8 +151,11 @@ const AGENT_TOOLS = new Set(['spawn_agent', 'send_input', 'send_message', 'follo
+ const PASS_TOOLS = new Set([...AGENT_TOOLS, 'update_plan', 'wait', 'request_user_input', 'web_search', 'js_repl_reset']);
+ // Codex names its agent tools with a namespace in front (collaboration, multi_agent_v1), with or without a separator
+ const AGENT_TOOL_PREFIX = /^(?:collaboration|multi_agent_v1)(?:__|[._:/-])?/;
+-// the shells whose scripts pre-bash reads: client.json's shellDialect is powershell
++// the shells whose scripts pre-bash reads: client.json's shellDialect is powershell. A repo's launcher off Windows
++// (tools/repo-launcher) sets AGENT_SHELL_DIALECT to posix: Codex runs bash there, and sh and zsh read the same
+ const POWERSHELL_NAMES = new Set(['pwsh', 'powershell']);
++const POSIX_SHELL_NAMES = new Set(['bash', 'sh', 'zsh']);
++const onPosix = () => process.env.AGENT_SHELL_DIALECT === 'posix';
+ // a turn without its prompt: stop.js only needs the closing text of the last answer
+ const TURN_PLACEHOLDER = '(this turn)';
+ 
+@@ -215,15 +220,18 @@ export function shellDirectory(toolInput, cwd) {
+ // True when two paths name the same folder: Windows compares paths without regard to letter case.
+ export const isSameFolder = (first, second) => path.resolve(first).toLowerCase() === path.resolve(second).toLowerCase();
+ 
+-// True when a shell call runs PowerShell: no shell field, or a pwsh or powershell program (a path to it too).
+-export function runsPowerShell(toolInput) {
++// True when a shell call runs one of these programs: no shell field (the machine's default), or a program (a path to it
++// too) of the names.
++function runsShellOf(toolInput, names) {
+   const shell = toolInput && typeof toolInput === 'object' ? toolInput.shell : undefined;
+   if (shell === undefined || shell === null || shell === '') return true;
+   if (typeof shell !== 'string') return false;
+   const program = path.win32.basename(shell.trim().replace(/^["']|["']$/g, '')).toLowerCase().replace(/\.exe$/, '');
+-  return POWERSHELL_NAMES.has(program);
++  return names.has(program);
+ }
+ 
++export const runsPowerShell = toolInput => runsShellOf(toolInput, POWERSHELL_NAMES);
++
+ // True when a tool input carries anything (a non-empty text, or an object with a field).
+ const hasInput = toolInput => (typeof toolInput === 'string' ? toolInput.trim() !== ''
+   : Boolean(toolInput) && typeof toolInput === 'object' && Object.keys(toolInput).length > 0);
+@@ -265,40 +273,62 @@ export function shellTextOf(toolName, toolInput) {
+   return UNCHECKABLE_INPUT.test(chars) ? null : chars.replace(/\r\n?/g, '\n');
+ }
+ 
+-// a line end after which PowerShell reads on: a backtick, a pipe, && or a comma, or an opening bracket
++// a line end after which the shell reads on: a pipe, && or an opening bracket; in PowerShell a backtick or a comma too
+ const UNFINISHED_END = /(?:`|\||&&|,|[([{])\s*$/;
++const POSIX_UNFINISHED_END = /(?:\||&&|[({])\s*$/;
+ const HERE_STRING_OPENER = /^@(['"])[ \t]*\n/;
++// bash: <<EOF (also <<-, <<'EOF', <<\EOF, no <<< here-string) reads on up to a line that holds the word alone
++const HEREDOC_OPENER = /(?<!<)<<(?!<)-?[ \t]*\\?(['"]?)(\w+)\1/y;
+ 
+-// True when PowerShell would still wait for more input after these lines, so the next call's text would be joined to
+-// them unchecked: an open quote, here-string or block comment, or an end that continues the line.
+-function leavesInputUnfinished(text) {
++// True when the shell would still wait for more input after these lines, so the next call's text would be joined to
++// them unchecked: an open quote, here-string, here-document or block comment, or an end that continues the line.
++function leavesInputUnfinished(text, posix) {
++  const escape = posix ? '\\' : '`';
+   let quote = '';
+   let code = '';
++  // the words of the here-documents opened on this line, whose bodies start with the next one
++  let heredocs = [];
+   for (let index = 0; index < text.length; index += 1) {
+     const char = text[index];
+-    const hereString = quote === '' && char === '@' ? HERE_STRING_OPENER.exec(text.slice(index)) : null;
+-    if (hereString) {
++    HEREDOC_OPENER.lastIndex = index;
++    const heredoc = posix && quote === '' && char === '<' ? HEREDOC_OPENER.exec(text) : null;
++    const hereString = !posix && quote === '' && char === '@' ? HERE_STRING_OPENER.exec(text.slice(index)) : null;
++    if (heredoc) {
++      heredocs.push(heredoc[2]);
++      code += 'x';
++      index = HEREDOC_OPENER.lastIndex - 1;
++    } else if (quote === '' && char === '\n' && heredocs.length > 0) {
++      for (const word of heredocs) {
++        const close = new RegExp(`\n\\t*${word}(?=\n)`, 'g');
++        close.lastIndex = index;
++        if (!close.exec(text)) return true;
++        index = close.lastIndex;
++      }
++      heredocs = [];
++    } else if (hereString) {
+       // one literal block up to the line that starts with '@ or "@: quotes inside it open nothing
+       const closing = text.indexOf(`\n${hereString[1]}@`, index + 2);
+       if (closing === -1) return true;
+       index = closing + 2;
+       code += '""';
+-    } else if (quote === '' && text.startsWith('<#', index)) {
++    } else if (!posix && quote === '' && text.startsWith('<#', index)) {
+       const closing = text.indexOf('#>', index + 2);
+       if (closing === -1) return true;
+       index = closing + 1;
+     } else if (quote === '' && char === '#' && /^$|[\s;&|(){}]/.test(text.charAt(index - 1))) {
+       while (index + 1 < text.length && text[index + 1] !== '\n') index += 1;
+-    } else if (quote !== "'" && char === '`') {
++    } else if (quote !== "'" && char === escape) {
++      // bash joins the next line to one that ends in a backslash
++      if (posix && text[index + 1] === '\n' && index + 2 === text.length) return true;
+       code += text.slice(index, index + 2);
+       index += 1;
+     } else {
+-      if (quote === '' && (char === "'" || char === '"')) quote = char;
++      if (quote === '' && (char === "'" || char === '"' || (posix && char === '`'))) quote = char;
+       else if (quote === char) quote = '';
+       code += char;
+     }
+   }
+-  return quote !== '' || UNFINISHED_END.test(code);
++  return quote !== '' || heredocs.length > 0 || (posix ? POSIX_UNFINISHED_END : UNFINISHED_END).test(code);
+ }
+ 
+ const isListCommand = toolInput => Boolean(toolInput) && typeof toolInput === 'object' && Array.isArray(toolInput.command ?? toolInput.cmd);
+@@ -364,7 +394,7 @@ export function askAnswer(command, reason, prefixes) {
+   const spelling = asks.caseOnlyMatch(command, prefixes);
+   const caseHint = spelling ? ` (Codex compares the exact letters: write \`${spelling}\`)` : '';
+   const hasNoRule = !spelling && prefixes.length > 0 && asks.scriptCommands(command) && !asks.startsLikeRule(command, prefixes);
+-  const hint = hasNoRule ? NO_RULE_HINT : ASK_HINT;
++  const hint = hasNoRule ? NO_RULE_HINT : askHint();
+   return deny(`hook pre-bash: ${reason}${caseHint}. ${hint}.`);
+ }
+ 
+@@ -380,8 +410,8 @@ const TTY_SHELL_REFUSAL = 'hook codex-adapter: a tty call takes later input (wri
+   + 'so it was not run. Use: run the command without tty, each command as its own call';
+ const PARTIAL_LINE_REFUSAL = 'hook codex-adapter: this input does not end with a line break, so the line it starts could not be '
+   + 'checked whole, and it was not sent. Use: send whole lines, each ending with a line break';
+-const UNFINISHED_INPUT_REFUSAL = 'hook codex-adapter: PowerShell would read on after this input (an open quote or here-string, or a '
+-  + 'line that ends with a backtick, pipe or bracket), so the next input would be joined to it unchecked, and it was not sent. '
++const UNFINISHED_INPUT_REFUSAL = 'hook codex-adapter: the shell would read on after this input (an open quote or here-string, or a '
++  + 'line that ends with a backtick, backslash, pipe or bracket), so the next input would be joined to it unchecked, and it was not sent. '
+   + 'Use: send each command whole in one call';
+ const UNCHECKABLE_INPUT_REFUSAL = 'hook codex-adapter: this input holds a control key (Ctrl-C, Tab, Escape ...), so the text the '
+   + 'shell would run is unknown and it was not sent. Use: plain text and line breaks only';
+@@ -395,6 +425,8 @@ const CODE_TOOL_REFUSAL = 'hook codex-adapter: this tool runs code that no guard
+   + 'tool for commands and apply_patch for edits';
+ const OTHER_SHELL_REFUSAL = 'hook codex-adapter: this call names a shell other than PowerShell, and the guards read every '
+   + 'command as PowerShell, so it was not run. Use: leave out the shell field (Codex then runs PowerShell)';
++const OTHER_POSIX_SHELL_REFUSAL = 'hook codex-adapter: this call names a shell other than bash, sh or zsh, and the guards read '
++  + 'every command as bash here, so it was not run. Use: leave out the shell field (Codex then runs your default shell)';
+ const SHELL_PATCH_NOT_INLINE = 'hook codex-adapter: this command runs apply_patch with a patch that is not written out in the '
+   + 'command, so the files it changes cannot be checked, and it was not run. Use: the apply_patch tool; the whole patch text '
+   + '("*** Begin Patch" ... "*** End Patch") inline after apply_patch is checked too, but a shell patch gets no lint or '
+@@ -537,20 +569,22 @@ function patchesFromOtherFolder(command, patchText) {
+   return patch.parsePatch(patchText).some(file => [file.filePath, ...file.moveTargets].some(name => !isFixedPath(name)));
+ }
+ 
+-// Codex cannot ask about a patch, so a patch that deletes a file is refused: Remove-Item as a plain command makes it ask
+-// where a prompt rule covers that command (a path with spaces, quotes or other characters has no such form).
++// Codex cannot ask about a patch, so a patch that deletes a file is refused: Remove-Item (off Windows rm) as a plain
++// command makes it ask where a prompt rule covers that command (a path with spaces, quotes or other characters has no
++// such form).
+ function patchDeletion(patchText, directory) {
+   const deleted = patchText === null ? [] : patch.parsePatch(patchText).filter(file => file.action === 'Delete');
+   if (deleted.length === 0) return null;
+   const targets = deleted.map(file => path.resolve(directory, file.filePath).replace(/\\/g, '/'));
+   const target = targets.join(', ');
+-  const command = `Remove-Item ${targets[0]}`;
++  const remover = onPosix() ? 'rm' : 'Remove-Item';
++  const command = `${remover} ${targets[0]}`;
+   // the path must stay one word: a path with a space would split into two files to delete
+   const commands = asks.scriptCommands(command);
+   const isOneWord = commands !== null && commands.length === 1 && commands[0].length === 2;
+-  // one Remove-Item form names one file, so several deleted files go through the chat
++  // one Remove-Item or rm form names one file, so several deleted files go through the chat
+   const prefixes = asks.installedPrefixes(RULES_ROOT);
+-  let use = 'ask the user in chat to delete it (no plain Remove-Item form of this path reaches Codex\'s prompt)';
++  let use = `ask the user in chat to delete it (no plain ${remover} form of this path reaches Codex's prompt)`;
+   if (prefixes === null) use = `ask the user in chat to delete it (${RULES_FILE_NAME} is missing: install.ps1 -Clients codex writes it again)`;
+   else if (isOneWord && targets.length === 1 && asks.isCovered(command, prefixes)) use = `run \`${command}\` as a plain command so Codex asks the user`;
+   return deny(`hook pre-edit-write: deleting ${target} needs the user's confirmation, and Codex cannot ask about a patch, so `
+@@ -634,12 +668,15 @@ function checkShell(payload, guardBase, { reuseAllowed = false } = {}) {
+   const finish = answer => ({ early: true, answer });
+   if (command === null) return finish(deny(isStdin && typeof stdinTextOf(payload.tool_input) !== 'string' ? UNREADABLE_STDIN : UNCHECKABLE_INPUT_REFUSAL));
+   if (!isStdin && payload.tool_input && payload.tool_input.tty === true) return finish(deny(TTY_SHELL_REFUSAL));
+-  if (!isStdin && !runsPowerShell(payload.tool_input)) return finish(deny(OTHER_SHELL_REFUSAL));
++  const posix = onPosix();
++  if (!isStdin && !runsShellOf(payload.tool_input, posix ? POSIX_SHELL_NAMES : POWERSHELL_NAMES)) {
++    return finish(deny(posix ? OTHER_POSIX_SHELL_REFUSAL : OTHER_SHELL_REFUSAL));
++  }
+   // no input at all: the field may have another name now, so what runs is unknown
+   const isMissing = payload.tool_input === undefined || payload.tool_input === null;
+   if (command.trim() === '') return finish(isMissing || (hasInput(payload.tool_input) && !isStdin) ? deny(UNREADABLE_SHELL) : null);
+   if (isStdin && !command.endsWith('\n')) return finish(deny(PARTIAL_LINE_REFUSAL));
+-  if (isStdin && leavesInputUnfinished(command)) return finish(deny(UNFINISHED_INPUT_REFUSAL));
++  if (isStdin && leavesInputUnfinished(command, posix)) return finish(deny(UNFINISHED_INPUT_REFUSAL));
+   const directory = shellDirectory(payload.tool_input, payload.cwd);
+   const fingerprint = shellCallFingerprint(isStdin, command, directory, payload);
+   if (reuseAllowed && wasAllowedByPreTool(payload.session_id, fingerprint)) {
+@@ -652,9 +689,11 @@ function checkShell(payload, guardBase, { reuseAllowed = false } = {}) {
+   const base = { ...guardBase, cwd: directory };
+   const patchRefusal = checkShellPatch(command, base, directory);
+   if (patchRefusal) return finish(patchRefusal);
+-  const bareInterpreter = interpreters.bareInterpreterOf(shellPatchCalls(command) > 0 ? command.replace(PATCH_BODY, '') : command);
++  // bash drops a backslash before a line break and joins the word around it
++  const joined = posix ? command.replace(/\\\n/g, '') : command;
++  const bareInterpreter = interpreters.bareInterpreterOf(shellPatchCalls(joined) > 0 ? joined.replace(PATCH_BODY, '') : joined);
+   if (bareInterpreter) return finish(deny(interactiveRefusal(bareInterpreter)));
+-  const shellPayload = { ...base, tool_name: 'PowerShell', tool_input: { command } };
++  const shellPayload = { ...base, tool_name: posix ? 'Bash' : 'PowerShell', tool_input: { command } };
+   const verdict = verdictOf(runGuard('pre-bash.js', [], shellPayload, directory), 'pre-bash.js');
+   // an edit written through the shell is still an edit (the permission hook keeps plan mode read-only)
+   const runsPatch = shellPatchCalls(command) > 0 || patch.patchTextOf(command) !== null;
+@@ -733,7 +772,7 @@ function preRead(payload, base) {
+   const verdict = verdictOf(runGuard('pre-read.js', [], readPayload, payload.cwd), 'pre-read.js');
+   if (verdict.kind === 'allow') return null;
+   // the command of an MCP tool: Codex's prompt rules cover its own shell tool only
+-  return deny(verdict.kind === 'ask' ? `hook pre-bash: ${verdict.reason}. ${ASK_HINT}.` : verdict.reason);
++  return deny(verdict.kind === 'ask' ? `hook pre-bash: ${verdict.reason}. ${askHint()}.` : verdict.reason);
+ }
+ 
+ // True for Codex's own file tools called with no input at all: the field may have another name now.
+diff --git a/clients/copilot/files/hooks/copilot-adapter.mjs b/clients/copilot/files/hooks/copilot-adapter.mjs
+index ceff689..ef66ae0 100644
+--- a/clients/copilot/files/hooks/copilot-adapter.mjs
++++ b/clients/copilot/files/hooks/copilot-adapter.mjs
+@@ -95,9 +95,11 @@ const OUT_OF_TIME = 'the hook event\'s time ran out';
+ const DEFAULT_MODE = 'default';
+ const EVENTS_TAIL_BYTES = 2 * 1024 * 1024;
+ const MAX_TRANSCRIPT_ENTRIES = 200;
+-export const ASK_HINT = 'Copilot cannot show this hook\'s question, so the command was not run. Use: ask the user in chat; '
+-  + 'after a yes the user runs it at the Copilot prompt as ! <command> (it runs in PowerShell; a lone $ and Enter opens '
+-  + 'cmd.exe, where pwsh comes first), then go on';
++const ASK_STEPS = 'Copilot cannot show this hook\'s question, so the command was not run. Use: ask the user in chat; '
++  + 'after a yes the user runs it at the Copilot prompt as ! <command>';
++export const ASK_HINT = `${ASK_STEPS} (it runs in PowerShell; a lone $ and Enter opens cmd.exe, where pwsh comes first), then go on`;
++// a repo's launcher off Windows sets it (tools/repo-launcher): Copilot's shell there is bash
++const onPosix = () => process.env.AGENT_SHELL_DIALECT === 'posix';
+ // Copilot's tool names (PascalCase events map some of them to Claude's names); compared in lower case.
+ const SHELL_TOOL = /^(write_)?(bash|powershell|pwsh|shell)$/;
+ // Copilot 1.0.62 and later has no tool that types into a running shell, but write_* stays in its tool names: a write_*
+@@ -310,7 +312,7 @@ export function guardFailureOf(scriptName, result) {
+ export function refusalOf(result) {
+   const answer = runner.guardAnswer(result);
+   if (answer.kind === 'deny') return answer.reason;
+-  if (answer.kind === 'ask') return `hook pre-bash: ${answer.reason}. ${ASK_HINT}.`;
++  if (answer.kind === 'ask') return `hook pre-bash: ${answer.reason}. ${onPosix() ? `${ASK_STEPS}, then go on` : ASK_HINT}.`;
+   return null;
+ }
+ 
+@@ -329,11 +331,12 @@ function patchDeletion(toolInput, directory) {
+   const deleted = patch.parsePatch(patchText).filter(file => file.action === 'Delete');
+   if (deleted.length === 0) return null;
+   const targets = deleted.map(file => resolveFrom(directory, file.filePath));
+-  // PowerShell's literal form: '' is an apostrophe, curly ones included
+-  const quoted = targets.map(target => `'${target.replace(/['\u2018-\u201b]/g, '$&$&')}'`).join(',');
++  // the literal form of each shell: PowerShell writes an apostrophe (curly ones included) twice, bash closes the quote
++  const command = onPosix() ? `rm -- ${targets.map(target => `'${target.replaceAll("'", "'\\''")}'`).join(' ')}`
++    : `Remove-Item -LiteralPath ${targets.map(target => `'${target.replace(/['\u2018-\u201b]/g, '$&$&')}'`).join(',')}`;
+   return `hook pre-edit-write: deleting ${targets.join(', ')} needs the user's confirmation, and Copilot cannot ask about a `
+     + 'patch, so no file of this patch was changed. Use: ask the user in chat; after a yes the user runs '
+-    + `! Remove-Item -LiteralPath ${quoted} at the Copilot prompt; send the other changes as a patch without Delete File lines`;
++    + `! ${command} at the Copilot prompt; send the other changes as a patch without Delete File lines`;
+ }
+ 
+ // runSweep = false: pre-tool claims the quick sweep for every shell call; permission-request does not repeat it
+@@ -347,7 +350,9 @@ function preShell(payload, base, runSweep) {
+   // mode "async" keeps the shell running after the call returns: pre-bash judges it as a background run
+   const toolInput = payload.tool_input;
+   const runsAsync = Boolean(toolInput) && typeof toolInput === 'object' && toolInput.mode === 'async';
+-  const shellPayload = { ...base, tool_name: 'PowerShell', tool_input: runsAsync ? { command, run_in_background: true } : { command } };
++  // pre-bash reads the command in the shell of the tool; on the PC every shell tool is PowerShell
++  const toolName = onPosix() && !/(?:powershell|pwsh)$/i.test(payload.tool_name) ? 'Bash' : 'PowerShell';
++  const shellPayload = { ...base, tool_name: toolName, tool_input: runsAsync ? { command, run_in_background: true } : { command } };
+   const refusal = guardVerdict('pre-bash.js', shellPayload, payload.cwd);
+   if (refusal) return deny(refusal);
+   // one file create or stat here; only the call that claims the interval's run starts sweep.js --orphans, detached
+diff --git a/core/hooks/cc/pre-bash.js b/core/hooks/cc/pre-bash.js
+index e9aa3a2..392746c 100644
+--- a/core/hooks/cc/pre-bash.js
++++ b/core/hooks/cc/pre-bash.js
+@@ -15346,9 +15346,11 @@ function checkGuardSwitches(command) {
+ }
+ 
+ // The shell the command is written for: client.json shellDialect, where 'tool-name' means PowerShell for the
+-// PowerShell tool and a POSIX shell (Git Bash) for any other.
++// PowerShell tool and a POSIX shell (Git Bash) for any other. A repo's launcher off Windows sets AGENT_SHELL_DIALECT to
++// posix: a client with a fixed shellDialect runs bash there, so the tool name tells, as for 'tool-name'.
+ function inputDialect(toolName) {
+-  if (lib.client.shellDialect === 'powershell' || lib.client.shellDialect === 'posix') return lib.client.shellDialect;
++  const fixed = lib.client.shellDialect;
++  if (process.env.AGENT_SHELL_DIALECT !== 'posix' && (fixed === 'powershell' || fixed === 'posix')) return fixed;
+   return toolName === 'PowerShell' ? 'powershell' : 'posix';
+ }
+ 
+diff --git a/tests/codex/adapter.test.mjs b/tests/codex/adapter.test.mjs
+index b57d813..0775ef0 100644
+--- a/tests/codex/adapter.test.mjs
++++ b/tests/codex/adapter.test.mjs
+@@ -661,6 +661,20 @@ test('pre-tool refuses a shell call that names a shell other than PowerShell', (
+   assertAllowed(preTool('exec_command', { cmd: 'git status', shell: 'pwsh' }));
+ });
+ 
++test('where a repo launcher says the machine runs bash, a call is read as bash and only bash, sh and zsh are taken', () => {
++  process.env.AGENT_SHELL_DIALECT = 'posix';
++  try {
++    for (const shell of [undefined, 'bash', '/bin/sh', 'zsh']) assertAllowed(preTool('exec_command', { cmd: 'git status', shell }));
++    assertDenied(preTool('exec_command', { cmd: 'git status', shell: 'pwsh' }), 'shell other than bash, sh or zsh');
++    assertDenied(preTool('Bash', { command: 'git \\\n push origin main' }), 'git push');
++    for (const chars of ['git status \\\n', 'cat <<EOF\n', "echo 'a\n"]) assertDenied(preTool('write_stdin', { session_id: 1, chars }), 'would read on');
++    for (const chars of ['echo `date`\n', "cat <<'EOF'\nit's\nEOF\n", 'cat <<< x\n']) assertAllowed(preTool('write_stdin', { session_id: 1, chars }));
++    assertDenied(preTool('apply_patch', { command: '*** Begin Patch\n*** Delete File: old.txt\n*** End Patch\n' }), '`rm ');
++  } finally {
++    delete process.env.AGENT_SHELL_DIALECT;
++  }
++});
++
+ test('pre-tool refuses a call without a tool name or input and js_repl, and checks every other tool\'s input as paths', () => {
+   assertDenied(runAdapter('pre-tool', { hook_event_name: 'PreToolUse', cwd: PROJECT_DIR, tool_input: { command: 'git push' } }), 'no tool name');
+   assertDenied(runAdapter('pre-tool', null, { rawInput: '' }), 'no tool name');
+diff --git a/tests/copilot/adapter.test.mjs b/tests/copilot/adapter.test.mjs
+index 39eff9a..452d12a 100644
+--- a/tests/copilot/adapter.test.mjs
++++ b/tests/copilot/adapter.test.mjs
+@@ -422,6 +422,17 @@ test('pre-tool refuses a patch that deletes a file as it refuses rm: a deny with
+   assertDenied(preTool('apply_patch', { input: patch }), 'Remove-Item -LiteralPath ');
+ });
+ 
++test('where a repo launcher says the machine runs bash, the shell tool is read as bash and the hints name its commands', () => {
++  process.env.AGENT_SHELL_DIALECT = 'posix';
++  try {
++    assertDenied(preTool('Bash', { command: 'git \\\n push origin main' }), 'git push');
++    assertDenied(preTool('bash', { command: 'git push' }), '! <command>, then go on');
++    assertDenied(preTool('Edit', '*** Begin Patch\n*** Delete File: old.txt\n*** End Patch\n'), `! rm -- '${path.join(PROJECT_DIR, 'old.txt')}'`);
++  } finally {
++    delete process.env.AGENT_SHELL_DIALECT;
++  }
++});
++
+ test('pre-tool passes a pre-bash block on as a deny with its replacement', () => {
+   assertDenied(preTool('Bash', { command: 'Get-ChildItem -Recurse' }), 'Use: fd');
+ });
+diff --git a/tests/tools/repo-clients.test.mjs b/tests/tools/repo-clients.test.mjs
+index 8751993..3f49a1e 100644
+--- a/tests/tools/repo-clients.test.mjs
++++ b/tests/tools/repo-clients.test.mjs
+@@ -142,6 +142,26 @@ for (const shell of ['bash', 'powershell']) {
+   });
+ }
+ 
++const POSIX_ONLY = process.platform === 'win32' && 'the launcher names a bash machine only off Windows';
++
++test('off Windows the guards of Copilot and Codex read bash: a broken line or a file name in a variable hides nothing', { skip: POSIX_ONLY }, () => {
++  const repo = makeRepo({ packs: ['core'], clients: ['copilot', 'codex'] });
++  repo.install();
++  const clients = {
++    copilot: { line: copilotLine(repo, 'PreToolUse', 'bash'), decisionOf: answer => answer.permissionDecision },
++    codex: { line: codexLine(repo, 'PreToolUse'), decisionOf: answer => answer.hookSpecificOutput.permissionDecision },
++  };
++  const hidden = [`cat \\\n ${SECRET_FILE}`, `f=${SECRET_FILE}; cat $f`, 'git \\\n push origin main', 'git reset \\\n --hard'];
++  for (const [client, { line, decisionOf }] of Object.entries(clients)) {
++    const run = command => runLine(repo, 'bash', line, { ...SHELL_CALL(command), permission_mode: 'default' });
++    for (const command of hidden) {
++      const { stdout } = run(command);
++      assert.equal(stdout && decisionOf(JSON.parse(stdout)), 'deny', `${client}: ${command}`);
++    }
++    assert.equal(run('git status \\\n --short').stdout, '', client);
++  }
++});
++
+ test('Codex: the hook lines work from a subfolder; what its rules prompt for is left to them', () => {
+   const repo = makeRepo({ packs: ['core'], clients: ['codex'] });
+   repo.install();
+diff --git a/tools/repo-launcher/launch.cjs b/tools/repo-launcher/launch.cjs
+index 14ba1f0..5ef04d6 100644
+--- a/tools/repo-launcher/launch.cjs
++++ b/tools/repo-launcher/launch.cjs
+@@ -54,8 +54,10 @@ function main(event) {
+   } catch (error) {
+     failure = error.message;
+   }
+-  // the guards find the repo's own command rules here (Codex)
+-  const environment = { ...process.env, TAILOR_AGENTS_REPO_CONFIG: path.dirname(__dirname) };
++  // The guards find the repo's own command rules here (Codex). Off Windows Copilot and Codex run bash, so the guards read
++  // the commands as bash there (client.json shellDialect names what they run on the owner's PC).
++  const environment = { ...process.env, TAILOR_AGENTS_REPO_CONFIG: path.dirname(__dirname),
++    AGENT_SHELL_DIALECT: process.platform === 'win32' ? '' : 'posix' };
+   const result = spawnSync(process.execPath, [adapter, event], { input: fs.readFileSync(0), env: environment, encoding: 'utf8' });
+   if (result.status === 0) {
+     process.stdout.write(result.stdout);
+
+From 7ea5824b19fb45fdc11c296a554e5a766ceba0eb Mon Sep 17 00:00:00 2001
+From: s070s <23123850+s070s@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 15:43:09 +0000
+Subject: [PATCH 2/5] guard: a $( ), backtick or here-string that an echo,
+ Write-Host or lone string prints is judged for credentials like a value named
+ there
+
+---
+ .agents/project/DESIGN.md      |  2 +-
+ core/hooks/cc/pre-bash.js      | 73 +++++++++++++++++++++++++++++-----
+ tests/core/pre-bash.cases.json | 41 +++++++++++++++++++
+ 3 files changed, 105 insertions(+), 11 deletions(-)
+
+diff --git a/.agents/project/DESIGN.md b/.agents/project/DESIGN.md
+index 9cc7b34..e81261a 100644
+--- a/.agents/project/DESIGN.md
++++ b/.agents/project/DESIGN.md
+@@ -36,7 +36,7 @@ Approved plan: `~/.claude/plans/i-want-to-make-dreamy-pearl.md` on the owner's P
+ - Reverse-engineering targets copied and added in one command (`recordCopiedFiles` in `pre-bash.js`, `copiedFilesOfAdd` in `re-artifacts.js`): git cannot list a file that is not there yet, so the target of an earlier `cp`, `mv`, `Copy-Item` or `Move-Item` counts among the files of the `git add`. Accepted gaps: a copied folder, sources named by a pattern or a variable, and other writers (`curl -o`, `tar`) followed by an add of the folder; the commit after it is refused.
+ - Installed guards reached without naming them (`pre-bash.js`): a program that writes into the folder it runs in (`FOLDER_WRITERS`: tar x, unzip, 7z x, patch, cpio -i, git commands that change the work tree, curl -O, wget, gh release or run download) and a relative path in interpreter code are judged in the followed `cd` folder, and after `;`, a newline, `||` or a subshell in every folder the line went to. A download is judged by the file name of its address; a name that holds a variable is refused in a guard folder only. The code may come from an argument, a heredoc or a literal text in a pipe; the words of a shell command it runs count too, and a glob or template stands for the folder its text begins with. A PowerShell `( )` that joins a path from loop or variable values is judged by the command around it, the pipe after it and the method called on it. Only the config dir itself and the guard folders count: `cd ~ && tar xzf b.tgz` passes. The checks for other clients' folders do not read loop values.
+ - Installed guards in code and in name listings (`pre-bash.js`): code counts as writing when `WRITE_CODE` finds a write call, `open(...)` with calls in its path (up to four levels), the method form `.open('w')` and the `O_WRONLY` family of flags included; the code word is found behind the interpreter's own options and read without the option letters glued to it (`interpreterCode`). A path built with `.joinpath(...)` and a mode held in a variable are not seen. `rg -l`, `rg --files`, `grep -l`, `git ls-files`, `git grep -l` and `git ... --name-only` print names as `fd` does: a pipe may hand them only to readers, a bare `$( )`, a variable or a loop not at all; `git -C <config dir>` counts as the config dir whatever path follows. The pattern of `git grep` is text. `git status` marks its names and stays a reader, `rg -c` prints counts.
+-- Credentials printed without a file (`checkCredentialOutput` in `pre-bash.js`): `env`, `printenv`, `set`, `export -p`, `Get-ChildItem env:`, `$env:<secret name>`, the registry's Environment key, `gh auth token`, `git credential fill` code that prints the whole environment and the commands of other programs in `CREDENTIAL_OUTPUTS` (`docker compose config`, `kubectl get secret -o yaml`, `terraform output -json`, `gcloud auth print-access-token`) are refused, unless the pipe behind them leaves only names or lines without a credential, or the text goes to a program, a variable or a `$( )`. Accepted gaps: a variable whose name does not say that it holds a secret, and code that builds the name or keeps the environment in a variable first.
++- Credentials printed without a file (`checkCredentialOutput` in `pre-bash.js`): `env`, `printenv`, `set`, `export -p`, `Get-ChildItem env:`, `$env:<secret name>`, the registry's Environment key, `gh auth token`, `git credential fill` code that prints the whole environment and the commands of other programs in `CREDENTIAL_OUTPUTS` (`docker compose config`, `kubectl get secret -o yaml`, `terraform output -json`, `gcloud auth print-access-token`) are refused, unless the pipe behind them leaves only names or lines without a credential, or the text goes to a program, a variable or a `$( )`. A `$( )`, a backtick or a ( ) that an `echo`, `printf`, `Write-Output`, `Write-Host` or a lone PowerShell string (here-strings too) takes is printed, so its inner pipe is followed and then the outer one (`echo "$(gh auth token)"` is refused, piped into `docker login` it passes). Accepted gaps: a variable whose name does not say that it holds a secret, and code that builds the name or keeps the environment in a variable first.
+ - Folders that hold keys (`KEY_FOLDERS` in `secrets.js`, `checkKeyFoldersCopied` in `pre-bash.js`): `~/.ssh`, `~/.aws`, `~/.kube` and the like, or a folder above one, are not copied, packed or sent (`cp`, `tar`, `zip`, `rsync`, `scp`, `sftp` put, `Copy-Item`, `robocopy`, `Compress-Archive`, `cpSync('...')`); single files without secrets pass. Accepted gaps: `mv`, `shutil.copytree`, an `sftp -b` file and a `lcd` before a put.
+ - The folder a relative write lands in (`recordSettledFolder` in `pre-bash.js`): after `cd <folder>;` or a newline it is that folder only when the cd surely runs and cannot fail: the folder is on disk or made by `mkdir -p` in the line, or `|| exit` or `set -e` ends the line when it fails. A loop with a second cd, an alias, a function or a trap in the line, `pushd`, `eval` or `source` leave it unknown, and the write is refused. Reads and guards still count every folder the line went to.
+ - A script file the same command line writes and then runs (`checkWrittenScript` in `pre-bash.js`: heredoc, `echo`, `printf`, `tee`, `Set-Content`) is read before the run for what harms: refused git forms, the ask list, secret reads, installed guards, other clients' files, a dev server. How the agent itself works (`advise`: `find`, `wc`, waits, folders to search) and doubts about computed words (`"$1"`) do not count there. Accepted gap: a script written by the Write tool or an earlier call is not read when it runs.
+diff --git a/core/hooks/cc/pre-bash.js b/core/hooks/cc/pre-bash.js
+index 392746c..86a1253 100644
+--- a/core/hooks/cc/pre-bash.js
++++ b/core/hooks/cc/pre-bash.js
+@@ -2187,6 +2187,8 @@ function lex(text, dialect) {
+   let wordExpansions = [];
+   // where in the word a variable or a substitution is expanded (not inside single quotes), for expandWords
+   let wordRefs = [];
++  // PowerShell: the variables of an expanding here-string, which only the check of printed credentials reads
++  let wordHereRefs = [];
+   // an unquoted { in the word: bash may expand it as {a,b} or {a..c}
+   let wordBraces = false;
+   // where in the word each unquoted ${ and its } is, and the blanks between them: bash splits the text of ${x:-a b}
+@@ -2289,6 +2291,7 @@ function lex(text, dialect) {
+       if (wordOpenCalls > 0) token.openCalls = wordOpenCalls;
+       if (quotedFrom !== null) token.quotedFrom = quotedFrom;
+       if (wordBodies.length > 0) token.bodies = wordBodies;
++      if (wordHereRefs.length > 0) token.hereRefs = wordHereRefs;
+       tokens.push(token);
+       if (dialect === 'powershell') noteWord(token);
+     }
+@@ -2300,6 +2303,7 @@ function lex(text, dialect) {
+     wordBraces = false;
+     wordMarks = [];
+     wordBodies = [];
++    wordHereRefs = [];
+     wordMethodCall = false;
+     wordOpenCalls = 0;
+     wordStartsArray = false;
+@@ -2564,6 +2568,8 @@ function lex(text, dialect) {
+             const close = closingParen(text, scan + 1, dialect);
+             addSubstitution(text.slice(scan + 2, close));
+             scan = close;
++          } else if (text[scan] === '$' && VARIABLE_START.test(text[scan + 1] || '')) {
++            wordHereRefs.push({ offset: word.length + scan - here.bodyStart, kind: 'variable', quoted: true });
+           }
+         }
+       }
+@@ -6019,7 +6025,7 @@ function checkGuardSwitchCommands(name, args) {
+ // env, printenv, set, export -p, Get-ChildItem env:, the registry's Environment key and code that prints the whole environment;
+ // one variable or setting with a credential's name; gh auth token, git credential fill. What the pipe behind it lets through
+ // counts (followPipeline): env | grep -i proxy and env | cut -d= -f1 print none, and what only goes to a program, a variable
+-// or a $( ) is not printed.
++// or a $( ) is not printed; what an echo, a Write-Host or a lone string takes from a $( ) is.
+ // (the names the hook cannot read, as in the output of a container or a service; the environment's own come on top)
+ const CREDENTIAL_SAMPLES = ['API_KEY', 'ACCESS_TOKEN', 'CLIENT_SECRET', 'PASSWORD', 'DB_PASSWORD', 'POSTGRES_PASSWORD',
+   'MYSQL_ROOT_PASSWORD', 'REDIS_PASSWORD', 'AWS_SECRET_ACCESS_KEY', 'JWT_SECRET', 'STRIPE_SECRET_KEY'];
+@@ -6052,7 +6058,7 @@ function credentialsNamed(names) {
+ // or a variable the line sets itself.
+ function credentialsInTokens(tokens, context) {
+   const powershell = context.dialect === 'powershell';
+-  return tokens.flatMap(token => (token.refs || []).filter(ref => ref.kind !== 'substitution').map(ref => {
++  return tokens.flatMap(token => [...(token.refs || []), ...(token.hereRefs || [])].filter(ref => ref.kind !== 'substitution').map(ref => {
+     const { name, complex } = variableAt(token.value, ref.offset, context.dialect, ref.quoted) || {};
+     const variable = complex || !name ? '' : powershell ? (/^env:(\w+)$/i.exec(name) || [])[1] || '' : name;
+     // ($?, $@ and $1 hold none)
+@@ -6062,6 +6068,25 @@ function credentialsInTokens(tokens, context) {
+   }).filter(Boolean));
+ }
+ 
++// The credentials the $( ) and `...` in these tokens print into the command that holds them, and so into its output.
++const credentialsOfSubstitutions = (tokens, context) => [...new Set(tokens.flatMap(token => [
++  ...(token.bodies || []).filter(({ isBlock }) => !isBlock),
++  ...(token.refs || []).filter(ref => ref.kind === 'substitution'),
++].map(({ body }) => body)))].flatMap(body => credentialsPrintedBy(body, context));
++
++// The credentials a script prints: what its commands show after their pipes, those whose output is kept left out.
++function credentialsPrintedBy(body, context) {
++  const { dialect } = context;
++  return splitCommands(lex(body, dialect).tokens, dialect).flatMap(command => {
++    const words = command.words.map(token => token.value);
++    const start = commandStart(words, null, dialect);
++    // ([string]::IsNullOrEmpty($env:X) prints True or False)
++    if (isKeptOutput(command, words, start, context) || /^\[(?:system\.)?string\]::isnullor(?:empty|whitespace)\(/i.test(words[0] || '')) return [];
++    const name = start < words.length ? commandName(words[start]) : '';
++    return shownCredentials(command, name, words.slice(start + 1), words, start, context);
++  });
++}
++
+ function credentialsInCode(name, args, command) {
+   const own = interpreterCode(name, args);
+   const isValue = /^(?:-p|-pe|--print)$/.test(args[own.index - 1] || '') || /^--print=/.test(args[own.index] || '');
+@@ -6094,14 +6119,21 @@ function credentialsPrinted(command, name, args, words, start, context) {
+     if (read) return credentialsNamed(read[1] ? [] : [read[2]]);
+     // ([bool]$env:API_KEY prints True or False)
+     if (/^\[bool\]\s*\$(?:env:\w+|\{env:\w+\})$/i.test(words.join(' '))) return [];
+-    if (words.length === 1 && command.words[0].value.includes('$')) return credentialsInTokens(command.words, context);
++    if (words.length === 1 && command.words[0].value.includes('$')) {
++      return [...credentialsInTokens(command.words, context), ...credentialsOfSubstitutions(command.words, context)];
++    }
+     const drive = ENVIRONMENT_DRIVE_READERS.has(name) && !args.some(arg => psParameterPrefix(arg, '-name')) ? operands.map(arg => ENVIRONMENT_DRIVE.exec(arg)).filter(Boolean) : [];
+     if (drive.length > 0) return credentialsNamed(drive.map(match => match[1]));
+   }
+   if (REGISTRY_VALUE_READERS.has(name) && args.some(arg => ENVIRONMENT_REGISTRY_KEY.test(arg))) {
+     return credentialsNamed(operands.filter(arg => !ENVIRONMENT_REGISTRY_KEY.test(arg) && !/^(?:query|\/.*)$/i.test(arg)));
+   }
+-  if (SHELL_TEXT_PRODUCERS.has(name)) return credentialsInTokens((command.writtenWords || command.words).slice(1), context);
++  if (SHELL_TEXT_PRODUCERS.has(name)) {
++    const written = (command.writtenWords || command.words).slice(1);
++    // (printf -v keeps the text in a variable)
++    const handed = name === 'printf' && args[0] === '-v' ? [] : credentialsOfSubstitutions(written, context);
++    return [...credentialsInTokens(written, context), ...handed];
++  }
+   if (name === 'printenv') return credentialsNamed(operands);
+   if (name === 'set' && dialect !== 'powershell') {
+     if (args.length === 0) return credentialVariables();
+@@ -6327,22 +6359,43 @@ function afterCredentials(state, name, args, command, names) {
+   return printsNames || !showsText ? SHOWS_NOTHING : state;
+ }
+ 
+-function checkCredentialOutput(command, name, args, words, start, context) {
++// echo $(gh auth token), Write-Host (gh auth token): the ( ) or $( ) that opens for an echo or a Write-Host whose words
++// end there prints through it (words that go on after it are read with the command, as a "$( )" is)
++function isPrintedByOwner(command, context) {
++  const operators = command.beforeOperators || [];
++  const owner = command.previous;
++  if (!owner || owner.endOperators || operators.length === 0 || !operators.every(operator => GROUP_OPENERS.has(operator))) return false;
++  const words = owner.words.map(token => token.value);
++  const start = commandStart(words, null, context.dialect);
++  return SHELL_TEXT_PRODUCERS.has(commandName(words[start] || '')) && !isKeptOutput(owner, words, start, context);
++}
++
++// True when what a command prints stays with the command around it: a $( ), an argument, a condition or a variable.
++function isKeptOutput(command, words, start, context) {
+   const { dialect } = context;
+   const before = (command.previous?.words[0]?.value || '').toLowerCase();
+   const isCondition = GROUP_OPENERS.has(command.before) && POWERSHELL_CONDITION_KEYWORDS.has(before);
+-  const isKept = context.outputHandedOn || SUBSTITUTION_OPENERS.has(command.before) || isCondition
+-    || (dialect === 'powershell' && (isArgumentGroup(command) || assignsOutput(words, start, dialect)));
+-  if (isKept) return;
++  const isHandedOn = SUBSTITUTION_OPENERS.has(command.before) || (dialect === 'powershell' && isArgumentGroup(command));
++  return isCondition || (isHandedOn && !isPrintedByOwner(command, context)) || assignsOutput(words, start, dialect);
++}
++
++// The names of the credentials a command shows after the pipe behind it.
++function shownCredentials(command, name, args, words, start, context) {
++  const { dialect } = context;
+   const credentials = credentialsPrinted(command, name, args, words, start, context);
+-  if (credentials.length === 0) return;
++  if (credentials.length === 0) return [];
+   // (another program's output, whose lines the hook knows by their shapes only)
+   const indents = credentialsOfProgram(name, args).length > 0 ? outputIndents(name) : null;
+   const state = { ...SHOWS_NOTHING, form: 'credentials', places: lib.secrets.WHOLE_FILE, credentials, indents };
+   const names = new Set(['name', 'value', 'key', ...Object.keys(process.env).map(variable => variable.toLowerCase())]);
+   const shown = followPipeline(state, command, false, dialect, names);
+   const isShown = key => lib.secrets.placesHold(shown.places, { keys: [key] });
+-  if (!(shown.credentials || []).some(credential => isShown(credential) || isShown('value'))) return;
++  return (shown.credentials || []).filter(credential => isShown(credential) || isShown('value'));
++}
++
++function checkCredentialOutput(command, name, args, words, start, context) {
++  if (context.outputHandedOn || isKeptOutput(command, words, start, context)) return;
++  if (shownCredentials(command, name, args, words, start, context).length === 0) return;
+   stop('the command prints credentials into the chat', 'name what you need (printenv PATH, env | grep -i proxy), or only the names (env | cut -d= -f1, (Get-ChildItem env:).Name)');
+ }
+ 
+diff --git a/tests/core/pre-bash.cases.json b/tests/core/pre-bash.cases.json
+index e6cd171..1d99dad 100644
+--- a/tests/core/pre-bash.cases.json
++++ b/tests/core/pre-bash.cases.json
+@@ -4722,6 +4722,47 @@
+   { "tool": "PowerShell", "command": "[Environment]::GetEnvironmentVariables()", "expect": 2, "reason": "prints credentials into the chat" },
+   { "tool": "Bash", "command": "python -c \"import os; print(os.environ)\"", "expect": 2, "reason": "prints credentials into the chat" },
+   { "tool": "Bash", "command": "env > /tmp/@@TEMP_NAME@@/e.txt", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "\"$($env:GITHUB_TOKEN)\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host \"key $($env:API_KEY)\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "\"Bearer $($env:GITHUB_TOKEN)\" | Out-Host", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "\"key: $(gh auth token)\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Output \"token: $(gh auth token)\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "echo $(gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host (gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "\"$(gci env:)\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "@\"\n$env:API_KEY\n\"@", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host @\"\n$($env:API_KEY)\n\"@", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "Bash", "command": "echo \"$(printenv GITHUB_TOKEN)\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "Bash", "command": "echo \"$(gh auth token)\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "Bash", "command": "echo $(gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "Bash", "command": "echo a $(gh auth token) b", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "Bash", "command": "printf '%s\\n' \"$(gh auth token)\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "Bash", "command": "echo \"$(echo $(gh auth token))\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "Bash", "command": "echo `gh auth token`", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "Bash", "command": "echo \"$(env)\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "Bash", "command": "echo \"$(gh auth token)\" | head -c 4", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "$h = @{ Authorization = \"Bearer $($env:API_TOKEN)\" }; irm https://example.com -Headers $h", "expect": 0 },
++  { "tool": "PowerShell", "command": "\"set: $([bool]$env:API_KEY)\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "\"length $($env:API_KEY.Length)\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "\"$($null -ne $env:API_KEY)\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host \"unset: $([string]::IsNullOrEmpty($env:API_KEY))\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "$x = \"$($env:API_KEY)\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "$x = Write-Output (gh auth token)", "expect": 0 },
++  { "tool": "PowerShell", "command": "echo (gh auth token) | docker login -u x --password-stdin", "expect": 0 },
++  { "tool": "PowerShell", "command": "curl.exe -H \"Authorization: Bearer $(gh auth token)\" https://example.com", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host \"has: $(if ($env:API_KEY) {'yes'} else {'no'})\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "\"$($env:API_KEY)\" | Set-Content $env:TEMP\\@@TEMP_NAME@@\\t.txt", "expect": 0 },
++  { "tool": "PowerShell", "command": "@'\n$($env:API_KEY)\n'@", "expect": 0 },
++  { "tool": "Bash", "command": "echo \"$(gh auth token)\" | docker login -u x --password-stdin", "expect": 0 },
++  { "tool": "Bash", "command": "echo \"$(gh auth token | grep -c .)\"", "expect": 0 },
++  { "tool": "Bash", "command": "export TOKEN=\"$(gh auth token)\"", "expect": 0 },
++  { "tool": "Bash", "command": "x=$(echo \"$(gh auth token)\")", "expect": 0 },
++  { "tool": "Bash", "command": "printf -v x '%s' \"$(gh auth token)\"", "expect": 0 },
++  { "tool": "Bash", "command": "echo $(gh auth token) > /dev/null", "expect": 0 },
++  { "tool": "Bash", "command": "echo \"ok: $(test -n \"$GITHUB_TOKEN\" && echo yes)\"", "expect": 0 },
++  { "tool": "Bash", "command": "echo \"$([ -n \"$TOKEN\" ] && echo y)\"", "expect": 0 },
++  { "tool": "Bash", "command": "echo \"$(env | grep -i proxy)\"", "expect": 0 },
++  { "tool": "Bash", "command": "echo \"user: $(curl -s -H \"Authorization: Bearer $(gh auth token)\" https://example.com/user | jq -r .login)\"", "expect": 0 },
+   { "tool": "Bash", "command": "ls; echo \"exit $? $@ $1\"", "expect": 0 },
+   { "tool": "Bash", "command": "API_KEY=x; echo $API_KEY", "expect": 0 },
+   { "tool": "PowerShell", "command": "echo \"$? $_ $env:TEMP\"", "expect": 0 },
+
+From 04b68c2ee9c12bc226c17de43a2921b7b141972d Mon Sep 17 00:00:00 2001
+From: s070s <23123850+s070s@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 17:16:23 +0000
+Subject: [PATCH 3/5] guard: PowerShell passes a value it only keeps or tests
+ with $( ), and every $( ) or ( ) an echo or Write-Host takes is judged as
+ printed
+
+---
+ .agents/project/DESIGN.md      |   2 +-
+ core/hooks/cc/pre-bash.js      | 191 +++++++++++++++++++++++++++++----
+ tests/core/pre-bash.cases.json |  49 +++++++++
+ 3 files changed, 222 insertions(+), 20 deletions(-)
+
+diff --git a/.agents/project/DESIGN.md b/.agents/project/DESIGN.md
+index e81261a..ecb888b 100644
+--- a/.agents/project/DESIGN.md
++++ b/.agents/project/DESIGN.md
+@@ -36,7 +36,7 @@ Approved plan: `~/.claude/plans/i-want-to-make-dreamy-pearl.md` on the owner's P
+ - Reverse-engineering targets copied and added in one command (`recordCopiedFiles` in `pre-bash.js`, `copiedFilesOfAdd` in `re-artifacts.js`): git cannot list a file that is not there yet, so the target of an earlier `cp`, `mv`, `Copy-Item` or `Move-Item` counts among the files of the `git add`. Accepted gaps: a copied folder, sources named by a pattern or a variable, and other writers (`curl -o`, `tar`) followed by an add of the folder; the commit after it is refused.
+ - Installed guards reached without naming them (`pre-bash.js`): a program that writes into the folder it runs in (`FOLDER_WRITERS`: tar x, unzip, 7z x, patch, cpio -i, git commands that change the work tree, curl -O, wget, gh release or run download) and a relative path in interpreter code are judged in the followed `cd` folder, and after `;`, a newline, `||` or a subshell in every folder the line went to. A download is judged by the file name of its address; a name that holds a variable is refused in a guard folder only. The code may come from an argument, a heredoc or a literal text in a pipe; the words of a shell command it runs count too, and a glob or template stands for the folder its text begins with. A PowerShell `( )` that joins a path from loop or variable values is judged by the command around it, the pipe after it and the method called on it. Only the config dir itself and the guard folders count: `cd ~ && tar xzf b.tgz` passes. The checks for other clients' folders do not read loop values.
+ - Installed guards in code and in name listings (`pre-bash.js`): code counts as writing when `WRITE_CODE` finds a write call, `open(...)` with calls in its path (up to four levels), the method form `.open('w')` and the `O_WRONLY` family of flags included; the code word is found behind the interpreter's own options and read without the option letters glued to it (`interpreterCode`). A path built with `.joinpath(...)` and a mode held in a variable are not seen. `rg -l`, `rg --files`, `grep -l`, `git ls-files`, `git grep -l` and `git ... --name-only` print names as `fd` does: a pipe may hand them only to readers, a bare `$( )`, a variable or a loop not at all; `git -C <config dir>` counts as the config dir whatever path follows. The pattern of `git grep` is text. `git status` marks its names and stays a reader, `rg -c` prints counts.
+-- Credentials printed without a file (`checkCredentialOutput` in `pre-bash.js`): `env`, `printenv`, `set`, `export -p`, `Get-ChildItem env:`, `$env:<secret name>`, the registry's Environment key, `gh auth token`, `git credential fill` code that prints the whole environment and the commands of other programs in `CREDENTIAL_OUTPUTS` (`docker compose config`, `kubectl get secret -o yaml`, `terraform output -json`, `gcloud auth print-access-token`) are refused, unless the pipe behind them leaves only names or lines without a credential, or the text goes to a program, a variable or a `$( )`. A `$( )`, a backtick or a ( ) that an `echo`, `printf`, `Write-Output`, `Write-Host` or a lone PowerShell string (here-strings too) takes is printed, so its inner pipe is followed and then the outer one (`echo "$(gh auth token)"` is refused, piped into `docker login` it passes). Accepted gaps: a variable whose name does not say that it holds a secret, and code that builds the name or keeps the environment in a variable first.
++- Credentials printed without a file (`checkCredentialOutput` in `pre-bash.js`): `env`, `printenv`, `set`, `export -p`, `Get-ChildItem env:`, `$env:<secret name>`, the registry's Environment key, `gh auth token`, `git credential fill` code that prints the whole environment and the commands of other programs in `CREDENTIAL_OUTPUTS` (`docker compose config`, `kubectl get secret -o yaml`, `terraform output -json`, `gcloud auth print-access-token`) are refused, unless the pipe behind them leaves only names or lines without a credential, or the text goes to a program, a variable or a `$( )`. A `$( )`, a backtick or a ( ) that an `echo`, `printf`, `Write-Output`, `Write-Host` or a lone PowerShell string (here-strings too) takes is printed, so its inner pipe is followed and then the outer one (`echo "$(gh auth token)"` is refused, piped into `docker login` it passes). In PowerShell a lone `$( )` or string counts only where it is the statement's own output: a value that is assigned, that a method takes (not `[Console]::Write`), that `[void]` drops or that is an element of a list or `@{ }` which a variable keeps or a command takes is kept. What shows only True, False or a number passes (`!$env:X`, `($env:X) -ne $null`, `"$env:X".Length`, `[string]::IsNullOrEmpty`). Accepted gaps: a variable whose name does not say that it holds a secret, and code that builds the name or keeps the environment in a variable first.
+ - Folders that hold keys (`KEY_FOLDERS` in `secrets.js`, `checkKeyFoldersCopied` in `pre-bash.js`): `~/.ssh`, `~/.aws`, `~/.kube` and the like, or a folder above one, are not copied, packed or sent (`cp`, `tar`, `zip`, `rsync`, `scp`, `sftp` put, `Copy-Item`, `robocopy`, `Compress-Archive`, `cpSync('...')`); single files without secrets pass. Accepted gaps: `mv`, `shutil.copytree`, an `sftp -b` file and a `lcd` before a put.
+ - The folder a relative write lands in (`recordSettledFolder` in `pre-bash.js`): after `cd <folder>;` or a newline it is that folder only when the cd surely runs and cannot fail: the folder is on disk or made by `mkdir -p` in the line, or `|| exit` or `set -e` ends the line when it fails. A loop with a second cd, an alias, a function or a trap in the line, `pushd`, `eval` or `source` leave it unknown, and the write is refused. Reads and guards still count every folder the line went to.
+ - A script file the same command line writes and then runs (`checkWrittenScript` in `pre-bash.js`: heredoc, `echo`, `printf`, `tee`, `Set-Content`) is read before the run for what harms: refused git forms, the ask list, secret reads, installed guards, other clients' files, a dev server. How the agent itself works (`advise`: `find`, `wc`, waits, folders to search) and doubts about computed words (`"$1"`) do not count there. Accepted gap: a script written by the Write tool or an earlier call is not read when it runs.
+diff --git a/core/hooks/cc/pre-bash.js b/core/hooks/cc/pre-bash.js
+index 86a1253..f901c86 100644
+--- a/core/hooks/cc/pre-bash.js
++++ b/core/hooks/cc/pre-bash.js
+@@ -2199,8 +2199,12 @@ function lex(text, dialect) {
+   let wordOpenCalls = 0;
+   // bash: the word is the first one of an array, files=(a
+   let wordStartsArray = false;
+-  // PowerShell: where the first quote of the word opens ([string]'a.txt': the type is outside it, see castOf)
++  // PowerShell: where the first quote of the word opens ([string]'a.txt': the type is outside it, see castOf), where its
++  // first here-string opens, and where its last quote or here-string closes ("$x".Length), for the check of printed
++  // credentials
+   let quotedFrom = null;
++  let hereFrom = null;
++  let quotedTo = null;
+   let parenKind = null;
+   let quote = null;
+   let ansiQuote = false;
+@@ -2290,6 +2294,8 @@ function lex(text, dialect) {
+       // how many ( glued in it wait for their ) after it (WORD_PAREN)
+       if (wordOpenCalls > 0) token.openCalls = wordOpenCalls;
+       if (quotedFrom !== null) token.quotedFrom = quotedFrom;
++      if (hereFrom !== null) token.hereFrom = hereFrom;
++      if (quotedTo !== null) token.quotedTo = quotedTo;
+       if (wordBodies.length > 0) token.bodies = wordBodies;
+       if (wordHereRefs.length > 0) token.hereRefs = wordHereRefs;
+       tokens.push(token);
+@@ -2308,6 +2314,8 @@ function lex(text, dialect) {
+     wordOpenCalls = 0;
+     wordStartsArray = false;
+     quotedFrom = null;
++    hereFrom = null;
++    quotedTo = null;
+     wordCommas = [];
+     wordNesting = 0;
+   };
+@@ -2488,6 +2496,7 @@ function lex(text, dialect) {
+         }
+         quote = null;
+         ansiQuote = false;
++        quotedTo = word.length;
+       } else if (ansiQuote && char === '\\' && next !== undefined) {
+         const decoded = decodeAnsiEscape(text, index);
+         word += decoded.text;
+@@ -2573,7 +2582,9 @@ function lex(text, dialect) {
+           }
+         }
+       }
++      hereFrom ??= word.length;
+       word += text.slice(here.bodyStart, here.bodyEnd).replace(/\r?\n$/, '');
++      quotedTo = word.length;
+       inWord = true;
+       wordQuoted = true;
+       masked += text.slice(index + 1, here.end).replace(/[^\n]/g, ' ');
+@@ -6077,13 +6088,15 @@ const credentialsOfSubstitutions = (tokens, context) => [...new Set(tokens.flatM
+ // The credentials a script prints: what its commands show after their pipes, those whose output is kept left out.
+ function credentialsPrintedBy(body, context) {
+   const { dialect } = context;
++  // (the words of its commands stand at positions of the body)
++  const own = { ...context, text: body };
+   return splitCommands(lex(body, dialect).tokens, dialect).flatMap(command => {
+     const words = command.words.map(token => token.value);
+     const start = commandStart(words, null, dialect);
+-    // ([string]::IsNullOrEmpty($env:X) prints True or False)
+-    if (isKeptOutput(command, words, start, context) || /^\[(?:system\.)?string\]::isnullor(?:empty|whitespace)\(/i.test(words[0] || '')) return [];
+     const name = start < words.length ? commandName(words[start]) : '';
+-    return shownCredentials(command, name, words.slice(start + 1), words, start, context);
++    const shown = shownCredentials(command, name, words.slice(start + 1), words, start, own);
++    const isKept = shown.length > 0 && (isKeptOutput(command, words, start, own) || (dialect === 'powershell' && showsNoValue(command, words)));
++    return isKept ? [] : shown;
+   });
+ }
+ 
+@@ -6107,7 +6120,9 @@ function followsSubstitution({ next }) {
+ function credentialsPrinted(command, name, args, words, start, context) {
+   const { dialect } = context;
+   const operands = args.filter(arg => !/^[-+]./.test(arg));
+-  if (start >= words.length) {
++  // "TOKEN=$x": a PowerShell text in quotes is no assignment in front of a command, whatever commandStart read
++  const isText = dialect === 'powershell' && words.length === 1 && quoteStart(command.words[0]) === 0;
++  if (start >= words.length && !isText) {
+     // env $(cat vars) git push: the command env runs starts with the $( )
+     if (command.after === '$(' && followsSubstitution(command)) return [];
+     // (env -i starts an empty one)
+@@ -6118,9 +6133,13 @@ function credentialsPrinted(command, name, args, words, start, context) {
+     const read = args.length === 0 ? DOTNET_ENVIRONMENT_READ.exec(words[start]) : null;
+     if (read) return credentialsNamed(read[1] ? [] : [read[2]]);
+     // ([bool]$env:API_KEY prints True or False)
+-    if (/^\[bool\]\s*\$(?:env:\w+|\{env:\w+\})$/i.test(words.join(' '))) return [];
++    if (/^!*\[bool\]\s*\$(?:env:\w+|\{env:\w+\})$/i.test(words.join(' '))) return [];
+     if (words.length === 1 && command.words[0].value.includes('$')) {
+-      return [...credentialsInTokens(command.words, context), ...credentialsOfSubstitutions(command.words, context)];
++      const [token] = command.words;
++      // a $( ) and a here-string's variables count where the statement's output is printed, not where its value is kept
++      const named = credentialsInTokens([{ ...token, hereRefs: undefined }], context);
++      const shown = [...credentialsInTokens([token], context), ...credentialsOfSubstitutions([token], context)];
++      return shown.length > named.length && (showsNoValue(command, words) || keepsValue(command, context)) ? named : shown;
+     }
+     const drive = ENVIRONMENT_DRIVE_READERS.has(name) && !args.some(arg => psParameterPrefix(arg, '-name')) ? operands.map(arg => ENVIRONMENT_DRIVE.exec(arg)).filter(Boolean) : [];
+     if (drive.length > 0) return credentialsNamed(drive.map(match => match[1]));
+@@ -6130,8 +6149,10 @@ function credentialsPrinted(command, name, args, words, start, context) {
+   }
+   if (SHELL_TEXT_PRODUCERS.has(name)) {
+     const written = (command.writtenWords || command.words).slice(1);
++    // echo $(date) $(gh auth token): a command that went on after one $( ) has its last one read with it too
++    const last = command.endOperators && command.lastGroup ? [command.lastGroup] : [];
+     // (printf -v keeps the text in a variable)
+-    const handed = name === 'printf' && args[0] === '-v' ? [] : credentialsOfSubstitutions(written, context);
++    const handed = name === 'printf' && args[0] === '-v' ? [] : credentialsOfSubstitutions([...written, ...last], context);
+     return [...credentialsInTokens(written, context), ...handed];
+   }
+   if (name === 'printenv') return credentialsNamed(operands);
+@@ -6359,24 +6380,155 @@ function afterCredentials(state, name, args, command, names) {
+   return printsNames || !showsText ? SHOWS_NOTHING : state;
+ }
+ 
+-// echo $(gh auth token), Write-Host (gh auth token): the ( ) or $( ) that opens for an echo or a Write-Host whose words
+-// end there prints through it (words that go on after it are read with the command, as a "$( )" is)
+-function isPrintedByOwner(command, context) {
++// --- What becomes of a PowerShell value: printed, or kept by the statement around it ---
++// a type in front, with one level of brackets of its own: [string[]], [Collections.Generic.List[string]]
++const POWERSHELL_TYPE = String.raw`\[(?:[^\[\]=$]|\[[^\[\]=$]*\])*\]`;
++const POWERSHELL_VARIABLE_PATH = String.raw`\$(?:[\w:]+|\{[^}]*\})(?:\.\w+|\[[^\]]*\])*`;
++// $x =, [string]$a['b'] +=, $x, $y =
++const POWERSHELL_ASSIGNED = new RegExp(String.raw`^\s*(?:${POWERSHELL_TYPE}\s*)*${POWERSHELL_VARIABLE_PATH}(?:\s*,\s*\$[\w:]+)*\s*(?:[-+*/%]|\?\?)?=`);
++// $c.Headers.Add(, [IO.File]::WriteAllText(: one word to the lexer with what the method is given
++const POWERSHELL_METHOD_ARGUMENT = new RegExp(String.raw`^(?:${POWERSHELL_TYPE})*(?:${POWERSHELL_VARIABLE_PATH}\.\w+|${POWERSHELL_TYPE}::(?:\w+\.)*\w+)(?=\()`);
++const POWERSHELL_CONSOLE_WRITE = /(?:\[(?:system\.)?console\]::(?:(?:out|error)\.)?write(?:line)?|\$host\.ui\.write\w*)$/i;
++// the command that takes a ( ): its name, or & before one (behind types: [void] & x (...))
++const POWERSHELL_TAKER = new RegExp(String.raw`^(?:${POWERSHELL_TYPE}\s*)*(?:(&)|((?:\.{1,2}[\\/])?[A-Za-z][\w.:\\/-]*))`);
++const POWERSHELL_COMPARISON = /^-[ci]?(?:eq|ne|gt|ge|lt|le|like|notlike|match|notmatch)$/i;
++const POWERSHELL_ONE_TEXT = /^(?:\$(?:env:\w+|\{env:\w+\})|\[(?:system\.)?environment\]::getenvironmentvariable\(.*)$/i;
++
++// where the first quote or here-string of a word opens; undefined for a word without one
++const quoteStart = token => token.quotedFrom ?? token.hereFrom;
++
++// The mask of the text asked for last, its quoted line breaks blanked too: a position in the text is one in the mask.
++let statementMaskCache = { text: null, masked: '' };
++function statementMask(text) {
++  if (statementMaskCache.text !== text) {
++    const { tokens, aligned } = lex(text, 'powershell');
++    const chars = aligned.split('');
++    for (const { type, quoted, start, end } of tokens) {
++      if (type !== 'word' || !quoted) continue;
++      for (let at = start; at < end; at++) if (chars[at] === '\n') chars[at] = ' ';
++    }
++    statementMaskCache = { text, masked: chars.join('') };
++  }
++  return statementMaskCache.masked;
++}
++
++// False at a line break PowerShell reads past: after a , = or | outside quotes and comments, and before a |
++function endsStatementAt(text, masked, at) {
++  let last = at - 1;
++  while (last >= 0 && /\s/.test(text[last])) last--;
++  const goesOn = last >= 0 && ',=|'.includes(text[last]) && masked[last] === text[last];
++  return !goesOn && !/^\s*\|/.test(text.slice(at + 1));
++}
++
++// What becomes of the value at `position` of a PowerShell text: 'kept' (a variable keeps it, or a command, a method or a
++// condition takes it), 'printed' (an echo or a Write-Host takes it) or 'own' (it is the output of its statement). Read
++// from the ( ) and { } around it outward; what a script block prints goes where its statement's output goes.
++function powershellValueFate(text, position) {
++  const masked = statementMask(text);
++  // one per open ( ) and { }, the text itself first: where its statement and its segment of a pipeline begin
++  const frames = [{ statement: 0, segment: 0 }];
++  for (let at = 0; at < position; at++) {
++    const char = masked[at];
++    const frame = frames[frames.length - 1];
++    if (char === '(' || char === '{') frames.push({ at, isBlock: char === '{' && masked[at - 1] !== '@', statement: at + 1, segment: at + 1 });
++    else if ((char === ')' || char === '}') && frames.length > 1) frames.pop();
++    else if (char === '|') frame.segment = at + 1;
++    else if (char === ';' || (char === '\n' && endsStatementAt(text, masked, at))) frame.statement = frame.segment = at + 1;
++  }
++  if (POWERSHELL_ASSIGNED.test(masked.slice(frames[frames.length - 1].statement, position))) return 'kept';
++  let isEchoed = false;
++  for (let level = frames.length - 1; level > 0; level--) {
++    const { at, isBlock } = frames[level];
++    const outer = frames[level - 1];
++    if (POWERSHELL_ASSIGNED.test(masked.slice(outer.statement, at))) return 'kept';
++    if (isBlock) continue;
++    // (@( ), $( ) and @{ })
++    const taker = masked.slice(outer.segment, at).replace(/[@$]$/, '').trim();
++    if (POWERSHELL_CONSOLE_WRITE.test(taker)) return 'printed';
++    if (/(?:\.|::)\w+$|\[void\]$/i.test(taker)) return 'kept';
++    const [, callOperator, name] = POWERSHELL_TAKER.exec(taker) || [];
++    // an expression takes it ("{0}" -f (...), a list): its own statement decides
++    if (!callOperator && !name) continue;
++    const command = name ? commandName(name) : '';
++    if (command === 'write-host') return 'printed';
++    if (!SHELL_TEXT_PRODUCERS.has(command)) return 'kept';
++    isEchoed = true;
++  }
++  return isEchoed ? 'printed' : 'own';
++}
++
++// True when a PowerShell statement of one word keeps its value: $x="...", [string]$a['b']+="...", what a method is given
++// ($c.Headers.Add('a',"..."), not [Console]::Write), an element of a list or a @{ } that a variable keeps or a command takes.
++function keepsValue(command, context) {
++  const [token] = command.words;
++  if (quoteStart(token) !== 0) {
++    const [call] = POWERSHELL_METHOD_ARGUMENT.exec(token.value) || [];
++    if (call) return !POWERSHELL_CONSOLE_WRITE.test(call);
++    if (POWERSHELL_ASSIGNED.test(token.value) || /^\[void\]/i.test(token.value)) return true;
++  }
++  return powershellValueFate(context.text, token.start) === 'kept';
++}
++
++// A value that is one text, so that comparing it gives True or False (a list compared gives its items).
++function isOneText(words) {
++  if (words.length <= 2 && POWERSHELL_ONE_TEXT.test(words[0])) return true;
++  if (/^(?:get-item|gi|get-content|gc)$/i.test(words[0])) return words.some(word => /^env:\w+$/i.test(word)) && !words.some(word => /[*?,]/.test(word));
++  return /^(?:gh auth token|gcloud auth print-access-token)$/i.test(words.join(' '));
++}
++
++// True when a PowerShell statement shows no more of a value than True, False or a number: !$env:X, "$env:X".Length,
++// [string]::IsNullOrEmpty($env:X), or one text in a ( ) that is then compared, ($env:X) -ne $null.
++function showsNoValue(command, words) {
++  const [token] = command.words;
++  if (!token) return false;
++  if (/^!*\[(?:system\.)?string\]::isnullor(?:empty|whitespace)\(/i.test(words[0])) return true;
++  if (words.length === 1 && quoteStart(token) === undefined && /^!+\$(?:env:\w+|\{env:\w+\})$/i.test(words[0])) return true;
++  if (words.length === 1 && token.quotedFrom === 0 && /^\.(?:Length|Count)$/i.test(token.value.slice(token.quotedTo))) return true;
++  const after = command.afterOperators || [];
++  const compared = command.next?.words.map(word => word.value) || [];
++  return after.length > 0 && after.every(operator => operator === ')') && isOneText(words)
++    && POWERSHELL_COMPARISON.test(compared[/^\.Value$/i.test(compared[0]) ? 1 : 0] || '');
++}
++
++// echo $(gh auth token), Write-Host (gh auth token): what an echo or a Write-Host takes from a ( ) or $( ) is printed
++// through it. bash: the $( ) that opens for an echo whose words end there (words that go on after it are read with the
++// command, as a "$( )" is).
++function isPrintedByOwner(command, words, context) {
++  if (context.dialect === 'powershell') {
++    return !showsNoValue(command, words) && powershellValueFate(context.text, command.words[0]?.start) === 'printed';
++  }
+   const operators = command.beforeOperators || [];
+   const owner = command.previous;
+   if (!owner || owner.endOperators || operators.length === 0 || !operators.every(operator => GROUP_OPENERS.has(operator))) return false;
+-  const words = owner.words.map(token => token.value);
+-  const start = commandStart(words, null, context.dialect);
+-  return SHELL_TEXT_PRODUCERS.has(commandName(words[start] || '')) && !isKeptOutput(owner, words, start, context);
++  const ownerWords = owner.words.map(token => token.value);
++  const start = commandStart(ownerWords, null, context.dialect);
++  return SHELL_TEXT_PRODUCERS.has(commandName(ownerWords[start] || '')) && !isKeptOutput(owner, ownerWords, start, context);
+ }
+ 
++// $(gh auth token) > $null: the redirection behind the ) stands in a command of its own
++const isDiscarded = (command, dialect) => command.next?.words.length === 0 && command.afterOperators.every(operator => operator === ')')
++  && sendsOutputAway(command.next, dialect);
++
+ // True when what a command prints stays with the command around it: a $( ), an argument, a condition or a variable.
+ function isKeptOutput(command, words, start, context) {
+   const { dialect } = context;
+   const before = (command.previous?.words[0]?.value || '').toLowerCase();
+   const isCondition = GROUP_OPENERS.has(command.before) && POWERSHELL_CONDITION_KEYWORDS.has(before);
+-  const isHandedOn = SUBSTITUTION_OPENERS.has(command.before) || (dialect === 'powershell' && isArgumentGroup(command));
+-  return isCondition || (isHandedOn && !isPrintedByOwner(command, context)) || assignsOutput(words, start, dialect);
++  // (PowerShell prints a $( ) that starts a statement, as it does a ( ); bash runs what it puts out as a command)
++  const isHandedOn = dialect === 'powershell'
++    ? isArgumentGroup(command) || (command.before === '$(' && (showsNoValue(command, words) || isDiscarded(command, dialect)))
++    : SUBSTITUTION_OPENERS.has(command.before);
++  return isCondition || (isHandedOn && !isPrintedByOwner(command, words, context)) || assignsOutput(words, start, dialect);
++}
++
++// echo $(date) $(gh auth token) | x: a command that went on after one $( ) has the pipe of its last one behind that ), which
++// the command after it inside the $( ) links to. The command as it goes on from there.
++function afterLastSubstitution(command) {
++  const { lastGroup, endOperators } = command;
++  if (!endOperators || !lastGroup) return command;
++  let last = command;
++  while (last.next?.words[0]?.start >= lastGroup.start && last.next.words[0].start < lastGroup.end) last = last.next;
++  return last === command ? command : { ...command, endOperators: last.endOperators || last.afterOperators, next: last.next };
+ }
+ 
+ // The names of the credentials a command shows after the pipe behind it.
+@@ -6388,14 +6540,15 @@ function shownCredentials(command, name, args, words, start, context) {
+   const indents = credentialsOfProgram(name, args).length > 0 ? outputIndents(name) : null;
+   const state = { ...SHOWS_NOTHING, form: 'credentials', places: lib.secrets.WHOLE_FILE, credentials, indents };
+   const names = new Set(['name', 'value', 'key', ...Object.keys(process.env).map(variable => variable.toLowerCase())]);
+-  const shown = followPipeline(state, command, false, dialect, names);
++  const shown = followPipeline(state, SHELL_TEXT_PRODUCERS.has(name) ? afterLastSubstitution(command) : command, false, dialect, names);
+   const isShown = key => lib.secrets.placesHold(shown.places, { keys: [key] });
+   return (shown.credentials || []).filter(credential => isShown(credential) || isShown('value'));
+ }
+ 
+ function checkCredentialOutput(command, name, args, words, start, context) {
+-  if (context.outputHandedOn || isKeptOutput(command, words, start, context)) return;
+-  if (shownCredentials(command, name, args, words, start, context).length === 0) return;
++  // (whether it is kept last: that may read the whole text again)
++  if (context.outputHandedOn || shownCredentials(command, name, args, words, start, context).length === 0
++    || isKeptOutput(command, words, start, context)) return;
+   stop('the command prints credentials into the chat', 'name what you need (printenv PATH, env | grep -i proxy), or only the names (env | cut -d= -f1, (Get-ChildItem env:).Name)');
+ }
+ 
+diff --git a/tests/core/pre-bash.cases.json b/tests/core/pre-bash.cases.json
+index 1d99dad..7511f75 100644
+--- a/tests/core/pre-bash.cases.json
++++ b/tests/core/pre-bash.cases.json
+@@ -4763,6 +4763,55 @@
+   { "tool": "Bash", "command": "echo \"$([ -n \"$TOKEN\" ] && echo y)\"", "expect": 0 },
+   { "tool": "Bash", "command": "echo \"$(env | grep -i proxy)\"", "expect": 0 },
+   { "tool": "Bash", "command": "echo \"user: $(curl -s -H \"Authorization: Bearer $(gh auth token)\" https://example.com/user | jq -r .login)\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "$env:GH_TOKEN=\"$(gh auth token)\"; gh api user", "expect": 0 },
++  { "tool": "PowerShell", "command": "$x=\"Bearer $(gh auth token)\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "[string]$x=\"Bearer $(gh auth token)\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "$a['b']+=\"Bearer $(gh auth token)\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "$url=\"https://x:$(gh auth token)@github.com/a/b.git\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "$x=\"$(docker inspect web)\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "$x=@\"\nk $env:API_KEY\n\"@", "expect": 0 },
++  { "tool": "PowerShell", "command": "$h=@{Authorization=\"Bearer $(gh auth token)\"}; irm https://example.com -Headers $h", "expect": 0 },
++  { "tool": "PowerShell", "command": "$h = @{\n\"Authorization\"=\"Bearer $(gh auth token)\"\n}", "expect": 0 },
++  { "tool": "PowerShell", "command": "irm https://example.com -Headers @{Accept='x';Authorization=\"Bearer $(gh auth token)\"}", "expect": 0 },
++  { "tool": "PowerShell", "command": "$c.Headers.Add('Authorization',\"Bearer $($env:API_TOKEN)\")", "expect": 0 },
++  { "tool": "PowerShell", "command": "$a = @(\n  '-H'\n  \"Authorization: Bearer $(gh auth token)\"\n)\ncurl.exe @a https://example.com", "expect": 0 },
++  { "tool": "PowerShell", "command": "$a = @(\n  '-H',\n  \"Authorization: Bearer $(gh auth token)\"\n)\ncurl.exe @a https://example.com", "expect": 0 },
++  { "tool": "PowerShell", "command": "curl.exe @(\n  '-H'\n  \"x $(gh auth token)\"\n) https://example.com", "expect": 0 },
++  { "tool": "PowerShell", "command": "$a = '-H',\n  \"Authorization: Bearer $(gh auth token)\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "$x = if ($true) { \"$($env:API_KEY)\" } else { '' }", "expect": 0 },
++  { "tool": "PowerShell", "command": "@(\"$($env:API_KEY)\")", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "$x='a'; \"$($env:API_KEY)\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "$x = @{ a = 1 }\n\"$($env:API_KEY)\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "1..2 | ForEach-Object { \"$(gh auth token)\" }", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "[Console]::WriteLine(\"x $($env:API_KEY)\")", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "\"TOKEN=$(gh auth token)\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host \"set: $(!$env:API_KEY)\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host \"set: $(!!$env:API_KEY)\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host (!!$env:API_KEY)", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host \"set: $(($env:API_KEY) -ne $null)\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host \"login: $((gh auth token) -ne '')\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host \"x: $((Get-Item env:API_KEY -ErrorAction SilentlyContinue) -ne $null)\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host \"x: $([System.Environment]::GetEnvironmentVariable(\"API_KEY\") -ne $null)\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host \"length: $(\"$env:API_KEY\".Length)\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "\"$($env:API_KEY)\".Length", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host \"set: $(!$env:API_KEY; $env:API_KEY)\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host \"all: $((gci env:) -ne $null)\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host \"part: $((gh auth token) -split '_')\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "\"!$env:API_KEY\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "Bash", "command": "echo $(date) $(gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "Bash", "command": "echo $(whoami): $(gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "Bash", "command": "echo user $(git config user.name) token $(gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "Bash", "command": "printf \"%s %s\\n\" $(date) $(gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "Bash", "command": "echo $(hostname) $(printenv GITHUB_TOKEN)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "Bash", "command": "echo $(date) $(env)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host \"u\" (whoami) \"t\" (gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host (whoami), (gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "Bash", "command": "echo $(date) $(gh auth token) | docker login -u x --password-stdin", "expect": 0 },
++  { "tool": "Bash", "command": "echo $(gh auth token) x $(date) | docker login -u x --password-stdin", "expect": 0 },
++  { "tool": "Bash", "command": "x=$(echo $(date) $(gh auth token))", "expect": 0 },
++  { "tool": "PowerShell", "command": "$(gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "$(gh auth token) > $null", "expect": 0 },
++  { "tool": "PowerShell", "command": "$(gh auth token) | docker login -u x --password-stdin", "expect": 0 },
+   { "tool": "Bash", "command": "ls; echo \"exit $? $@ $1\"", "expect": 0 },
+   { "tool": "Bash", "command": "API_KEY=x; echo $API_KEY", "expect": 0 },
+   { "tool": "PowerShell", "command": "echo \"$? $_ $env:TEMP\"", "expect": 0 },
+
+From 2e8c2c36216369de7d4c0a5a91a23c8624904659 Mon Sep 17 00:00:00 2001
+From: s070s <23123850+s070s@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 17:16:23 +0000
+Subject: [PATCH 4/5] repo guards: the design note, the client facts and the
+ Codex adapter say that off Windows a repo's guards read bash
+
+---
+ .agents/project/DESIGN.md                   | 2 +-
+ clients/codex/files/hooks/codex-adapter.mjs | 3 ++-
+ docs/CLIENT-FACTS.md                        | 2 +-
+ 3 files changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/.agents/project/DESIGN.md b/.agents/project/DESIGN.md
+index ecb888b..b103872 100644
+--- a/.agents/project/DESIGN.md
++++ b/.agents/project/DESIGN.md
+@@ -67,7 +67,7 @@ Approved plan: `~/.claude/plans/i-want-to-make-dreamy-pearl.md` on the owner's P
+ - `install.ps1 -Clients <claude,opencode,copilot,codex|all> [-Set|-Optional] [-SkipToolkit] [-DryRun]` (menu when `-Clients` is left out in an interactive console). Order: client options checked → toolkit rendered in PowerShell (`Expand-ToolkitTree`, byte-identical to render.mjs, because Node may come with the toolkit) → inventories merged (first client's, plus items only another has: Claude plugins, OpenCode MCP) → selection → `setup.ps1 -Only` once → per client: `node tools/render.mjs` into a staging folder → Install-ClientApp → copy (backup `.bak-<ts>`, retired files moved away) → Merge-ClientConfig → pc files → browser-profiles → Complete-ClientInstall → summary and manual steps.
+ - `installer/common.ps1` (dot-sourced; functions use script-scope `$RepoDir`, `$DryRun`, `$Timestamp`, `$Counts`, `$Issues`, `$ManualSteps`, `$ClientId`, `$ConfigDir`, `$ClientTree`, `$ClientFiles`, `$ClientManifest`, `$Inventory`, `$Selection`, `$PcProfile`, `$ClientOptions`): file helpers (Write-Utf8LfFile, Backup-File, Read-JsonFile, Write-Change: "would create / would replace (live file differs) / would merge" in a dry run), client paths from the manifest's `install` block (`configDir` env/envChild/default, `tempName`, `mergedFiles`, `machineRule`, optional `roots: [{prefix, configDir}]` for Codex `skills/` → `~/.agents/skills`, each root with its own `repo-files.json`), Assert-ScratchHome, Invoke-ClientStep, Expand-ToolkitTree, Merge-Inventory, selection (Read-OptionalPick … Resolve-Selection, Read-PreviousSelection), probes + Get-PcProfile, Get-MachineRuleText, Install-GeneratedFile, Install-PcFile, Install-ClientTree + Move-RetiredRepoFile, JSON helpers (ConvertFrom-PortableNode, Merge-Dictionary, Merge-UniqueList, Test-EnvValueSet, Read-LiveJson: strict System.Text.Json check for both clients, so a config with comments is reported and left alone; Save-MergedJson), Install-Toolkit.
+ - The set-up inside repos (2027-01-01): one command for PC and repos, `install.ps1 -Scope Pc|Repo|Both`; the files are `tools/install-repo.mjs`'s work, PowerShell holds only what needs a console or this PC (`installer/repos.ps1`). The repo's lock file records file hashes and the values added to `settings.json` and `.mcp.json`, so an update or a removal takes only those; the repo's own value wins where both set one. Hooks are one command string without `args` or shell variables, because Copilot CLI runs `.claude/settings.json` too and ignores `args` (`docs/CLIENT-FACTS.md`). The global set-up wins on a PC (its `repo-files.json` silences the repo's hooks). Git: only own files, by path, never with other staged changes; a push only from a console. Accepted gap: two sessions in one config dir on a PC without the global set-up share the copied hook scripts of the repo opened last.
+-- The other clients inside repos (2027-01-01): one choice and one lock in `.claude/` for all clients, so `-Repo all` needs nothing else. Their adapters take the config dir from their own place, so the launcher copies the guards into the config dir and runs them there, and `TAILOR_AGENTS_REPO_CONFIG` names the repo's folder for what stays in it (Codex's prompt rules, Copilot's rules file). A pre-tool guard that cannot run refuses the call. Config files of OpenCode and Codex are ours whole or not at all, so no TOML or JSON of a repo is merged; `AGENTS.md` gets a marked block that only names Codex's rules file, because every client reads `AGENTS.md`.
++- The other clients inside repos (2027-01-01): one choice and one lock in `.claude/` for all clients, so `-Repo all` needs nothing else. Their adapters take the config dir from their own place, so the launcher copies the guards into the config dir and runs them there. Off Windows it sets `AGENT_SHELL_DIALECT=posix`, so pre-bash and the adapters of Copilot and Codex read bash there (Codex then takes `bash`, `sh` and `zsh`). `TAILOR_AGENTS_REPO_CONFIG` names the repo's folder for what stays in it (Codex's prompt rules, Copilot's rules file). A pre-tool guard that cannot run refuses the call. Config files of OpenCode and Codex are ours whole or not at all, so no TOML or JSON of a repo is merged; `AGENTS.md` gets a marked block that only names Codex's rules file, because every client reads `AGENTS.md`.
+ - Client interface: `clients/<c>/install.ps1` is dot-sourced per step and may define Test-ClientOption, Add-ClientInventoryItem, Install-ClientApp, Merge-ClientConfig, Complete-ClientInstall; a step it does not define is skipped. `clients/<c>/sync.ps1` defines Get-ClientExport for `sync.ps1 -Client <c>`, which pulls back only native config (Claude `settings.json`, `settings.meta.json`, `plugins.json`; OpenCode `opencode.json`, `env.json`, `opencode.meta.json`; Copilot `settings.json`, `mcp-config.json`, `copilot.meta.json`) into `clients/<c>/files/`, secrets and per-PC keys left out, and refuses without `-Force` a repo file that changed since this PC last installed or synced it. The export keeps the repo copy's layout (unchanged values keep their text; Format-LayoutJson in sync.ps1); OpenCode's `opencode.json` is a template: the live rules equal to the generated shell asks (node runs `tools/generators.mjs`) go back into the `{{agents:opencode-shell-asks}}` line at their place, so a sync right after an install gives the repo file back byte for byte.
+ - Test guard: with `AGENTS_INSTALL_TEST=1` install.ps1 refuses a run whose HOME, USERPROFILE, LOCALAPPDATA, TEMP or TMP is the real one, whose write roots lie in the real `.claude`, `.config\opencode`, `.copilot`, `.codex`, `.agents` or `TailorAgents` folders or in one a client's config-dir variable names (user or machine environment, or `AGENTS_TEST_REAL_CONFIG_DIRS` from the test process), or whose client temp is the real `%TEMP%\<name>` (real folders from `[Environment]::GetFolderPath`, which ignores the overridden variables), and refuses real winget/setup.ps1/`claude plugin` runs; sync.ps1 refuses the same home and a real config dir, and writes into its own repo only as a dry run. Tests live in `tests/install/` (scratch homes under `$AGENTS_TEST_SCRATCH_DIR`, else `<tmp>/claude`).
+ - Per client: Claude Merge-Setting/hooks/plugins (A:392-580; own-hook marker `/hooks/cc/` at A:39, keep the installed hook path); OpenCode app install + 1.x→2.x conversion + model + MCP (B:316-700); Copilot (done in T10) JSON merge of `settings.json` (`includeCoAuthoredBy`, `ignoredSkillsLocations`, `subagents`), own `hooks/tailor-agents.json`, `mcp-config.json` merged by server name, own `instructions/tailor-agents.instructions.md` (`applyTo: "**"`), user's `copilot-instructions.md` untouched; Codex (T11, `clients/codex/install.ps1`): `rules/tailor-agents.rules` and `agents/*.toml` written whole; `hooks.json` merged per event (our group found by its `codex-adapter.mjs` command, replaced in place because trust keys hold its position); `AGENTS.md` = one `<!-- >>> tailor-agents -->` block (rendered rules + `Get-MachineRuleText` inline, PC text kept after it; a broken block is left alone); `config.toml` via `tools/toml-merge.mjs` (zero-dependency TOML 1.1 parser in the same file; one `# >>> tailor-agents` block with an `# owned:` line, placed before the first table; a table the PC defines wins; tables inside the old block that it does not own, such as Codex's `[hooks.state."..."]`, move below it; the result is re-parsed and must equal the PC's data plus the block; invalid TOML is refused; BOM and CRLF kept; no Node: issue, nothing merged). `sync.ps1 -Client codex` exports only the block's tables (`toml-merge.mjs export`, secrets out, `<CFG>`/`<TEMP>` tokens).
+diff --git a/clients/codex/files/hooks/codex-adapter.mjs b/clients/codex/files/hooks/codex-adapter.mjs
+index 7a70238..c612730 100644
+--- a/clients/codex/files/hooks/codex-adapter.mjs
++++ b/clients/codex/files/hooks/codex-adapter.mjs
+@@ -1,7 +1,8 @@
+ // OpenAI Codex CLI hook adapter: hooks.json runs `node '<config dir>/hooks/codex-adapter.mjs' <event>` (Codex starts
+ // each hook command with `pwsh -NoProfile -Command`) and this file hands the payload to the guard scripts in hooks/cc/
+ // (the decision code every client shares, unchanged), then turns their answer into what Codex understands
+-// (docs/CLIENT-FACTS.md, Codex):
++// (docs/CLIENT-FACTS.md, Codex). The shell below is PowerShell on Windows; a repo's launcher off Windows sets
++// AGENT_SHELL_DIALECT=posix, and bash, sh and zsh are read there instead:
+ //   pre-tool       PreToolUse. The shell tool (tool_name "Bash", tool_input.command = the PowerShell script) goes to
+ //                  pre-bash.js as a PowerShell command (then the quick sweep's throttle, see preShell), run from its workdir, which
+ //                  Codex sends as the payload's cwd (after pre-read.js checked another folder than the session's); a shell other than
+diff --git a/docs/CLIENT-FACTS.md b/docs/CLIENT-FACTS.md
+index 0ebc16a..30a7fbe 100644
+--- a/docs/CLIENT-FACTS.md
++++ b/docs/CLIENT-FACTS.md
+@@ -248,7 +248,7 @@ Version: each row names its own check; the versions seen are codex-cli 0.169.0 (
+ - Other tools: MCP tools, the read tools and any tool the adapter does not know go to pre-read.js with their input as it is; `js_repl` is refused (code no guard reads); Codex's plan and agent tools pass; a call with no `tool_name` is refused.
+ - Exit code 2 collapses to 1 under `pwsh -Command` (fail-open): end the command with `; exit $LASTEXITCODE`, or use the JSON deny on stdout.
+ - No `ask` in hooks: generate `.rules` `prefix_rule(..., decision="prompt")`, else refuse with a hint (put the recommended alternative in `justification`).
+-- Shell tool is called `Bash` but runs PowerShell: decide the dialect from `client.json.shellDialect`, not from `tool_name`.
++- Shell tool is called `Bash` but runs PowerShell on Windows: decide the dialect from `client.json.shellDialect`, not from `tool_name` (a repo's launcher off Windows sets `AGENT_SHELL_DIALECT=posix`: bash runs there).
+ - Edits arrive as `apply_patch` patch text: split into one Edit per file.
+ - Instruction size: the budget test holds the rendered `AGENTS.md` block under 32 KiB, the project files' cap, although Codex does not count the global file against it.
+ - `workspace-write` sandbox hung and `read-only` rejects everything: sandbox setup (`writable_roots` for `%TEMP%\codex`) is unverified.
+
+From 7da9b16079a8dc1004f884ea5b92980c4884a69d Mon Sep 17 00:00:00 2001
+From: s070s <23123850+s070s@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 17:56:15 +0000
+Subject: [PATCH 5/5] guard: PowerShell reads a value behind && or a dotted
+ word as printed, and passes one that an expression only tests or a command
+ inside the ( ) takes
+
+---
+ .agents/project/DESIGN.md      |   2 +-
+ core/hooks/cc/pre-bash.js      | 111 ++++++++++++++++++++++--------
+ tests/core/pre-bash.cases.json | 122 +++++++++++++++++++++++++++++++++
+ 3 files changed, 207 insertions(+), 28 deletions(-)
+
+diff --git a/.agents/project/DESIGN.md b/.agents/project/DESIGN.md
+index b103872..369dede 100644
+--- a/.agents/project/DESIGN.md
++++ b/.agents/project/DESIGN.md
+@@ -36,7 +36,7 @@ Approved plan: `~/.claude/plans/i-want-to-make-dreamy-pearl.md` on the owner's P
+ - Reverse-engineering targets copied and added in one command (`recordCopiedFiles` in `pre-bash.js`, `copiedFilesOfAdd` in `re-artifacts.js`): git cannot list a file that is not there yet, so the target of an earlier `cp`, `mv`, `Copy-Item` or `Move-Item` counts among the files of the `git add`. Accepted gaps: a copied folder, sources named by a pattern or a variable, and other writers (`curl -o`, `tar`) followed by an add of the folder; the commit after it is refused.
+ - Installed guards reached without naming them (`pre-bash.js`): a program that writes into the folder it runs in (`FOLDER_WRITERS`: tar x, unzip, 7z x, patch, cpio -i, git commands that change the work tree, curl -O, wget, gh release or run download) and a relative path in interpreter code are judged in the followed `cd` folder, and after `;`, a newline, `||` or a subshell in every folder the line went to. A download is judged by the file name of its address; a name that holds a variable is refused in a guard folder only. The code may come from an argument, a heredoc or a literal text in a pipe; the words of a shell command it runs count too, and a glob or template stands for the folder its text begins with. A PowerShell `( )` that joins a path from loop or variable values is judged by the command around it, the pipe after it and the method called on it. Only the config dir itself and the guard folders count: `cd ~ && tar xzf b.tgz` passes. The checks for other clients' folders do not read loop values.
+ - Installed guards in code and in name listings (`pre-bash.js`): code counts as writing when `WRITE_CODE` finds a write call, `open(...)` with calls in its path (up to four levels), the method form `.open('w')` and the `O_WRONLY` family of flags included; the code word is found behind the interpreter's own options and read without the option letters glued to it (`interpreterCode`). A path built with `.joinpath(...)` and a mode held in a variable are not seen. `rg -l`, `rg --files`, `grep -l`, `git ls-files`, `git grep -l` and `git ... --name-only` print names as `fd` does: a pipe may hand them only to readers, a bare `$( )`, a variable or a loop not at all; `git -C <config dir>` counts as the config dir whatever path follows. The pattern of `git grep` is text. `git status` marks its names and stays a reader, `rg -c` prints counts.
+-- Credentials printed without a file (`checkCredentialOutput` in `pre-bash.js`): `env`, `printenv`, `set`, `export -p`, `Get-ChildItem env:`, `$env:<secret name>`, the registry's Environment key, `gh auth token`, `git credential fill` code that prints the whole environment and the commands of other programs in `CREDENTIAL_OUTPUTS` (`docker compose config`, `kubectl get secret -o yaml`, `terraform output -json`, `gcloud auth print-access-token`) are refused, unless the pipe behind them leaves only names or lines without a credential, or the text goes to a program, a variable or a `$( )`. A `$( )`, a backtick or a ( ) that an `echo`, `printf`, `Write-Output`, `Write-Host` or a lone PowerShell string (here-strings too) takes is printed, so its inner pipe is followed and then the outer one (`echo "$(gh auth token)"` is refused, piped into `docker login` it passes). In PowerShell a lone `$( )` or string counts only where it is the statement's own output: a value that is assigned, that a method takes (not `[Console]::Write`), that `[void]` drops or that is an element of a list or `@{ }` which a variable keeps or a command takes is kept. What shows only True, False or a number passes (`!$env:X`, `($env:X) -ne $null`, `"$env:X".Length`, `[string]::IsNullOrEmpty`). Accepted gaps: a variable whose name does not say that it holds a secret, and code that builds the name or keeps the environment in a variable first.
++- Credentials printed without a file (`checkCredentialOutput` in `pre-bash.js`): `env`, `printenv`, `set`, `export -p`, `Get-ChildItem env:`, `$env:<secret name>`, the registry's Environment key, `gh auth token`, `git credential fill` code that prints the whole environment and the commands of other programs in `CREDENTIAL_OUTPUTS` (`docker compose config`, `kubectl get secret -o yaml`, `terraform output -json`, `gcloud auth print-access-token`) are refused, unless the pipe behind them leaves only names or lines without a credential, or the text goes to a program, a variable or a `$( )`. A `$( )`, a backtick or a ( ) that an `echo`, `printf`, `Write-Output`, `Write-Host` or a lone PowerShell string (here-strings too) takes is printed, so its inner pipe is followed and then the outer one (`echo "$(gh auth token)"` is refused, piped into `docker login` it passes). In PowerShell a lone `$( )` or string counts only where it is the statement's own output: a value that is assigned, that a method takes (not `[Console]::Write`), that `[void]` drops or that is an element of a list or `@{ }` which a variable keeps or a command takes is kept. The same holds for a word of a command inside a ( ) that a `Write-Host` takes (`Write-Host (curl.exe -H "x $(gh auth token)")`). What shows only True, False or a number passes (`!$env:X`, `($env:X) -ne $null`, `$null -ne (gh auth token)`, `[bool](...)`, `-and`, the condition of a `? :` whose values name no credential, `"$env:X".Length`, `[string]::IsNullOrEmpty`), but only in an expression: `Write-Host $null -ne (gh auth token)` prints its words. Accepted gaps: a variable whose name does not say that it holds a secret, and code that builds the name or keeps the environment in a variable first.
+ - Folders that hold keys (`KEY_FOLDERS` in `secrets.js`, `checkKeyFoldersCopied` in `pre-bash.js`): `~/.ssh`, `~/.aws`, `~/.kube` and the like, or a folder above one, are not copied, packed or sent (`cp`, `tar`, `zip`, `rsync`, `scp`, `sftp` put, `Copy-Item`, `robocopy`, `Compress-Archive`, `cpSync('...')`); single files without secrets pass. Accepted gaps: `mv`, `shutil.copytree`, an `sftp -b` file and a `lcd` before a put.
+ - The folder a relative write lands in (`recordSettledFolder` in `pre-bash.js`): after `cd <folder>;` or a newline it is that folder only when the cd surely runs and cannot fail: the folder is on disk or made by `mkdir -p` in the line, or `|| exit` or `set -e` ends the line when it fails. A loop with a second cd, an alias, a function or a trap in the line, `pushd`, `eval` or `source` leave it unknown, and the write is refused. Reads and guards still count every folder the line went to.
+ - A script file the same command line writes and then runs (`checkWrittenScript` in `pre-bash.js`: heredoc, `echo`, `printf`, `tee`, `Set-Content`) is read before the run for what harms: refused git forms, the ask list, secret reads, installed guards, other clients' files, a dev server. How the agent itself works (`advise`: `find`, `wc`, waits, folders to search) and doubts about computed words (`"$1"`) do not count there. Accepted gap: a script written by the Write tool or an earlier call is not read when it runs.
+diff --git a/core/hooks/cc/pre-bash.js b/core/hooks/cc/pre-bash.js
+index f901c86..0b59ae6 100644
+--- a/core/hooks/cc/pre-bash.js
++++ b/core/hooks/cc/pre-bash.js
+@@ -6095,7 +6095,7 @@ function credentialsPrintedBy(body, context) {
+     const start = commandStart(words, null, dialect);
+     const name = start < words.length ? commandName(words[start]) : '';
+     const shown = shownCredentials(command, name, words.slice(start + 1), words, start, own);
+-    const isKept = shown.length > 0 && (isKeptOutput(command, words, start, own) || (dialect === 'powershell' && showsNoValue(command, words)));
++    const isKept = shown.length > 0 && (isKeptOutput(command, words, start, own) || (dialect === 'powershell' && showsNoValue(command, words, own)));
+     return isKept ? [] : shown;
+   });
+ }
+@@ -6139,7 +6139,7 @@ function credentialsPrinted(command, name, args, words, start, context) {
+       // a $( ) and a here-string's variables count where the statement's output is printed, not where its value is kept
+       const named = credentialsInTokens([{ ...token, hereRefs: undefined }], context);
+       const shown = [...credentialsInTokens([token], context), ...credentialsOfSubstitutions([token], context)];
+-      return shown.length > named.length && (showsNoValue(command, words) || keepsValue(command, context)) ? named : shown;
++      return shown.length > named.length && (showsNoValue(command, words, context) || keepsValue(command, context)) ? named : shown;
+     }
+     const drive = ENVIRONMENT_DRIVE_READERS.has(name) && !args.some(arg => psParameterPrefix(arg, '-name')) ? operands.map(arg => ENVIRONMENT_DRIVE.exec(arg)).filter(Boolean) : [];
+     if (drive.length > 0) return credentialsNamed(drive.map(match => match[1]));
+@@ -6153,7 +6153,11 @@ function credentialsPrinted(command, name, args, words, start, context) {
+     const last = command.endOperators && command.lastGroup ? [command.lastGroup] : [];
+     // (printf -v keeps the text in a variable)
+     const handed = name === 'printf' && args[0] === '-v' ? [] : credentialsOfSubstitutions([...written, ...last], context);
+-    return [...credentialsInTokens(written, context), ...handed];
++    if (dialect !== 'powershell' || handed.length === 0) return [...credentialsInTokens(written, context), ...handed];
++    // Write-Host (curl.exe -H "A: $(gh auth token)" x): a word of a command or a test in the ( ) is not what it gives
++    // (withGroupArguments added the words of the ( ) to the echo's own)
++    const isTaken = token => token.start >= command.next?.words[0]?.start && powershellValueFate(context.text, token.start, token.end) === 'kept';
++    return [...credentialsInTokens(written, context), ...credentialsOfSubstitutions(written.filter(token => !isTaken(token)), context)];
+   }
+   if (name === 'printenv') return credentialsNamed(operands);
+   if (name === 'set' && dialect !== 'powershell') {
+@@ -6389,9 +6393,17 @@ const POWERSHELL_ASSIGNED = new RegExp(String.raw`^\s*(?:${POWERSHELL_TYPE}\s*)*
+ // $c.Headers.Add(, [IO.File]::WriteAllText(: one word to the lexer with what the method is given
+ const POWERSHELL_METHOD_ARGUMENT = new RegExp(String.raw`^(?:${POWERSHELL_TYPE})*(?:${POWERSHELL_VARIABLE_PATH}\.\w+|${POWERSHELL_TYPE}::(?:\w+\.)*\w+)(?=\()`);
+ const POWERSHELL_CONSOLE_WRITE = /(?:\[(?:system\.)?console\]::(?:(?:out|error)\.)?write(?:line)?|\$host\.ui\.write\w*)$/i;
+-// the command that takes a ( ): its name, or & before one (behind types: [void] & x (...))
+-const POWERSHELL_TAKER = new RegExp(String.raw`^(?:${POWERSHELL_TYPE}\s*)*(?:(&)|((?:\.{1,2}[\\/])?[A-Za-z][\w.:\\/-]*))`);
++// the command that takes a value: its name, or & or . before one (behind types: [void] & x (...))
++const POWERSHELL_TAKER = new RegExp(String.raw`^(?:${POWERSHELL_TYPE}\s*)*(?:(&|\.(?=\s))|((?:(?:~|\.{1,2})?[\\/]\.?)?[A-Za-z][\w.:\\/-]*))`);
+ const POWERSHELL_COMPARISON = /^-[ci]?(?:eq|ne|gt|ge|lt|le|like|notlike|match|notmatch)$/i;
++// what stands right before a value in an expression that shows True or False of it, or (a list compared) items of the left side
++const POWERSHELL_TESTS_NEXT = /(?:!|-not|-x?or|-and|\[(?:system\.)?bool(?:ean)?\]|-[ci]?(?:eq|ne|gt|ge|lt|le|(?:not)?(?:like|match|in|contains)))\s*$/i;
++// and right behind one: the value is only a condition, or a method tells True or False of it
++const POWERSHELL_TESTS_LAST = /^(?:\s*(?:-(?:x?or|and)\b|\?(?![?.[]))|\.(?:contains|startswith|endswith|equals)\()/i;
++// behind a text in quotes
++const POWERSHELL_TEXT_TEST = /^\.(?:(?:length|count)$|(?:contains|startswith|endswith|equals)\()/i;
++const POWERSHELL_TERNARY = /(?<![\w?])\?(?![?.[])/;
++const POWERSHELL_IS_EMPTY = /^!*\[(?:system\.)?string\]::isnullor(?:empty|whitespace)\(/i;
+ const POWERSHELL_ONE_TEXT = /^(?:\$(?:env:\w+|\{env:\w+\})|\[(?:system\.)?environment\]::getenvironmentvariable\(.*)$/i;
+ 
+ // where the first quote or here-string of a word opens; undefined for a word without one
+@@ -6420,35 +6432,77 @@ function endsStatementAt(text, masked, at) {
+   return !goesOn && !/^\s*\|/.test(text.slice(at + 1));
+ }
+ 
++// where the ( or { at `at` of a mask closes; the end of the text when it does not
++function closeOfMasked(masked, at) {
++  let depth = 0;
++  for (let index = at; index < masked.length; index++) {
++    if ('({'.includes(masked[index])) depth++;
++    else if (')}'.includes(masked[index]) && --depth === 0) return index;
++  }
++  return masked.length;
++}
++
++// True when a ? : behind `from` may give a credential: ($env:X) -ne $null ? $env:X : 'no'. A ( ) among its values counts as one.
++function choosesCredential(text, from) {
++  const [behind] = /^[^;|&\n]*/.exec(statementMask(text).slice(from));
++  const at = behind.search(POWERSHELL_TERNARY);
++  if (at < 0) return false;
++  const [values] = /^[^()]*\(?/.exec(behind.slice(at));
++  const written = text.slice(from + at, from + at + values.length);
++  return values.endsWith('(') || written.includes('$(')
++    || [...written.matchAll(/\$\{?env:(\w+)(?!\w|\}?\.(?:length|count)\b)/gi)].some(([, name]) => lib.secrets.namesCredential(name));
++}
++
+ // What becomes of the value at `position` of a PowerShell text: 'kept' (a variable keeps it, or a command, a method or a
+ // condition takes it), 'printed' (an echo or a Write-Host takes it) or 'own' (it is the output of its statement). Read
+-// from the ( ) and { } around it outward; what a script block prints goes where its statement's output goes.
+-function powershellValueFate(text, position) {
++// from the ( ) and { } around it outward; what a script block prints goes where its statement's output goes. `end`: the
++// value is a word that ends there, and the words around it count too (curl.exe -H "..."); else it is a whole command.
++function powershellValueFate(text, position, end) {
+   const masked = statementMask(text);
++  const namesCommandAt = at => /^\s*[a-z]/i.test(masked.slice(at, at + 200));
+   // one per open ( ) and { }, the text itself first: where its statement and its segment of a pipeline begin
+   const frames = [{ statement: 0, segment: 0 }];
+   for (let at = 0; at < position; at++) {
+     const char = masked[at];
+     const frame = frames[frames.length - 1];
+     if (char === '(' || char === '{') frames.push({ at, isBlock: char === '{' && masked[at - 1] !== '@', statement: at + 1, segment: at + 1 });
+-    else if ((char === ')' || char === '}') && frames.length > 1) frames.pop();
+-    else if (char === '|') frame.segment = at + 1;
++    else if ((char === ')' || char === '}') && frames.length > 1) {
++      frames.pop();
++      // if ($a) { 1 } Write-Host (...): a command right behind a block
++      if (frame.isBlock && namesCommandAt(at + 1)) frames[frames.length - 1].segment = at + 1;
++    } else if (char === '|' || (char === '&' && (masked[at - 1] === '&' || namesCommandAt(at + 1)))) frame.segment = at + 1;
+     else if (char === ';' || (char === '\n' && endsStatementAt(text, masked, at))) frame.statement = frame.segment = at + 1;
+   }
+-  if (POWERSHELL_ASSIGNED.test(masked.slice(frames[frames.length - 1].statement, position))) return 'kept';
+   let isEchoed = false;
+-  for (let level = frames.length - 1; level > 0; level--) {
+-    const { at, isBlock } = frames[level];
+-    const outer = frames[level - 1];
+-    if (POWERSHELL_ASSIGNED.test(masked.slice(outer.statement, at))) return 'kept';
+-    if (isBlock) continue;
++  // the value, then each ( ) and { } around it: where it stands in the frame that holds it
++  for (let level = frames.length - 1, at = position; level >= 0; at = frames[level].at, level--) {
++    const isWord = at === position;
++    // (an assignment in a plain ( ) hands its value on: Write-Host ($x = "..."))
++    const isPassedOn = level > 0 && masked[frames[level].at] === '(' && !/[$@]/.test(masked[frames[level].at - 1]);
++    if (!isPassedOn && POWERSHELL_ASSIGNED.test(masked.slice(frames[level].statement, at))) return 'kept';
++    if (isWord ? end === undefined : frames[level + 1].isBlock) continue;
+     // (@( ), $( ) and @{ })
+-    const taker = masked.slice(outer.segment, at).replace(/[@$]$/, '').trim();
++    const before = masked.slice(frames[level].segment, at).replace(/[@$]$/, '');
++    const taker = before.trim();
+     if (POWERSHELL_CONSOLE_WRITE.test(taker)) return 'printed';
+-    if (/(?:\.|::)\w+$|\[void\]$/i.test(taker)) return 'kept';
++    if (/\[void\]$/i.test(taker)) return 'kept';
++    // a method's ( stands right behind its name, which is no plain word: Write-Host github.com (...) prints both. What a
++    // method makes of a word may hold it: [string]::Format('{0}', "...")
++    const isMethod = /(?:\.|::)\w+$/.test(masked.slice(frames[level].segment, at)) && !/(?:^|\s)\w[\w.-]*$/.test(before);
++    if (isMethod && (end === undefined || POWERSHELL_IS_EMPTY.test(`${taker}(`))) return 'kept';
+     const [, callOperator, name] = POWERSHELL_TAKER.exec(taker) || [];
+-    // an expression takes it ("{0}" -f (...), a list): its own statement decides
+-    if (!callOperator && !name) continue;
++    // an expression takes it: kept when that only tests it, else ("{0}" -f (...), a list) its own statement decides
++    if (!callOperator && !name) {
++      const behindAt = isWord ? end : closeOfMasked(masked, at) + 1;
++      const behind = masked.slice(behindAt);
++      // ('a', "x" -ne '' compares a list, which gives its items)
++      const isCompared = !/,\s*$/.test(before) && POWERSHELL_COMPARISON.test(/^\s*(\S*)/.exec(behind)[1]);
++      const isTested = POWERSHELL_TESTS_NEXT.test(before) || POWERSHELL_TESTS_LAST.test(behind)
++        || (isWord && (isCompared || POWERSHELL_IS_EMPTY.test(masked.slice(at, end))
++          || POWERSHELL_TEXT_TEST.test(masked.slice(at, end).trim())));
++      if (isTested && !choosesCredential(text, behindAt)) return 'kept';
++      continue;
++    }
+     const command = name ? commandName(name) : '';
+     if (command === 'write-host') return 'printed';
+     if (!SHELL_TEXT_PRODUCERS.has(command)) return 'kept';
+@@ -6477,17 +6531,20 @@ function isOneText(words) {
+ }
+ 
+ // True when a PowerShell statement shows no more of a value than True, False or a number: !$env:X, "$env:X".Length,
+-// [string]::IsNullOrEmpty($env:X), or one text in a ( ) that is then compared, ($env:X) -ne $null.
+-function showsNoValue(command, words) {
++// [string]::IsNullOrEmpty($env:X), one text in a ( ) that is then compared, ($env:X) -ne $null, or a ( ) that is a condition,
++// (gh auth token) ? 'yes' : 'no' (not one a command takes: powershellValueFate reads those).
++function showsNoValue(command, words, context) {
+   const [token] = command.words;
+   if (!token) return false;
+-  if (/^!*\[(?:system\.)?string\]::isnullor(?:empty|whitespace)\(/i.test(words[0])) return true;
++  if (POWERSHELL_IS_EMPTY.test(words[0])) return true;
+   if (words.length === 1 && quoteStart(token) === undefined && /^!+\$(?:env:\w+|\{env:\w+\})$/i.test(words[0])) return true;
+-  if (words.length === 1 && token.quotedFrom === 0 && /^\.(?:Length|Count)$/i.test(token.value.slice(token.quotedTo))) return true;
++  if (words.length === 1 && token.quotedFrom === 0 && POWERSHELL_TEXT_TEST.test(statementMask(context.text).slice(token.start, token.end).trim())) return true;
+   const after = command.afterOperators || [];
+   const compared = command.next?.words.map(word => word.value) || [];
+-  return after.length > 0 && after.every(operator => operator === ')') && isOneText(words)
+-    && POWERSHELL_COMPARISON.test(compared[/^\.Value$/i.test(compared[0]) ? 1 : 0] || '');
++  if (after.length === 0 || !after.every(operator => operator === ')')) return false;
++  const isCompared = isOneText(words) && POWERSHELL_COMPARISON.test(compared[/^\.Value$/i.test(compared[0]) ? 1 : 0] || '');
++  const isCondition = !isArgumentGroup(command) && POWERSHELL_TESTS_LAST.test(compared[0] || '');
++  return (isCompared || isCondition) && !choosesCredential(context.text, command.words.at(-1).end);
+ }
+ 
+ // echo $(gh auth token), Write-Host (gh auth token): what an echo or a Write-Host takes from a ( ) or $( ) is printed
+@@ -6495,7 +6552,7 @@ function showsNoValue(command, words) {
+ // command, as a "$( )" is).
+ function isPrintedByOwner(command, words, context) {
+   if (context.dialect === 'powershell') {
+-    return !showsNoValue(command, words) && powershellValueFate(context.text, command.words[0]?.start) === 'printed';
++    return !showsNoValue(command, words, context) && powershellValueFate(context.text, command.words[0]?.start) === 'printed';
+   }
+   const operators = command.beforeOperators || [];
+   const owner = command.previous;
+@@ -6516,7 +6573,7 @@ function isKeptOutput(command, words, start, context) {
+   const isCondition = GROUP_OPENERS.has(command.before) && POWERSHELL_CONDITION_KEYWORDS.has(before);
+   // (PowerShell prints a $( ) that starts a statement, as it does a ( ); bash runs what it puts out as a command)
+   const isHandedOn = dialect === 'powershell'
+-    ? isArgumentGroup(command) || (command.before === '$(' && (showsNoValue(command, words) || isDiscarded(command, dialect)))
++    ? isArgumentGroup(command) || (command.before === '$(' && (showsNoValue(command, words, context) || isDiscarded(command, dialect)))
+     : SUBSTITUTION_OPENERS.has(command.before);
+   return isCondition || (isHandedOn && !isPrintedByOwner(command, words, context)) || assignsOutput(words, start, dialect);
+ }
+diff --git a/tests/core/pre-bash.cases.json b/tests/core/pre-bash.cases.json
+index 7511f75..ba3ce64 100644
+--- a/tests/core/pre-bash.cases.json
++++ b/tests/core/pre-bash.cases.json
+@@ -4812,6 +4812,128 @@
+   { "tool": "PowerShell", "command": "$(gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
+   { "tool": "PowerShell", "command": "$(gh auth token) > $null", "expect": 0 },
+   { "tool": "PowerShell", "command": "$(gh auth token) | docker login -u x --password-stdin", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host ($null -ne (gh auth token))", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host \"logged in:\" ($null -ne (gh auth token))", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Output ($null -ne (gh auth token))", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host ('' -eq (gh auth token))", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host \"logged in:\" ([bool](gh auth token))", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host ([bool]$(gh auth token))", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host (-not (gh auth token))", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host (!(gh auth token))", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host ($true -and (gh auth token))", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host ($null -ne (Get-Item env:API_KEY -ErrorAction SilentlyContinue))", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host \"API_KEY:\" ([bool](Get-Item env:API_KEY -EA 0))", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host ($null -ne (gcloud auth print-access-token))", "expect": 0 },
++  { "tool": "PowerShell", "command": "$null -ne (gh auth token)", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host \"t: $($null -ne (gh auth token))\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host ((gh auth token) ? 'yes' : 'no')", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host ((gh auth token) -and $true)", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host \"login: $((gh auth token) ? 'yes' : 'no')\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host ($env:GH_TOKEN -eq (gh auth token))", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host ($null -ne (gh auth token) ? 'yes' : 'no')", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host (($null -ne (gh auth token)) -and ($null -ne (Get-Item env:API_KEY)))", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host ('a','b' -contains (gh auth token))", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host (-not ((gh auth token)))", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host ([string]::IsNullOrEmpty(\"$(gh auth token)\"))", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host (\"$(gh auth token)\" -ne '')", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host (\"$(gh auth token)\".Length)", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host ('' -ne \"$(gh auth token)\")", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host (\"$(gh auth token)\" ? 'yes' : 'no')", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host (irm https://example.com -Headers @{ Authorization = \"Bearer $(gh auth token)\" })", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Output (irm https://example.com -Headers @{ Authorization = \"Bearer $($env:API_TOKEN)\" })", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host \"login:\" (irm https://example.com/user -Headers @{ Authorization = \"Bearer $(gh auth token)\" }).login", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host (curl.exe -s -H \"Authorization: Bearer $(gh auth token)\" https://example.com)", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host $(curl.exe -s -H \"Authorization: Bearer $(gh auth token)\" https://example.com)", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host (& $exe -H \"x $(gh auth token)\")", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host (curl.exe -u x:$(gh auth token) https://example.com)", "expect": 0 },
++  { "tool": "PowerShell", "command": "git status && docker login -p $(gh auth token)", "expect": 0 },
++  { "tool": "PowerShell", "command": "$x = git log && \"$(gh auth token)\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "$c.Headers.Add('A', $(gh auth token))", "expect": 0 },
++  { "tool": "PowerShell", "command": "(Get-X a).Add((gh auth token))", "expect": 0 },
++  { "tool": "PowerShell", "command": "[void] (gh auth token)", "expect": 0 },
++  { "tool": "PowerShell", "command": "if ($a) { 1 } docker login -p (gh auth token)", "expect": 0 },
++  { "tool": "PowerShell", "command": "& docker login -p (gh auth token)", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host \"$(($env:API_KEY) -ne $null ? 'yes' : 'no')\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host \"$(($env:API_KEY) -ne $null ? $env:API_KEY.Length : 0)\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host \"$(($env:API_KEY) -ne $null ? \"set for $env:USERNAME\" : 'no')\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host (($env:API_KEY) -ne $null ? 'yes' : 'no') (Get-Date)", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host (($env:API_KEY) -ne $null); $y = $a ? $env:API_KEY : ''", "expect": 0 },
++  { "tool": "PowerShell", "command": "gh auth status && Write-Host (gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "gh auth status && Write-Host \"token:\" (gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "gh auth status && Write-Output (gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "gh auth status && Write-Host $(gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "git status && echo (gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "cd C:/x && Write-Host (gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "if ($true) { gh auth status && Write-Host (gh auth token) }", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "gh auth status || Write-Host (gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "gh auth status & Write-Host (gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "git status 2>&1 && Write-Host (gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "& Write-Host (gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "if ($a) { 1 } Write-Host (gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "if ($a) { 1 } else { 2 } Write-Host (gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host $u.login (gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host github.com (gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host example.com $(gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host example.com$(gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host example.com(gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host v1.2 (gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Output $u.login (gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "echo $x.Name (gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host $u.login (gci env:)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host github.com (git credential fill)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host $u.login (docker compose config)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host $u.login, (gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host \"$(($env:API_KEY) -ne $null ? $env:API_KEY : 'no')\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host \"$(($env:API_KEY) -ne $null ? 'k' : \"$env:API_KEY\")\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host \"$(($env:API_KEY) -ne $null ? (gh auth token) : 'no')\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host \"$(($env:API_KEY) -ne $null ? \"$(gh auth token)\" : 'no')\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host \"$((($env:API_KEY) -ne $null) ? $env:API_KEY : 'no')\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host ((gh auth token) ? $env:API_KEY : 'no')", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host ($null -ne (gh auth token) ? $env:API_KEY : 'no')", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host ($null -ne (gh auth token) ? (gh auth token) : 'no')", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host ($a ? (gh auth token) : 'no')", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host (gh auth token) ? 'yes' : 'no'", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host $null -ne (gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host !(gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host [bool](gh auth token)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host (\"a \" + (gh auth token))", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host ('{0}' -f (gh auth token))", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host ('a','b' -join (gh auth token))", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host ($null ?? (gh auth token))", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host ((gh auth token) -replace 'a','b')", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host ((gci env:) -ne (gh auth token))", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host (\"a\", \"$(gh auth token)\")", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host ((\"$(gh auth token)\"))", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host ('a', \"$(gh auth token)\" -ne '')", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host ($x = \"$(gh auth token)\")", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host ($x = (gh auth token))", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": ". ./x.ps1 @(\n \"$(gh auth token)\"\n)", "expect": 0 },
++  { "tool": "PowerShell", "command": "~/x.ps1 @(\n \"$(gh auth token)\"\n)", "expect": 0 },
++  { "tool": "PowerShell", "command": "docker login -p ($t = (gh auth token))", "expect": 0 },
++  { "tool": "PowerShell", "command": "if (($t = \"$(gh auth token)\") -ne \"\") { 1 }", "expect": 0 },
++  { "tool": "PowerShell", "command": "function F($t = \"$(gh auth token)\") { 1 }", "expect": 0 },
++  { "tool": "PowerShell", "command": "param(\n  [string]$t = \"$(gh auth token)\"\n)", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host (\"$(gh auth token)\" -replace 'a','b')", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host (\"$(gh auth token)\".Trim())", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host (Write-Output \"x $(gh auth token)\")", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host (Get-Date) \"$(gh auth token)\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host $(if ($a) { \"x $(gh auth token)\" })", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host $(git status && \"x $(gh auth token)\")", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host @(\"$(gh auth token)\"; curl.exe -H \"x $(gh auth token)\" x)", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host ([string]::Format(\"a {0}\", \"$(gh auth token)\"))", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host (![string]::IsNullOrWhiteSpace(\"$(gh auth token)\"))", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host (\"$(gh auth token)\")", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "echo (\"$(gh auth token)\" -like \"ghp*\")", "expect": 0 },
++  { "tool": "PowerShell", "command": "$ok = Write-Host \"x $(gh auth token)\"", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host (\"$(gh auth token)\".StartsWith(\"ghp_\"))", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host ((gh auth token).StartsWith(\"ghp_\"))", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host ('a'.Replace('a', \"$(gh auth token)\"))", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host (curl.exe -H \"A: $(gh auth token)\" (\"x\".Trim()))", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host (irm https://example.com -Headers $h.Add(\"a\", \"$(gh auth token)\"))", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host (\n  irm https://example.com `\n  -Headers @{\n    Accept = 'x'\n    Authorization = \"Bearer $(gh auth token)\"\n  }\n)", "expect": 0 },
++  { "tool": "PowerShell", "command": "$r = Write-Output (irm https://example.com -Headers @{ Authorization = \"Bearer $(gh auth token)\" })", "expect": 0 },
++  { "tool": "PowerShell", "command": "Write-Host \"$(Write-Host (\"a $(gh auth token)\"))\"", "expect": 2, "reason": "prints credentials into the chat" },
++  { "tool": "PowerShell", "command": "Write-Host (Get-Date; \"x $(gh auth token)\")", "expect": 2, "reason": "prints credentials into the chat" },
+   { "tool": "Bash", "command": "ls; echo \"exit $? $@ $1\"", "expect": 0 },
+   { "tool": "Bash", "command": "API_KEY=x; echo $API_KEY", "expect": 0 },
+   { "tool": "PowerShell", "command": "echo \"$? $_ $env:TEMP\"", "expect": 0 },

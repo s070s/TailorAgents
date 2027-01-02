@@ -5,9 +5,10 @@
    "id": "R6-S-FAILOPEN-01",
    "outcome": "fixed",
    "commits": [
-    "repo guards: off Windows the guards of Copilot and Codex read commands as bash, so a broken line or a file name in a variable hides nothing"
+    "repo guards: off Windows the guards of Copilot and Codex read commands as bash, so a broken line or a file name in a variable hides nothing",
+    "repo guards: the design note, the client facts and the Codex adapter say that off Windows a repo's guards read bash"
    ],
-   "why": "The repo launcher now sets AGENT_SHELL_DIALECT=posix for the guards it starts off Windows; pre-bash and both adapters then read commands as bash, Codex takes bash, sh and zsh and refuses pwsh, and the hints name rm and cd. On Windows and in installed clients nothing changes.",
+   "why": "The repo launcher now sets AGENT_SHELL_DIALECT=posix for the guards it starts off Windows; pre-bash and both adapters then read commands as bash, Codex takes bash, sh and zsh and refuses pwsh, and the hints name rm and cd. On Windows and in installed clients nothing changes. The design note, CLIENT-FACTS (one line, outside the batch's list) and the head comment of the Codex adapter now name the variable.",
    "tests": [
     "tests/tools/repo-clients.test.mjs: off Windows the guards of Copilot and Codex read bash: a broken line or a file name in a variable hides nothing",
     "tests/codex/adapter.test.mjs: where a repo launcher says the machine runs bash, a call is read as bash and only bash, sh and zsh are taken",
@@ -28,20 +29,26 @@
    "id": "R6-S-PWSH-02",
    "outcome": "fixed",
    "commits": [
-    "guard: a $( ), backtick or here-string that an echo, Write-Host or lone string prints is judged for credentials like a value named there"
+    "guard: a $( ), backtick or here-string that an echo, Write-Host or lone string prints is judged for credentials like a value named there",
+    "guard: PowerShell passes a value it only keeps or tests with $( ), and every $( ) or ( ) an echo or Write-Host takes is judged as printed",
+    "guard: PowerShell reads a value behind && or a dotted word as printed, and passes one that an expression only tests or a command inside the ( ) takes"
    ],
-   "why": "What a $( ), a backtick or a ( ) hands to an echo, printf, Write-Output, Write-Host or a lone PowerShell string (here-strings too) is now followed through its own pipe and then the outer one; a kept value (variable, argument, condition, redirection, pipe into a program) stays free.",
+   "why": "What a $( ), a backtick or a ( ) hands to an echo, printf, Write-Output, Write-Host or a lone PowerShell string (here-strings too) is followed through its own pipe and then the outer one. The second commit frees again what is only kept (assigned, an element of a list or @{ } that is kept or taken by a command, a method's argument, [void]) and what shows only True, False or a number, and closes the forms with other words before the $( ) (bash and PowerShell) and a statement that is only a $( ). The third commit repairs how the place of a PowerShell value is read: && and & start a new command, only a ( right behind a name is a method call, an expression that shows only True or False (from either side, and as a condition of ? :) frees the value, and a word a command takes inside the ( ) of a Write-Host is free.",
    "tests": [
-    "tests/core/pre-bash.cases.json: the credential cases added after the env > /tmp case (run by tests/hooks/pre-bash.test.mjs for claude and opencode)"
+    "tests/core/pre-bash.cases.json: the credential cases added after the env > /tmp case (run by tests/hooks/pre-bash.test.mjs for claude and opencode); 34 of the 49 new rows fail on the first commit",
+    "tests/core/pre-bash.cases.json: 122 PowerShell rows after the docker login row of the same section"
    ],
    "red_first": true,
    "verdict_changes": [
-    "Now refused (PowerShell): \"$($env:GITHUB_TOKEN)\", Write-Host \"key $($env:API_KEY)\", \"Bearer $($env:API_KEY)\" | Out-Host, \"key: $(gh auth token)\", Write-Output \"token: $(gh auth token)\", echo $(gh auth token), Write-Host (gh auth token), \"$(gci env:)\", @\"<newline>$env:API_KEY<newline>\"@, Write-Host @\"<newline>$($env:API_KEY)<newline>\"@",
-    "Now refused (Bash): echo \"$(printenv GITHUB_TOKEN)\", echo \"$(gh auth token)\", echo $(gh auth token), echo a $(gh auth token) b, printf '%s\\n' \"$(gh auth token)\", echo \"$(echo $(gh auth token))\", echo `gh auth token`, echo \"$(env)\", echo \"$(gh auth token)\" | head -c 4, echo \"$(echo \"$API_KEY\" | head -c 4)\"",
-    "Now refused inside \"$( )\" as their standalone form already was: $(!$env:API_KEY), $(($env:API_KEY) -ne $null); and echo \"$(gh auth token)\" with 2>/dev/null, in a { } group before a pipe, in a for loop or behind xargs, like echo \"$GITHUB_TOKEN\" there"
+    "Now refused (PowerShell): \"$($env:GITHUB_TOKEN)\", Write-Host \"key $($env:API_KEY)\", \"Bearer $($env:API_KEY)\" | Out-Host, \"key: $(gh auth token)\", Write-Output \"token: $(gh auth token)\", $(gh auth token), echo $(gh auth token), Write-Host (gh auth token), Write-Host \"u\" (whoami) \"t\" (gh auth token), Write-Host (whoami), (gh auth token), @(\"$($env:API_KEY)\"), \"$(gci env:)\", \"TOKEN=$(gh auth token)\", @\"<newline>$env:API_KEY<newline>\"@, Write-Host @\"<newline>$($env:API_KEY)<newline>\"@",
+    "Now refused (Bash): echo \"$(printenv GITHUB_TOKEN)\", echo \"$(gh auth token)\", echo $(gh auth token), echo $(date) $(gh auth token), echo user $(git config user.name) token $(gh auth token), printf \"%s %s\\n\" $(date) $(gh auth token), echo $(date) $(env), printf '%s\\n' \"$(gh auth token)\", echo \"$(echo $(gh auth token))\", echo `gh auth token`, echo \"$(env)\", echo \"$(gh auth token)\" | head -c 4",
+    "Stays free as before the batch: $env:GH_TOKEN=\"$(gh auth token)\"; $x=\"Bearer $(gh auth token)\"; [string]$x=..; $a['b']+=..; $x=@\"<newline>$env:API_KEY<newline>\"@; $h=@{A=\"$(gh auth token)\"}; $a=@(<newline>'-H'<newline>\"x $(gh auth token)\"<newline>); curl.exe @(..); $c.Headers.Add('a',\"$($env:API_TOKEN)\"); Write-Host \"$(!$env:API_KEY)\", \"$(($env:API_KEY) -ne $null)\", \"$(\"$env:API_KEY\".Length)\"; Write-Host (!!$env:API_KEY); echo $(date) $(gh auth token) | docker login --password-stdin; x=$(echo $(date) $(gh auth token)); $(gh auth token) > $null",
+    "Third commit, refused again (the second commit let them through): gh auth status && Write-Host (gh auth token) (also echo, Write-Output, $( ), behind cd or git status, in an if block), a & Write-Host (gh auth token), & Write-Host (gh auth token), if ($a) { 1 } Write-Host (gh auth token), Write-Host $u.login (gh auth token), Write-Host github.com (gh auth token), echo $x.Name (gh auth token), Write-Host \"$(($env:API_KEY) -ne $null ? $env:API_KEY : 'no')\"",
+    "Third commit, newly refused: Write-Host ($x = (gh auth token))",
+    "Third commit, free as before the batch: Write-Host ($null -ne (gh auth token)), ([bool](gh auth token)), (-not (gh auth token)), (!(gh auth token)), ($true -and (gh auth token)), ((gh auth token) -and $true), ((gh auth token) ? 'yes' : 'no'), ('a','b' -contains (gh auth token)), (\"$(gh auth token)\" -ne ''), (\"$(gh auth token)\".Length), ((gh auth token).StartsWith('ghp_')), \"$((gh auth token) ? 'yes' : 'no')\"; Write-Host (irm .. -Headers @{ Authorization = \"Bearer $(gh auth token)\" }), Write-Host (curl.exe -H \"A: $(gh auth token)\" ..), also with $( ), Write-Output and echo"
    ],
    "moved_rules": [],
-   "tradeoffs": "A program's credential output taken through $( ) is filtered without the program's indent shapes. \"k \" + $env:API_KEY is not covered (another finding).",
+   "tradeoffs": "A program's credential output taken through $( ) is filtered without the program's indent shapes. Whether a PowerShell value is kept or printed is read from the ( ) and { } around it, not from a parser: a string that is the output of a script block assigned to a variable counts as kept. Not covered, as before the batch: \"k \" + $env:API_KEY, \"{0}\" -f \"$($env:API_KEY)\", Write-Host (($env:API_KEY) -replace ..), and a lone string that begins with $env:NAME= (read as an assignment). A ? : whose values hold a ( ) counts as giving a credential when its condition is one, so \"$(($env:X) -ne $null ? (Get-Date) : 'no')\" is refused.",
    "windows_checks": [],
    "options": []
   }
@@ -49,7 +56,8 @@
  "changed_skills": [],
  "needs_files": [
   "tests/codex/adapter.test.mjs",
-  "tests/copilot/adapter.test.mjs"
+  "tests/copilot/adapter.test.mjs",
+  "docs/CLIENT-FACTS.md"
  ],
- "notes": "A worktree fails every secret_use case under a6-test.sh (git: dubious ownership of the outer gitdir), so the final scoped run used a standalone git copy of the tree."
+ "notes": "Review round 1: every reported form has a case or a doc line; no command refused or asked before the batch is free now in a 1003-command comparison. Scoped runs used a standalone git copy of the tree (a worktree fails the secret_use cases under a6-test.sh). Review round 2: all five issues were right and are fixed, with the optional ? : and -and forms; the final code changes, among 1,461 compared PowerShell commands, only forms of the kinds verdict_changes lists (the other 2,300 commands were compared on the code before its last small edit: no change). Scoped gate H03-fix3: passed, 1260 new tests, 0 failures. Still free, as before the batch: a $env:X chosen by a ? : whose condition holds no credential, Write-Host ($a ? $env:API_KEY : '')."
 }

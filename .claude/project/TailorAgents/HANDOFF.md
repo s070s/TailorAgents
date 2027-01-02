@@ -5,6 +5,7 @@ New sessions open in the project's own repo and work on the repo `C:\Users\me\De
 ## 2027-01-02: audit 6, stopped after the first fix batches: 21 of 68 batches landed on branch claude/brave-ride-lyec0d
 - Round 1: 431 verified findings (7 High, 126 Medium, 298 Low). 106 are fixed. Landed: H01, H02, L03, L07, L08, L13, M01, M03, M04, M05, M06, M07, M09, M10, M11, M13, M18, M19, M20, M21, M22. Base commit: e0fc6a5. `main` is unchanged and no pull request is open.
 - The owner stopped the run at a clean boundary. Everything open is a task: 47 fix batches (High 1, Medium 11, Low 34, owner-approved 1), `OAP-AUD6-FOLLOW`, `-EVAL`, `-R2` (at most one more audit round), `-CLOSE`, and `OAP-AUD6-WIN` (12 findings that need Windows, and the checks listed in fixes.md).
+- H03 (2 High findings in the guards) was not landed: open points after its third review. Its commits are kept as a patch, with the open points and a proposal: `docs/audit6/work/fix/H03.open.md`. Many later batches wait for it.
 - Owner's answers to the 8 decisions: 1A 2A 3A 4A 5A 6A 7B 8A. Done: 7. The others are in batches M02 (1, 2), O01 (3 to 6) and L02 (8).
 - To go on: `docs/audit6/work/README.md` (fill the placeholders, then `tools/ready.mjs` lists the batches that can start). Notes for a later audit: `docs/AUDIT-HOWTO.md`.
 - Intended guard verdict changes, trade-offs, Windows checks and accepted check lines: `docs/audit6/fixes.md`. One to know: a search behind a credential command is refused more often, for example `env | grep ROOT`.
