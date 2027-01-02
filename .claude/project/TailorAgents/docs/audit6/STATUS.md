@@ -2,15 +2,43 @@
 
 Plan: `PLAN.md`. Task: `OAP-AUD6-AUDIT`. Base commit `e0fc6a5`, branch `claude/brave-ride-lyec0d`.
 
-## State
+## State (2027-01-02)
 | Phase | State |
 |---|---|
-| 0 Set-up and baseline | running: first full test run, scorecard baseline done |
-| 1 Audit round 1 | 36 units defined, not started |
-| 2 Registry and tasks | not started |
-| 3 Fixes and improvements | not started |
+| 0 Set-up and baseline | done: two full test runs with the same result, scorecard baseline, cheap checks |
+| 1 Audit round 1 | done: 36 auditors, 36 verifiers, 4 second verifiers, 4 duplicate and conflict checkers |
+| 2 Registry and tasks | done: `registry.md` (431 rows), `proposal.md` (8 owner decisions), 67 batch tasks, the Windows task, 8 owner tasks |
+| 3 Fixes and improvements | next: wave High (3 batches), then Medium (26), then Low (38) |
 | 4 Further rounds | not started |
 | Close-out | not started |
+
+## Round 1 in numbers
+- Raw findings 443: confirmed 395, severity changed 35, unverified 1, wrong 6, duplicate 6. The duplicate check across units found no further duplicate and 34 pairs of fixes that conflict; each has its resolution in the batch notes.
+- Rows 431: High 7, Medium 126, Low 298. Kind: defect 238, effectiveness 72, gap 66, separation 28, usage 27.
+- Route: fixed in this run 415 (66 of them with one check left for Windows), Windows session 12, owner 4 (4 more owner parts belong to rows whose other part is fixed here).
+- Fix batches: batches of one round share no code file; a round lands before the next starts. High 3 batches in 2 rounds, Medium 26 in 4, Low 38 in 5.
+- Fix agents: one per batch in its own worktree; one reviewer per batch, two for guards, adapters, the repo launcher and PowerShell.
+
+## Test baseline (gate set)
+Commit `e0fc6a5`, Node v24.24.0, Linux, 3 test files at once, two runs (1,901 s and 1,931 s) with the same result for every test.
+
+| Test folder | In the gate | Skipped | Fails here |
+|---|---|---|---|
+| tests | 164 | 1 | 0 |
+| tests/claude | 81 | 0 | 0 |
+| tests/codex | 2702 | 27 | 40 |
+| tests/copilot | 2607 | 26 | 39 |
+| tests/core | 559 | 0 | 6 |
+| tests/hooks | 20248 | 399 | 874 |
+| tests/install | 16 | 510 | 1 |
+| tests/isolation | 17 | 6 | 0 |
+| tests/opencode | 120 | 1 | 2 |
+| tests/scripts | 268 | 4 | 53 |
+| tests/skills | 1977 | 68 | 52 |
+| tests/tools | 96 | 0 | 4 |
+| All | 28855 | 1042 | 1071 |
+
+The 1,071 failures and 1,042 skips are the same tests in both runs: tests of Windows paths, PowerShell, `cmd` and Windows process handling that cannot pass on Linux. The gate before every push: every test of the gate set passes.
 
 ## Audit units of round 1
 - Code changed since `053f3cbd` (10): C-REPOJS, C-REPOPS, C-INST, C-RELEASE, C-MODEL, C-TASKS, C-ORG, C-AUD5A, C-AUD5B, C-AUD5C.
@@ -42,4 +70,6 @@ Plan: `PLAN.md`. Task: `OAP-AUD6-AUDIT`. Base commit `e0fc6a5`, branch `claude/b
 node --check 207 files (1 known: a workflow script), JSON 75 files (2 hold slot markers), Python 14, shell 11: no fault. No BOM, no CRLF, no case twins. `tasks.mjs check` ok.
 
 ## Not verifiable in this session
-Windows-only code paths, PowerShell (none installed here), the installer on Windows, live behaviour in the four clients, the guard replay on the PC's transcripts.
+Windows-only code paths, PowerShell behaviour, the installer on Windows, live behaviour in the four clients, the guard replay on the PC's transcripts.
+PowerShell 7.4.6 is unpacked here as a parser only: the 20 `.ps1` files of `e0fc6a5` parse without error; no repo script is run.
+Round 1 limits: unit H-CLIENT read the four `phrases.json` files only in the helper, model and effort slots; findings in PowerShell code were judged by reading.
