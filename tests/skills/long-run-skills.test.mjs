@@ -65,8 +65,8 @@ describeEachClient(ALL_CLIENTS, target => {
     return file;
   }
 
-  function runPython(script, args) {
-    const result = spawnSync(python, ['-I', '-B', '-X', 'utf8', script, ...args], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+  function runPython(script, args, cwd) {
+    const result = spawnSync(python, ['-I', '-B', '-X', 'utf8', script, ...args], { encoding: 'utf8', cwd, timeout: RUN_TIMEOUT_MS });
     return { code: result.status, out: result.stdout, err: result.stderr };
   }
 
@@ -213,6 +213,22 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(scan('--tests', 'tets').out, /; 0 test files$/m);
     const defaults = runPython(PAIR_SCAN, ['--root', scanTree('scan-no-tests', { 'a.ts': 'bus.emit("k"); bus.on("k")\n' }), '--preset', 'js-events']);
     assert.equal(defaults.err, '');
+  });
+
+  test('pair_scan.py drops a relative --root given in front of a --tests value, unless the root holds a folder of that name', { skip: noPython() }, () => {
+    const root = scanTree('scan-tests-relative', { 'pkg/tests/t.ts': 'bus.on("k")\n', 'pkg/main.ts': 'bus.emit("k")\n' });
+    scanTree('scan-own-name', { 'scan-own-name/tests/t.ts': 'bus.on("k")\n', 'main.ts': 'bus.emit("k")\n' });
+    const name = path.basename(root);
+    for (const [cwd, folder, value] of [
+      [testDir, name, `${name}/pkg/tests`],
+      [testDir, `./${name}`, `./${name}/pkg/tests/*.ts`],
+      [path.join(root, 'pkg'), '..', '../pkg/tests'],
+      [testDir, 'scan-own-name', 'scan-own-name/tests/t.ts'],
+    ]) {
+      const result = runPython(PAIR_SCAN, ['--root', folder, '--preset', 'js-events', '--tests', value], cwd);
+      assert.match(result.out, /TEST-ONLY-CONSUMER\s+k /, `${folder} ${value}: ${result.out}`);
+      assert.equal(result.err, '', value);
+    }
   });
 
   test('pair_scan.py reports the right line for matches late in a file', { skip: noPython() }, () => {

@@ -9,8 +9,9 @@ Each REGEX's first non-empty capture group is the channel key. Several --produce
 Globs: "**/" means any number of folders (also none), "*" stays inside one folder; a glob with a "/" must match the whole
 relative path, a glob without one matches the file name anywhere; "\" counts as "/". --tests: a value without glob
 characters is a folder name matched at any depth ("tests" and "tests/" both mean pkg/tests/x.ts too) or one exact file path.
-A leading "./" and the --root folder in front of a --tests value are dropped. A --tests value that matches no scanned file
-gets one warning line on stderr, and the summary names the number of test files.
+A leading "./" and the --root folder in front of a --tests value are dropped (a relative --root too, unless --root holds
+a folder of that name). A --tests value that matches no scanned file gets one warning line on stderr, and the summary
+names the number of test files.
 --skip-dir adds a folder name to the skipped ones (SKIP_DIRS below); --include-dir scans one of them after all (addons: Godot plugins).
 Binary files (images, audio, archives, fonts) are never read.
 A hit inside a --tests path counts separately: a key whose only consumer (or producer) is a test is reported as
@@ -121,7 +122,14 @@ def tests_value(value, root):
     """A --tests value as the scanned paths are written: relative to root, without "./" and doubled slashes."""
     value = posixpath.normpath(value.replace("\\", "/"))
     base = os.path.abspath(root).replace("\\", "/").rstrip("/") + "/"
-    return value[len(base):] if fold_name(value).startswith(fold_name(base)) else value
+    if fold_name(value).startswith(fold_name(base)):
+        return value[len(base):]
+    # The root as given ("repo/tests" with --root repo). A root that holds a folder of that name (repo/repo) keeps the
+    # value: there it is a path under the root. A root given with ".." never starts a scanned path.
+    given = posixpath.normpath(root.replace("\\", "/")) + "/"
+    if fold_name(value).startswith(fold_name(given)) and (given.startswith("../") or not os.path.isdir(os.path.join(root, given))):
+        return value[len(given):]
+    return value
 
 
 def matches_tests(rel, value):
