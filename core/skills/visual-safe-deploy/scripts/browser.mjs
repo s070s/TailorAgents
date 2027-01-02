@@ -282,7 +282,8 @@ export async function siteBase(options) {
 }
 
 // Git Bash rewrites arguments that start with "/" into Windows paths ("/el" → "C:/Program Files/Git/el"); undo it
-// for a machine-wide or a per-user Git install. Safer still: run with MSYS_NO_PATHCONV=1 in Git Bash.
+// for a machine-wide or a per-user Git install. With Git in another folder, prefix the command with
+// MSYS2_ARG_CONV_EXCL=/el (not MSYS_NO_PATHCONV=1, which also leaves $HOME unconverted).
 const MSYS_CONVERTED = /^[A-Za-z]:[\\/](?:Program Files|Users[\\/][^\\/]+[\\/]AppData[\\/]Local[\\/]Programs)[\\/]Git(?=[\\/])/;
 
 // Small shared argument reader: --key value pairs, repeated keys become arrays, bare --flag becomes true. names: the

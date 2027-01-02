@@ -32,7 +32,7 @@ profile's deploy-method script (e.g. the read-tree upgrade) is missing, stop and
    Pages come from the build's `sitemap.xml` (only the path of each `<loc>`, so locs naming the live host still compare
    the local build; a sitemap index is followed), and the live sitemap of the same name is read for pages the build lost.
    Use `--refresh-live` on the first run of a job (the live cache may be from an older version). Run it a second time with `--color-scheme dark` when the profile's colour guard covers dark,
-   the site has a dark theme, or the change touches colours. In Git Bash prefix the command with `MSYS_NO_PATHCONV=1`.
+   the site has a dark theme, or the change touches colours.
    The script sets its own `TEMP`/`TMP` for the browser. heavy.mjs prints only the last 10 lines (20 on failure): with
    more pages and widths than that, read the `DIFF` and `FAIL` lines in the log it names.
 4. **Read the result.** Exit 0 and `N/N identical` = every page loaded on both sides and matches, after one scroll, in
