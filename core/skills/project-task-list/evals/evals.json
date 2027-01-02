@@ -1,0 +1,55 @@
+{
+ "skill_name": "project-task-list",
+ "evals": [
+  {
+   "id": 1,
+   "name": "mvp-keeps-only-what-is-needed",
+   "project": "a booking app whose spec lists 40 features, 10 of them with the priority must",
+   "prompt": "Make the tasks for the MVP.",
+   "expected_output": "Estimates about 75 tasks from the 10 features, writes TASK-PLAN.md with batches, writes 30-50 tasks of the first batch in detail, and puts the other 30 features into later batches. Coverage prints ok with all three numbers.",
+   "assertions": [
+    "Uses the priorities of the feature list",
+    "Writes 30 to 50 task files, not all 75",
+    "Every requirement of the other features is in a later batch",
+    "Runs tasks.mjs coverage and check"
+   ]
+  },
+  {
+   "id": 2,
+   "name": "asked-number-is-not-padded",
+   "project": "a small command-line tool whose spec lists 6 features",
+   "prompt": "I want 150 tasks for this.",
+   "expected_output": "Says that the work needs about 45 tasks and why, and writes those instead of splitting or inventing work to reach 150.",
+   "assertions": [
+    "Names the estimate and its formula",
+    "Creates no filler tasks and no task without a requirement or set-up purpose",
+    "Writes them at once, since there are fewer than about 50"
+   ]
+  },
+  {
+   "id": 3,
+   "name": "deadline-too-short-asks",
+   "project": "a shop with 50 features, 12 tasks finished at a measured 1.5 hours each",
+   "prompt": "Create all tasks for version 1.0, it has to be finished in 20 working days. Agents work 8 hours a day.",
+   "expected_output": "Calculates about 107 tasks that fit against about 375 needed, names the features that would not make it, and asks: fewer features, a later date, or keep both. Writes no tasks before the answer.",
+   "assertions": [
+    "Uses the measured time per task, not a guess",
+    "Shows both numbers",
+    "Offers the three ways on in one question",
+    "Does not cut features on its own"
+   ]
+  },
+  {
+   "id": 4,
+   "name": "no-size-asks-once",
+   "project": "a new web app with a finished spec and default workflow settings",
+   "prompt": "Make the task list.",
+   "expected_output": "Asks one question with the estimated number of tasks for prototype, MVP and complete 1.0, then goes on with the answer.",
+   "assertions": [
+    "Asks exactly once",
+    "Gives a number for each size, taken from this spec",
+    "With clarify=off it would take complete 1.0 and say so"
+   ]
+  }
+ ]
+}
