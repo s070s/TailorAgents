@@ -746,7 +746,8 @@ fs.lstatSync = (file, ...rest) => { if (String(file).endsWith('placeholder')) th
     if (target.id === 'claude') briefs['item-pipeline.js RULES'] = section(['worktree-item-pipeline', 'scripts', 'item-pipeline.js'], /^const RULES = [\s\S]*?\n\n/m);
     for (const [name, text] of Object.entries(briefs)) assert.ok(text.includes(keys), `${name}: ${text}`);
     const merge = section(['parallel-helpers', 'SKILL.md'], /^## 4\. Review and merge[\s\S]*?(?=^## )/m);
-    assert.match(merge, /Before the merge, .{0,80}review the `workflow:` line asks for: `node "[^"]+\/workflow\.mjs" review-kind --base <base sha> /);
+    // review-kind names the kind of a review, not its moment: flow=batch and review_at=end want one over all parts, review_at=push one before the push
+    assert.match(merge, /Before the merge \(`review_at=end`, or `flow=batch` with `review_at` unset or `auto`: instead once over all parts,[^)]*after the last merge[^)]*; `review_at=push`: [^)]*gated-ship[^)]*\), give it the review the `workflow:` line asks for: `node "[^"]+\/workflow\.mjs" review-kind --base <base sha> /);
   });
 
   // Most subagent tools start in the coordinator's folder: without this step every implementer edits the main checkout.

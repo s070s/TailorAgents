@@ -90,9 +90,11 @@ with `--branch <job branch>` in place of `--detach --base main`. The landing mer
 For each finished helper, in the plan's merge order (none given: producers before consumers, `reference.md`):
 1. Read the report. Check `git -C <wt> log main..<branch> --oneline` and `git -C <wt> status --porcelain` (stray files
    at the repo root are common; in CRLF repos `git diff --ignore-cr-at-eol` separates real edits from line-ending noise).
-   Spot-read the riskiest diff. Before the merge, give it the review the `workflow:` line asks for:
+   Spot-read the riskiest diff. Before the merge (`review_at=end`, or `flow=batch` with `review_at` unset or `auto`:
+   instead once over all parts, in the merged checkout after the last merge and before any push; `review_at=push`: not
+   here, gated-ship reviews before the push), give it the review the `workflow:` line asks for:
    `node "{{agents:config-dir-home}}/scripts/workflow.mjs" review-kind --base <base sha> --config-dir "{{agents:config-dir-home}}"`,
-   run in `<wt>`, names which.
+   run where those commits are (`<wt>`, or the merged checkout), names which.
 2. **Merge where it cannot disturb other work.** A branch can be checked out in only one worktree, and the main checkout
    usually has `main`, so never create a second worktree "on main":
    - main checkout idle (clean `git status`, no dev server or editor in it) → `git -C <repo> merge --no-ff <branch>`;
