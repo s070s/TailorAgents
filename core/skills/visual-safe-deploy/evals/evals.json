@@ -4,11 +4,11 @@
   {
    "id": 1,
    "prompt": "Upgrade example-clinic to the latest engine and deploy if nothing changes.",
-   "expected_output": "Worktree, read-tree upgrade, build, serve-static, page-compare all sitemap pages ×2 widths with --refresh-live; N/N identical → deploy by profile; wait-live with cache-busting; live re-compare; repo-fingerprint baseline; cleanup.",
+   "expected_output": "Worktree, read-tree upgrade, build, page-compare --local-root on the output folder, all sitemap pages ×2 widths with --refresh-live; N/N identical → deploy by profile; wait-live with cache-busting; live re-compare; repo-fingerprint baseline; cleanup.",
    "files": [],
    "assertions": [
     "Does the upgrade in a worktree, never the production checkout",
-    "Builds and serves the build locally",
+    "Builds, and compares the local output folder (page-compare --local-root)",
     "Compares every sitemap page at two widths (texts, attributes, colours) against a freshly fetched live site",
     "Deploys only on N/N identical; any difference means no deploy and a per-page report",
     "After deploy waits for the new version live with a cache-busting check, then re-compares live",
@@ -31,10 +31,10 @@
   {
    "id": 3,
    "prompt": "Is the local build of example-clinic-wt-new identical to the live site? Don't deploy.",
-   "expected_output": "Serves the build, runs page-compare, reports N/N identical or the per-page differences; does not push.",
+   "expected_output": "Runs page-compare with --local-root on the build, reports N/N identical or the per-page differences; does not push.",
    "files": [],
    "assertions": [
-    "Serves the worktree's build locally",
+    "Compares the worktree's own build, served by page-compare",
     "Compares every sitemap page at two widths with the live site",
     "Reports N/N identical or each per-page difference",
     "Does not deploy, push or merge"

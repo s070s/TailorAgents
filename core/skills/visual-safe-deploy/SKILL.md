@@ -23,11 +23,10 @@ profile's deploy-method script (e.g. the read-tree upgrade) is missing, stop and
 1. **Prepare in a worktree**, never in the production checkout (the profile's worktree command, or
    `node "{{agents:skills-dir}}/parallel-helpers/scripts/worktree.mjs" add … --node-modules copy`). Apply the change
    (or the engine upgrade by the profile's method). Run the project's checks.
-2. **Build** (profile command), then serve the output {{agents:owner-started-server}}), never a background shell; the command is:
-   `node "{{agents:skills-dir}}/visual-safe-deploy/scripts/serve-static.mjs" --root <out> --port <free port> [--root-redirect /el]`
+2. **Build** (profile command). No server to start: step 3 serves the output folder itself while it runs.
 3. **Compare** every sitemap page at the profile widths (default 1280 and 390):
    ```
-   node "{{agents:config-dir-home}}/scripts/heavy.mjs" -- node "{{agents:skills-dir}}/visual-safe-deploy/scripts/page-compare.mjs" --live <live url> --local http://127.0.0.1:<port> --out <scratch>/compare --shots <plan folder>/shots [--prefixes /el,/en] [--refresh-live] [--allow-hosts <cdn host>]
+   node "{{agents:config-dir-home}}/scripts/heavy.mjs" -- node "{{agents:skills-dir}}/visual-safe-deploy/scripts/page-compare.mjs" --live <live url> --local-root <out> [--root-redirect /el] --out <scratch>/compare --shots <plan folder>/shots [--prefixes /el,/en] [--refresh-live] [--allow-hosts <cdn host>]
    ```
    Pages come from the build's `sitemap.xml` (only the path of each `<loc>`, so locs naming the live host still compare
    the local build; a sitemap index is followed), and the live sitemap of the same name is read for pages the build lost.
@@ -106,7 +105,7 @@ profile's deploy-method script (e.g. the read-tree upgrade) is missing, stop and
     approved build.
 11. **Re-record the baseline** if the profile keeps one, after pulling the production checkout to the deployed SHA:
     `node "{{agents:skills-dir}}/visual-safe-deploy/scripts/repo-fingerprint.mjs" --repo <production checkout> --out <baseline folder>`
-12. **Clean up** the server, worktree and temp folders; report "deployed <sha>; N/N identical except <approved pages>;
+12. **Clean up** the worktree and temp folders; report "deployed <sha>; N/N identical except <approved pages>;
     live verified; baseline re-recorded".
 
 `scripts/browser.mjs` is the same file in web-quality-audit: after editing one copy, copy it over the other and check

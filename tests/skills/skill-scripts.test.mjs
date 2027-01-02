@@ -349,9 +349,9 @@ describeEachClient(ALL_CLIENTS, target => {
   }
 
   // Starts serve-static on a folder; stop() ends the server by its handle (its pid).
-  async function startServeStatic(root) {
+  async function startServeStatic(root, ...extra) {
     const port = await freePort();
-    const child = spawn(process.execPath, [path.join(SAFE_DEPLOY_SCRIPTS, 'serve-static.mjs'), '--root', root, '--port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [path.join(SAFE_DEPLOY_SCRIPTS, 'serve-static.mjs'), '--root', root, '--port', String(port), ...extra], { stdio: ['ignore', 'pipe', 'pipe'] });
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('serve-static did not start')), RUN_TIMEOUT_MS);
       child.stdout.on('data', (chunk) => { if (String(chunk).includes('serving')) { clearTimeout(timer); resolve(); } });
@@ -1096,6 +1096,37 @@ describeEachClient(ALL_CLIENTS, target => {
       assert.equal(unread.status, 0, unread.stdout + unread.stderr);
       assert.match(unread.stdout, /^live sitemap not read \(sitemap \S+: HTTP 404\): a page that only the live site has is not named$/m);
     });
+  });
+
+  claudeRenderTest('page-compare --local-root serves the build itself, compares as with serve-static, and ends', async (t) => {
+    const sitemap = '<urlset><url><loc>https://live.example/</loc></url><url><loc>https://live.example/about</loc></url></urlset>';
+    const built = (about) => ({ 'el.html': plainPage('<p>Home</p>'), 'about.html': plainPage(`<p>${about}</p>`), 'sitemap.xml': sitemap });
+    const liveRoot = makeFolder('local-root-live'); const localRoot = makeFolder('local-root-build');
+    for (const [root, about] of [[liveRoot, 'About'], [localRoot, 'About us']]) for (const [file, text] of Object.entries(built(about))) fs.writeFileSync(path.join(root, file), text);
+    const servers = [await startServeStatic(liveRoot, '--root-redirect', '/el'), await startServeStatic(localRoot, '--root-redirect', '/el')];
+    try {
+      const compareWith = (args, env = {}) => run(process.execPath, [path.join(SAFE_DEPLOY_SCRIPTS, 'page-compare.mjs'), '--live', servers[0].base, '--out', path.join(scratchDir, 'local-root-out'), '--widths', '800', ...args], { env: { ...process.env, TEMP: scratchDir, TMP: scratchDir, ...env } });
+      const pageLines = (result) => result.stdout.split(/\r?\n/).filter((line) => /^(same|DIFF|FAIL)  /.test(line));
+      const own = compareWith(['--local-root', localRoot, '--root-redirect', '/el']);
+      if (noBrowserHere(own)) return t.skip('no playwright-core or Chrome here');
+      assert.equal(own.status, 1, own.stdout + own.stderr);
+      assert.deepEqual(pageLines(own).map((line) => line.split('  ').slice(0, 2).join(' ')), ['same /@800', 'DIFF /about@800']);
+      assert.deepEqual(pageLines(own), pageLines(compareWith(['--local', servers[1].base])));
+      // A browser that does not start must not leave the server holding the process.
+      const noStart = compareWith(['--local-root', localRoot, '--paths', '/about'], { CHROME_PATH: path.join(scratchDir, 'no-such-chrome') });
+      assert.equal(noStart.status, 1, `${noStart.signal} ${noStart.stdout}${noStart.stderr}`);
+      for (const [args, status, message] of [
+        [['--local', servers[1].base, '--local-root', localRoot], 2, /give --local or --local-root, not both/],
+        [['--local', servers[1].base, '--root-redirect', '/el'], 2, /--root-redirect needs --local-root/],
+        [['--local-root', path.join(localRoot, 'none')], 1, /is not a folder \(nothing was checked\)/],
+      ]) {
+        const refused = compareWith(args);
+        assert.equal(refused.status, status, refused.stdout + refused.stderr);
+        assert.match(refused.stderr, message);
+      }
+    } finally {
+      for (const server of servers) server.stop();
+    }
   });
 
   claudeRenderTest('page-compare: a dark run keeps the pictures and the details of the light run', async (t) => {

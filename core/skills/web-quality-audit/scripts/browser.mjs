@@ -277,7 +277,7 @@ export async function siteBase(options) {
   let isFolder = false;
   try { isFolder = statSync(String(folder)).isDirectory(); } catch { /* not there */ }
   if (!isFolder) { console.error(`FAIL: --local-root ${folder} is not a folder (nothing was checked)`); process.exit(1); }
-  const server = await serveFolder(folder);
+  const server = await serveFolder(folder, { rootRedirect: options["root-redirect"] });
   return { base: server.url, close: server.close };
 }
 

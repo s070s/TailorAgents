@@ -13,7 +13,8 @@
 // Pages load with GET only, from the site's own host and the --allow-hosts, and with no trackers (nothing is sent anywhere);
 // successful live grabs are cached per job (a failed one is never cached, and the older cache of its page is deleted). The local build
 // never loads a file of the live site, also not with --allow-hosts: its old CSS would hide what the build changes.
-// Usage: node page-compare.mjs --live <url> --local <url> --out <folder> [--sitemap <url|file>] [--prefixes /el,/en]
+// Usage: node page-compare.mjs --live <url> --local-root <out folder> [--root-redirect /el] (or --local <url> of a server
+// that already runs) --out <folder> [--sitemap <url|file>] [--prefixes /el,/en]
 //        [--paths /a,/b] [--widths 1280,390] [--color-scheme light|dark] [--refresh-live]
 //        [--shots <folder> [--shot-paths /a,/b]] [--no-layout] [--no-image-bytes] [--label name]
 //        [--allow-hosts cdn.example.com]
@@ -31,7 +32,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { compare, safeName } from "./compare.mjs";
-import { allowedHosts, countByHost, guardContext, launchBrowser, pagePaths, readArguments, reportBlocked, siteOf, sitemapPaths, visit } from "./browser.mjs";
+import { allowedHosts, countByHost, guardContext, launchBrowser, pagePaths, readArguments, reportBlocked, siteBase, siteOf, sitemapPaths, visit } from "./browser.mjs";
 
 const SETTLE_MS = 1200; // most a page may take to settle (carousels, font swaps) after network idle
 const SETTLE_MIN_MS = 300; // always wait this long after the fonts are ready: a late swap must not be missed
@@ -49,10 +50,15 @@ const LONG_TIMER_MS = 2000; // a script timer this long is held: whether it ran 
 const LAST_TIMER_MS = 10000; // a longer one-time timer never runs: a visitor who reads the page has rarely seen its result
 const TIMERS_KEY = "page-compare held timers"; // names the function that runs a frame's held timers
 const FRAME_WAIT_MS = 2000; // most a frame may take to answer
-const options = readArguments(process.argv.slice(2), "live local out sitemap prefixes paths widths color-scheme refresh-live shots shot-paths no-layout no-image-bytes label allow-hosts");
-if (!options.live || !options.local || !options.out) { console.error("usage: --live <url> --local <url> --out <folder>"); process.exit(2); }
+const options = readArguments(process.argv.slice(2), "live local local-root root-redirect out sitemap prefixes paths widths color-scheme refresh-live shots shot-paths no-layout no-image-bytes label allow-hosts");
+const localRoot = options["local-root"];
+if (!options.live || (!options.local && localRoot === undefined) || !options.out) { console.error("usage: --live <url> --local-root <out folder> (or --local <url>) --out <folder>"); process.exit(2); }
+if (options.local && localRoot !== undefined) { console.error("give --local or --local-root, not both"); process.exit(2); }
+if (options["root-redirect"] && localRoot === undefined) { console.error("--root-redirect needs --local-root"); process.exit(2); }
+// --local-root: this process serves the built folder while it runs, so no server has to be started or stopped.
+const built = localRoot === undefined ? null : await siteBase(options);
 const live = String(options.live).replace(/\/$/, "");
-const local = String(options.local).replace(/\/$/, "");
+const local = built ? built.base : String(options.local).replace(/\/$/, "");
 const out = String(options.out);
 const scheme = String(options["color-scheme"] ?? "light");
 const layout = !options["no-layout"];
@@ -439,4 +445,5 @@ try {
   process.exitCode = report.length > 0 && identical === report.length && !missingCss && !liveCss && !onlyLive.pages.length ? 0 : 1;
 } finally {
   await browser.close();
+  await built?.close();
 }
