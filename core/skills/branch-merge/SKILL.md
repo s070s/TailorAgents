@@ -49,6 +49,8 @@ A branch that reads `squash-merged`: merging it would change nothing, but its co
    - How to handle conflicts: keep all features (recommended), decide by the intended behaviour, or one named branch has priority.
 4. The script prints the chosen branches in merge order (a branch after the ones it is built on, else the oldest first) and
    names two that conflict with each other. An order the user gave wins, unless it puts a branch before one it is built on.
+5. A local branch that lacks commits of its remote copy (the overview says so): with none of its own (+0), take
+   `<remote>/<branch>`, else ask. The plan names that commit.
 
 ## 3. Plan
 Show it before anything is merged, then wait for the yes. Only when the request itself names the branch, the target and the
