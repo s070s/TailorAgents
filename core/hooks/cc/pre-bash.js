@@ -6194,18 +6194,27 @@ function printsAroundMatches(name, args) {
   });
 }
 
-// The lines that may hold a credential in what another program prints: NAME=x, name: x (YAML) and "name": "x" (JSON).
-const outputLines = credential => [credential, credential.toLowerCase()].flatMap(key => [`${key}=x`, `${key}: x`, `"${key}": "x"`]);
+// The lines that may hold a credential in what another program prints, at its indents: NAME=x (env) and that quoted
+// (docker inspect), name: x (YAML), "name": "x" (JSON) and name = x (dotnet user-secrets). Compose indents 6 and 8,
+// docker inspect 16, kubectl's data also 2.
+const outputIndents = program => ['', ...(program === 'kubectl' ? ['  '] : []), '      ', '        ', '                '];
+const outputLines = (credential, indents) => [credential, credential.toLowerCase()].flatMap(key => indents.flatMap(indent =>
+  [`${key}=x`, `"${key}=x"`, `${key}: x`, `"${key}": "x"`, `${key} = x`].map(line => `${indent}${line}`)));
+// (db-password as a name)
+const holdsCredentialName = text => text.split(/[^\w-]+/).some(word => lib.secrets.namesCredential(word.replace(/-/g, '_')));
+const NEGATION = /^(?:!|-[ci]?(?:not|ne$))/i;
 
 // What a command behind a pipe prints of the credentials it is handed, one line (outputLines for another program's
-// output, else NAME=value) or object each.
+// output, else NAME=value) or object each. A search there for a name that says it is a credential prints its line.
 function afterCredentials(state, name, args, command, names) {
   const left = lines => ({ ...state, credentials: [...new Set(lines.map(line => line.name))] });
-  const lines = state.credentials.flatMap(credential => (state.isOutput ? outputLines(credential) : [`${credential}=x`])
+  const lines = state.credentials.flatMap(credential => (state.indents ? outputLines(credential, state.indents) : [`${credential}=x`])
     .map(text => ({ text, name: credential })));
   if (SEARCH_COMMANDS.has(name)) {
-    if (searchForm(name, args).shown === 'nothing') return SHOWS_NOTHING;
-    return printsAroundMatches(name, args) ? state : left(searchFilter(name, args)(lines));
+    const search = searchForm(name, args);
+    if (search.shown === 'nothing') return SHOWS_NOTHING;
+    const asksCredential = state.indents && (search.patterns || []).some(holdsCredentialName);
+    return printsAroundMatches(name, args) || asksCredential ? state : left(searchFilter(name, args)(lines));
   }
   // the objects of a JSON text: what is read of them decides (followPipeline, and the properties a command picks here)
   if (name === 'convertfrom-json') return { ...state, parsed: true };
@@ -6219,7 +6228,10 @@ function afterCredentials(state, name, args, command, names) {
   if (name === 'where-object' && state.parsed) return state;
   if (name === 'where-object') {
     const block = blockAfter(command);
-    const [first, ...rest] = block ? block.commands.flatMap(inner => inner.words) : command.words.slice(1);
+    const words = block ? block.commands.flatMap(inner => inner.words) : command.words.slice(1);
+    // (a comparison that asks for a credential's name, not against it)
+    if (state.indents && !words.some(({ value }) => NEGATION.test(value)) && words.some(({ value }) => holdsCredentialName(value))) return state;
+    const [first, ...rest] = words;
     // (? Name -like x)
     const filter = first ? whereFilter([block ? first : { value: `$_.${first.value}` }, ...rest]) : null;
     return filter ? left(filter(lines)) : state;
@@ -6243,8 +6255,9 @@ function checkCredentialOutput(command, name, args, words, start, context) {
   if (isKept) return;
   const credentials = credentialsPrinted(command, name, args, words, start, context);
   if (credentials.length === 0) return;
-  const isOutput = credentialsOfProgram(name, args).length > 0;
-  const state = { ...SHOWS_NOTHING, form: 'credentials', places: lib.secrets.WHOLE_FILE, credentials, isOutput };
+  // (another program's output, whose lines the hook knows by their shapes only)
+  const indents = credentialsOfProgram(name, args).length > 0 ? outputIndents(name) : null;
+  const state = { ...SHOWS_NOTHING, form: 'credentials', places: lib.secrets.WHOLE_FILE, credentials, indents };
   const names = new Set(['name', 'value', 'key', ...Object.keys(process.env).map(variable => variable.toLowerCase())]);
   const shown = followPipeline(state, command, false, dialect, names);
   const isShown = key => lib.secrets.placesHold(shown.places, { keys: [key] });
