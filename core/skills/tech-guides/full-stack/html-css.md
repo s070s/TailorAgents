@@ -37,7 +37,7 @@ Applies to: current MDN reference (HTML living standard, CSS), web.dev Core Web 
 - Name one canonical address per page in `rel="canonical"`, absolute, and the same one in the sitemap; robots.txt and `noindex` are not ways to choose it. [Google canonical][google-canonical]
 - With `hreflang`, each language version lists itself and all the others; links that do not point both ways are ignored. [Google localized versions][google-hreflang]
 - `noindex` works only on a page that may be crawled: a robots.txt block hides it, and the address can still be listed. Look for both left over from a test site. [Google block indexing][google-noindex]
-- The sitemap lists the canonical, absolute addresses that should be found, and no dead or redirected ones. [Google sitemaps][google-sitemap]
+- The sitemap lists the canonical, absolute addresses that should be found. [Google sitemaps][google-sitemap]
 - Structured data describes only what a visitor sees on the page. [Google structured data][google-structured-data]
 - A changed address gets a permanent server-side redirect (301 or 308). [Google redirects][google-redirects]
 
@@ -116,7 +116,7 @@ Applies to: current MDN reference (HTML living standard, CSS), web.dev Core Web 
 - Test with emulated `prefers-reduced-motion: reduce` and print preview.
 - Resize to a phone viewport with the browser toolbars both shown and hidden to confirm `dvh`/`svh` layouts.
 - Network panel: confirm preloads are used (no duplicate font download) and the LCP image has high priority.
-- Search engines: check every page of the sitemap, not one address (status, title, description, canonical, `hreflang`, `noindex`), then robots.txt; Search Console shows what is indexed.
+- Search engines: check every page of the sitemap, not one address (status 200 without a redirect, title, description, canonical, `hreflang`, `noindex`), then robots.txt; Search Console shows what is indexed.
 
 [mdn-html-accessibility]: https://developer.mozilla.org/en-US/docs/Learn_web_development/Core/Accessibility/HTML
 [mdn-label]: https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/label
