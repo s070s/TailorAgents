@@ -1,14 +1,16 @@
 // Finds playwright-core and a system Chrome/Edge without installing anything, and launches it headless.
 // Order: env PLAYWRIGHT_CORE (folder) → `playwright-core` resolvable from the working directory → the newest copy
 // that `npx playwright` left in the npm cache. Browser: env CHROME_PATH → usual Chrome/Edge install paths.
-// Also: the read-only request guard and the page loader every script uses.
+// Also: the read-only request guard and the page loader every script uses, and the static server of a built folder.
 // (Identical copy in the web-quality-audit and visual-safe-deploy skills, so each skill works on its own:
 // after editing one copy, copy it over the other and check that `diff` prints nothing.)
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
+import http from "node:http";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 
 // Windows install roots come from the environment (Windows may sit on D:); the C: literals are only the fallback.
 export function chromeCandidates(env = process.env) {
@@ -229,6 +231,54 @@ export async function pagePaths(options, base) {
     console.error(`FAIL: ${error.message} (nothing was checked; pass --sitemap <file> or --paths /a,/b)`);
     process.exit(1);
   }
+}
+
+const STATIC_TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".avif": "image/avif", ".gif": "image/gif", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".json": "application/json", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml", ".ico": "image/x-icon", ".mp4": "video/mp4", ".webm": "video/webm", ".vtt": "text/vtt", ".webmanifest": "application/manifest+json", ".mjs": "text/javascript", ".wasm": "application/wasm", ".map": "application/json", ".pdf": "application/pdf", ".otf": "font/otf", ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav", ".csv": "text/csv; charset=utf-8", ".jsonld": "application/ld+json" };
+
+// Serves a built site folder on 127.0.0.1 (port 0 = a free one): tries path, path.html, path/index.html, else 404.html.
+// Only files inside the folder are served (no ../ escapes, also not into a sibling folder with a similar name).
+export async function serveFolder(root, { port = 0, rootRedirect } = {}) {
+  const rootPath = resolve(String(root));
+  const existingFile = async (path) => { try { return (await stat(path)).isFile() ? path : null; } catch { return null; } };
+  async function handle(request, response) {
+    let urlPath;
+    try { urlPath = decodeURIComponent(new URL(request.url, "http://local").pathname); } catch { response.writeHead(400); return response.end("bad url"); }
+    if (urlPath === "/" && rootRedirect) { response.writeHead(302, { location: String(rootRedirect) }); return response.end(); }
+    const path = resolve(rootPath, "." + normalize("/" + urlPath));
+    if (path !== rootPath && !path.startsWith(rootPath + sep)) { response.writeHead(403); return response.end(); }
+    // For the root itself path + ".html" is a file beside it, outside the folder.
+    const hit = (await existingFile(path)) || (path !== rootPath && await existingFile(path + ".html")) || (await existingFile(join(path, "index.html")));
+    if (!hit) {
+      const notFound = await existingFile(join(rootPath, "404.html"));
+      response.writeHead(404, { "content-type": STATIC_TYPES[".html"] });
+      return response.end(notFound ? await readFile(notFound) : "not found");
+    }
+    const body = await readFile(hit);
+    response.writeHead(200, { "content-type": STATIC_TYPES[extname(hit).toLowerCase()] || "application/octet-stream" });
+    response.end(body);
+  }
+  const server = http.createServer((request, response) => {
+    handle(request, response).catch((error) => { // one bad request must not stop the server mid-run
+      console.error(`static server: ${request.url}: ${error.message}`);
+      if (!response.headersSent) response.writeHead(500);
+      response.end();
+    });
+  });
+  await new Promise((done, fail) => { server.once("error", fail); server.listen(Number(port), "127.0.0.1", done); });
+  const close = () => new Promise((done) => { server.close(done); server.closeAllConnections(); });
+  return { url: `http://127.0.0.1:${server.address().port}`, rootPath, close };
+}
+
+// The site a script reads: --base, or the folder of --local-root, served inside this process until close().
+export async function siteBase(options) {
+  const folder = options["local-root"];
+  if (folder === undefined) return { base: String(options.base ?? "").replace(/\/$/, ""), close: async () => {} };
+  if (options.base) { console.error("give --base or --local-root, not both"); process.exit(2); }
+  let isFolder = false;
+  try { isFolder = statSync(String(folder)).isDirectory(); } catch { /* not there */ }
+  if (!isFolder) { console.error(`FAIL: --local-root ${folder} is not a folder (nothing was checked)`); process.exit(1); }
+  const server = await serveFolder(folder);
+  return { base: server.url, close: server.close };
 }
 
 // Git Bash rewrites arguments that start with "/" into Windows paths ("/el" → "C:/Program Files/Git/el"); undo it

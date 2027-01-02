@@ -1,17 +1,18 @@
 // Heading outline check per page: exactly one visible <h1>, no skipped levels (h2 → h4), no empty headings (a label or the alt text
 // of a picture counts as text), plus the page title and <html lang>. Prints only pages with problems (or every outline with --show-all).
-// Usage: node heading-outline.mjs --base <url> [--sitemap <url|file>] [--prefixes /el,/en] [--paths /a,/b]
-//        [--widths 390,1280] [--show-all] [--json <file>] [--allow-hosts cdn.example.com]
-// Every page is read at each width; where the outlines differ, each is reported with its width (@390).
+// Usage: node heading-outline.mjs (--base <url> | --local-root <built folder>) [--sitemap <url|file>] [--prefixes /el,/en]
+//        [--paths /a,/b] [--widths 390,1280] [--show-all] [--json <file>] [--allow-hosts cdn.example.com]
+// Every page is read at each width; what holds at only some of them is reported with those widths (@390).
 // Loads pages GET-only from their own host and the --allow-hosts, with no trackers. Exit 0 = every page checked (problems or
 // not); 1 = no page list, a page did not load (listed), or CSS of another host is missing (MISSING CSS names it: it may hide
 // or show headings).
 import { writeFileSync } from "node:fs";
-import { allowedHosts, guardContext, launchBrowser, pagePaths, readArguments, reportBlocked, visit } from "./browser.mjs";
+import { allowedHosts, guardContext, launchBrowser, pagePaths, readArguments, reportBlocked, siteBase, visit } from "./browser.mjs";
 
-const options = readArguments(process.argv.slice(2), "base sitemap prefixes paths width widths show-all json allow-hosts");
-if (!options.base) { console.error("missing --base"); process.exit(2); }
-const base = String(options.base).replace(/\/$/, "");
+const options = readArguments(process.argv.slice(2), "base sitemap prefixes paths width widths show-all json allow-hosts local-root");
+if (!options.base && !options["local-root"]) { console.error("missing --base (or --local-root <built folder>)"); process.exit(2); }
+const site = await siteBase(options);
+const { base } = site;
 const paths = await pagePaths(options, base);
 const widths = String(options.widths ?? options.width ?? "390,1280").split(",").map(Number);
 
@@ -96,4 +97,5 @@ try {
   process.exitCode = failed.length || missingCss ? 1 : 0;
 } finally {
   await browser.close();
+  await site.close();
 }

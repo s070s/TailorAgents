@@ -5,7 +5,7 @@
 // it draws weight 700 — the css weight is the one used.
 // Usage: node fonts-drawn.mjs (--url <url> [--url <url2>] | --base <url> [--sitemap <url|file>] [--prefixes /el,/en]
 //        [--paths /a,/b]) [--widths 390,1280] [--selectors "h1,h2,h3,p,nav a,button"] [--show-all] [--json <file>]
-//        [--shot <folder>]
+//        [--shot <folder>] [--local-root <built folder>: served here in place of --base; --url is then a path]
 // --url prints every sample of those pages (width 1280). --base reads every page of the list at each width (390 and
 // 1280) and prints only the samples drawn with a system font or with nothing, each kind once (--show-all: every
 // sample), then the fonts of the whole site; --json holds every sample.
@@ -13,14 +13,16 @@
 // Exit 1 when a page did not load.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { guardContext, launchBrowser, pagePaths, readArguments, visit } from "./browser.mjs";
+import { guardContext, launchBrowser, pagePaths, readArguments, siteBase, visit } from "./browser.mjs";
 
-const options = readArguments(process.argv.slice(2), "url base sitemap prefixes paths width widths selectors show-all json shot");
-if (!options.url === !options.base) { console.error("give --url <url> for single pages or --base <url> for a whole site"); process.exit(2); }
-const base = options.base ? String(options.base).replace(/\/$/, "") : null;
-const targets = base ? (await pagePaths(options, base)).map((path) => ({ url: base + path, place: path })) : [].concat(options.url).map((url) => ({ url, place: url }));
-const widths = String(options.widths ?? options.width ?? (base ? "390,1280" : "1280")).split(",").map(Number);
-const listAll = !base || Boolean(options["show-all"]);
+const options = readArguments(process.argv.slice(2), "url base sitemap prefixes paths width widths selectors show-all json shot local-root");
+if ((options.url && options.base) || !(options.url || options.base || options["local-root"])) { console.error("give --url <url> for single pages, or --base <url> or --local-root <built folder> for a whole site"); process.exit(2); }
+const wholeSite = !options.url;
+const site = await siteBase(options);
+const pageUrl = (url) => (options["local-root"] ? new URL(url, `${site.base}/`).href : url);
+const targets = wholeSite ? (await pagePaths(options, site.base)).map((path) => ({ url: site.base + path, place: path })) : [].concat(options.url).map((url) => ({ url: pageUrl(url), place: url }));
+const widths = String(options.widths ?? options.width ?? (wholeSite ? "390,1280" : "1280")).split(",").map(Number);
+const listAll = !wholeSite || Boolean(options["show-all"]);
 const selectors = String(options.selectors ?? "h1,h2,h3,p,nav a,button");
 const PER_SELECTOR = 2; // a couple of samples per kind keeps the output short
 
@@ -85,8 +87,9 @@ try {
   if (failed.length) console.log(`NOT LOADED (${failed.length}): ${failed.join("; ")}`);
   if (options.json) writeFileSync(String(options.json), JSON.stringify({ failed, samples: checked }, null, 1));
   // Last, because heavy.mjs prints only the end of the output.
-  if (base) console.log(`fonts drawn in ${checked.length} samples: ${[...siteFonts].sort((a, b) => b[1] - a[1]).map(([name, count]) => `${name} ${count}`).join(", ") || "none"}\npages ${targets.length} × widths ${widths.join(",")}; text samples checked ${checked.length}; drawn with a system font or nothing ${faulty}`);
+  if (wholeSite) console.log(`fonts drawn in ${checked.length} samples: ${[...siteFonts].sort((a, b) => b[1] - a[1]).map(([name, count]) => `${name} ${count}`).join(", ") || "none"}\npages ${targets.length} × widths ${widths.join(",")}; text samples checked ${checked.length}; drawn with a system font or nothing ${faulty}`);
   process.exitCode = failed.length ? 1 : 0;
 } finally {
   await browser.close();
+  await site.close();
 }

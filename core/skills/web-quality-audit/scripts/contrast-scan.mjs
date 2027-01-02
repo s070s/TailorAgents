@@ -7,7 +7,7 @@
 // Text on a photo or gradient is counted as "not judged", and so is hidden or zero-size text. Opacity below 1 (the
 // element's and its ancestors') fades the measured colours. Each page is scrolled once first, so text that fades in
 // when it comes into view is measured, after the fade (1.5 s at most). Any CSS colour works (oklch, color-mix: see colour.mjs).
-// Usage: node contrast-scan.mjs --base <url> [--sitemap <url|file>] [--prefixes /el,/en] [--paths /a,/b]
+// Usage: node contrast-scan.mjs (--base <url> | --local-root <built folder>) [--sitemap <url|file>] [--prefixes /el,/en] [--paths /a,/b]
 //        [--widths 390,1280] [--light-weight 300 [--light-target 7]] [--color-scheme light|dark] [--json <file>]
 //        [--allow-hosts cdn.example.com]
 //    or: node contrast-scan.mjs --pair "<text>,<background>[,<background>…]" [--target 4.5]   (hex colours, no browser)
@@ -15,10 +15,10 @@
 // Loads pages GET-only from their own host and the --allow-hosts, with no trackers. Exit 0 = every page was scanned (problems
 // or not); 1 = no page list, a page did not load (listed), or CSS of another host is missing (MISSING CSS names it).
 import { writeFileSync } from "node:fs";
-import { allowedHosts, guardContext, launchBrowser, pagePaths, readArguments, reportBlocked, visit } from "./browser.mjs";
+import { allowedHosts, guardContext, launchBrowser, pagePaths, readArguments, reportBlocked, siteBase, visit } from "./browser.mjs";
 import { colourTools, nearestPassing } from "./colour.mjs";
 
-const options = readArguments(process.argv.slice(2), "base sitemap prefixes paths widths light-weight light-target color-scheme json allow-hosts pair target");
+const options = readArguments(process.argv.slice(2), "base sitemap prefixes paths widths light-weight light-target color-scheme json allow-hosts pair target local-root");
 
 // --pair: the colour maths alone, for a proposal that no page holds yet.
 function reportPair(pair, target) {
@@ -44,8 +44,9 @@ function reportPair(pair, target) {
 }
 if (options.pair !== undefined) process.exit(reportPair(String(options.pair), Number(options.target ?? 4.5)));
 
-if (!options.base) { console.error("missing --base"); process.exit(2); }
-const base = String(options.base).replace(/\/$/, "");
+if (!options.base && !options["local-root"]) { console.error("missing --base (or --local-root <built folder>)"); process.exit(2); }
+const site = await siteBase(options);
+const { base } = site;
 const paths = await pagePaths(options, base);
 const widths = String(options.widths ?? "390,1280").split(",").map(Number);
 const lightWeight = Number(options["light-weight"] ?? 0); // 0 = house rule off
@@ -172,4 +173,5 @@ try {
   process.exitCode = failed.length || missingCss ? 1 : 0;
 } finally {
   await browser.close();
+  await site.close();
 }

@@ -38,8 +38,9 @@ used, so a local build whose sitemap names the live host still scans the local b
 The contrast and heading scans load files only from the page's own host (and the one it redirects to); the last lines
 name the other hosts whose CSS, fonts or scripts were blocked. `MISSING CSS` (exit 1) = the page was judged without a
 stylesheet a visitor gets: rerun with the `--allow-hosts` it prints, never report that run.
-For "check the client's site", audit a **local build served statically** (visual-safe-deploy's `serve-static.mjs`)
-when one exists, and the live site only for what is live now; dev servers add overlays and differ from production.
+For "check the client's site", audit a **local build** when one exists (the scans and preview-css serve it with
+`--local-root <built folder>` in place of `--base`; `--url` is then a path), and the live site only for what is live
+now; dev servers add overlays and differ from production.
 Every script loads pages GET-only and blocks analytics and trackers; never submit a site's forms yourself.
 Third-party sites ("compare with X") get the same read-only treatment.
 

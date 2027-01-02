@@ -507,6 +507,46 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  // No browser: the page list is read from the server before one is launched.
+  test('the scans serve a built folder themselves with --local-root, and their process ends with the server', () => {
+    const root = makeFolder('local-root-without-sitemap');
+    for (const script of ['contrast-scan.mjs', 'heading-outline.mjs', 'fonts-drawn.mjs']) {
+      const served = auditScript(script, '--local-root', root);
+      assert.equal(served.status, 1, `${script}: ${served.stdout}${served.stderr}`);
+      assert.match(served.stderr, /^FAIL: sitemap http:\/\/127\.0\.0\.1:\d+\/sitemap\.xml: HTTP 404 \(nothing was checked/m, script);
+      const missing = auditScript(script, '--local-root', path.join(root, 'no-such-folder'));
+      assert.equal(missing.status, 1, `${script}: ${missing.stdout}${missing.stderr}`);
+      assert.match(missing.stderr, /no-such-folder is not a folder \(nothing was checked\)/, script);
+      const both = auditScript(script, '--local-root', root, '--base', 'http://127.0.0.1:9');
+      assert.equal(both.status, 2, `${script}: ${both.stdout}${both.stderr}`);
+    }
+  });
+
+  claudeRenderTest('contrast-scan, heading-outline, fonts-drawn and preview-css read a built folder with --local-root as they read a served one', async (t) => {
+    const root = makeFolder('local-root-site');
+    fs.writeFileSync(path.join(root, 'pale.html'), plainPage('<h1>Welcome</h1><main><p style="color:#ccc">A pale paragraph that is long enough to be the sample.</p></main>').replace('<!doctype html>', '<!doctype html><html lang="en">'));
+    fs.writeFileSync(path.join(root, 'sitemap.xml'), '<urlset><url><loc>https://example.com/pale</loc></url></urlset>');
+    const server = await startServeStatic(root);
+    try {
+      const served = auditScript('contrast-scan.mjs', '--base', server.base);
+      if (noBrowserHere(served)) return t.skip('no playwright-core or Chrome here');
+      const local = auditScript('contrast-scan.mjs', '--local-root', root);
+      assert.equal(local.status, 0, local.stdout + local.stderr);
+      assert.match(local.stdout, /#cccccc on #ffffff/);
+      assert.equal(local.stdout, served.stdout);
+      const headings = auditScript('heading-outline.mjs', '--local-root', root);
+      assert.equal(headings.stdout.trim(), 'pages 1; checked 1; with heading problems 0', headings.stderr);
+      const fonts = auditScript('fonts-drawn.mjs', '--local-root', root, '--url', '/pale');
+      assert.equal(fonts.status, 0, fonts.stdout + fonts.stderr);
+      assert.match(fonts.stdout, /^== http:\/\/127\.0\.0\.1:\d+\/pale$/m);
+      const preview = auditScript('preview-css.mjs', '--local-root', root, '--url', '/pale', '--css', 'main p{color:#000 !important}', '--out', path.join(scratchDir, 'local-root-shots'));
+      assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+      assert.match(preview.stdout, /after: .* #000000 /);
+    } finally {
+      server.stop();
+    }
+  });
+
   claudeRenderTest('compare-sheet shows a page below the first screen, down to --max-height', async (t) => {
     const root = makeFolder('sheet-site');
     fs.writeFileSync(path.join(root, 'long.html'), plainPage('<div style="height:900px;background:#c00"></div><div style="height:900px;background:#0c0"></div>'));

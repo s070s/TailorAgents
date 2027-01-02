@@ -8,16 +8,16 @@
 // CSS (an @import after other rules is ignored). Google Fonts hosts are allowed by default (--allow-hosts to change).
 // Usage: node preview-css.mjs --url <page> (--css "<css>" [--css "<more>"] | --css-file <f>) [--focus "main p"]
 //        [--width 390] [--color-scheme light|dark] [--find-variable] [--allow-hosts fonts.googleapis.com,fonts.gstatic.com]
-//        --out <folder>
+//        --out <folder> [--local-root <built folder>: served here; --url is then a path such as /about]
 // --color-scheme dark emulates prefers-color-scheme: dark (as contrast-scan does) and names the shots before-dark.png
 // and after-dark.png, so a light and a dark preview can share one --out folder.
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { guardContext, launchBrowser, readArguments, visit } from "./browser.mjs";
+import { guardContext, launchBrowser, readArguments, siteBase, visit } from "./browser.mjs";
 import { colourTools } from "./colour.mjs";
 
 const SETTLE_MS = 1500;
-const options = readArguments(process.argv.slice(2), "url css css-file focus width color-scheme find-variable allow-hosts out");
+const options = readArguments(process.argv.slice(2), "url css css-file focus width color-scheme find-variable allow-hosts out local-root");
 const css = options["css-file"] ? readFileSync(String(options["css-file"]), "utf8") : options.css === undefined ? "" : [].concat(options.css).join("\n");
 if (!options.url || (!css && !options["find-variable"]) || !options.out) { console.error("usage: --url <page> --css \"...\" --out <folder> [--find-variable]"); process.exit(2); }
 const focus = String(options.focus ?? "main p");
@@ -26,6 +26,8 @@ const colorScheme = String(options["color-scheme"] ?? "light");
 if (!["light", "dark"].includes(colorScheme)) { console.error("--color-scheme must be light or dark"); process.exit(2); }
 const suffix = colorScheme === "dark" ? "-dark" : "";
 mkdirSync(String(options.out), { recursive: true });
+const site = await siteBase(options);
+const pageUrl = options["local-root"] ? new URL(String(options.url), `${site.base}/`).href : String(options.url);
 
 function sample({ focus }) {
   const { toRgb, ratio, hex, paintOf } = window.__colour;
@@ -47,11 +49,11 @@ const browser = await launchBrowser();
 // Closed in finally, so a failed page never leaves the browser (and its profile folder) behind.
 try {
   const context = await browser.newContext({ viewport: { width: Number(options.width ?? 390), height: 844 }, serviceWorkers: "block", reducedMotion: "no-preference", colorScheme, bypassCSP: true }); // a strict security policy of the page would refuse the added CSS
-  await guardContext(context, String(options.url), allowHosts); // read-only: nothing can be submitted, booked or tracked
+  await guardContext(context, pageUrl, allowHosts); // read-only: nothing can be submitted, booked or tracked
   await context.addInitScript(colourTools);
   const page = await context.newPage();
-  const separator = String(options.url).includes("?") ? "&" : "?";
-  const answer = await visit(page, `${options.url}${separator}x=${Date.now()}`);
+  const separator = pageUrl.includes("?") ? "&" : "?";
+  const answer = await visit(page, `${pageUrl}${separator}x=${Date.now()}`);
   if (!answer.ok) { console.error(`FAIL: ${options.url} did not load (${answer.status || answer.error})`); await browser.close(); process.exit(1); }
   await page.evaluate(() => document.fonts.ready);
   const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
@@ -78,4 +80,5 @@ try {
   console.log(`shots in ${options.out} (nothing was saved to the site or repo)`);
 } finally {
   await browser.close();
+  await site.close();
 }
