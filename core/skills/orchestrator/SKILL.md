@@ -12,6 +12,7 @@ You, the main session, are the manager: you talk to the owner, pick the roles, s
 ## When
 - The task needs two or more specialities (design and code and texts, code and security and release), or the owner calls it.
 - Not for a small task or one speciality: do it directly, or give it to one helper (a big job of one speciality: skill parallel-helpers).
+- Not for role profiles saved as files or persona reviews (skill persona-roles).
 - `companies=off` in the workflow settings: only when the owner calls it.
 
 ## Steps

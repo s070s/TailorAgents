@@ -278,6 +278,11 @@ describeEachClient(ALL_CLIENTS, target => {
     ]) for (const text of [skill, brief]) assert.ok(text.includes(words), words);
   });
 
+  test('orchestrator and persona-roles each name the other, so one request has one owner', () => {
+    assert.match(readText(skillFile('roles', 'SKILL.md')), /^\|.*\| skill orchestrator\b/m);
+    assert.match(readText(path.join(skillsDir, 'orchestrator', 'SKILL.md')), /\(skill persona-roles\)/);
+  });
+
   test('the role catalogue names existing skills and areas of skill audit', () => {
     const areas = new Map([...readText(path.join(skillsDir, 'audit', 'references', 'areas.md')).matchAll(/^\| (\d+\.\d+) \| ([^|]+) \|/gm)].map(match => [match[1], match[2]]));
     const rows = readText(skillFile('roles', 'references', 'roles.md')).split('\n').filter(line => /^\| (?!Role )/.test(line));

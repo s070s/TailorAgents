@@ -2,6 +2,8 @@
 
 Read when you pick the cast. A row is a candidate only when its sign is in this app's material; only the software engineer fits every app; a domain may need a role that is not here. Name the specialty that fits the app ("payments back-end engineer", not "engineer"); more of them serve when n is larger than the distinct roles.
 
+This list is for picking the cast; the cards of skill orchestrator hold the working knowledge.
+
 "Look up" names standards to open before a profile cites them, never proof that you know their current text. The numbers behind audit are areas of that skill (`references/areas.md` there); write the ones that fit into the profile, such as `- audit: areas 1.3, 1.4`.
 
 | Role | Sign in the app | Owns | Specialties | Look up | Skills to use |

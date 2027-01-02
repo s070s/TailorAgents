@@ -10,7 +10,8 @@ Writes n profiles of professionals whose work an app needs, each with what the r
 ## Is this the right skill?
 | Request | Do |
 |---|---|
-| "4 expert personas for my app", "a team of roles to review this", "which specialists does it need, as profiles" | this skill |
+| "4 expert personas for my app", "a team of personas to review this", "which specialists does it need, as profiles" | this skill |
+| a part of the work done or checked now by a role, no profile wanted ("let a security engineer look at the login") | skill orchestrator (several fields) or the matching skill |
 | people who use the app, also for their own job (a nurse in a ward app) | skill persona-users |
 | experts and end users together | both skills, one folder each; ask for the folder once |
 | user roles, permissions or an admin role in the app's code; a job ad; an agent definition | neither: do the request as it stands |
