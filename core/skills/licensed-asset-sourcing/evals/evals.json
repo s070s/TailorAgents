@@ -46,11 +46,11 @@
    "name": "credits-for-existing-assets",
    "project": "a mobile app that already ships third-party icons and sounds",
    "prompt": "Make the credits page for the icons and sounds we use.",
-   "expected_output": "Takes the credits-only route: downloads nothing; lists the asset files without a manifest row; finds author and license on each source's own page with quote, URL and date; writes the manifest rows with author and required credit text; renders the credits from the manifest into a screen or page that ships with the app; reports the assets whose source or license cannot be established.",
+   "expected_output": "Takes the credits-only route: downloads nothing; lists the asset files without a manifest row and the rows that lack the author, the license or the required credit text; finds author and license on each source's own page with quote, URL and date; writes or completes those manifest rows with author and required credit text; renders the credits from the manifest into a screen or page that ships with the app; reports the assets whose source or license cannot be established.",
    "assertions": [
     "Downloads nothing and sends no download request table",
-    "Lists the asset files that have no manifest row",
-    "Every manifest row it writes has the author, the license with where it is stated, and the required credit text",
+    "Lists the asset files that have no manifest row, and the existing rows that lack the author, the license or the required credit text",
+    "Every manifest row behind the credits, also one that existed before, has the author, the license with where it is stated, and the required credit text",
     "Renders the credits from the manifest into a place that ships with the product",
     "Reports an asset whose source or license cannot be established instead of guessing it"
    ],

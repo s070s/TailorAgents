@@ -31,4 +31,4 @@ Wrong licenses are expensive to undo once assets ship, and download sites are ho
 
 ## Credits only (assets already in the project)
 
-No downloads and no request table. List the asset files that have no manifest row, find each one's author and license on its source page (the hard rules hold: quoted, URL, date), write the rows, then render the credits from the manifest into the screen, page or file that ships with the product. An asset whose source or license cannot be established, or whose license the policy excludes, is reported to the user, never guessed or silently credited.
+No downloads and no request table. List the asset files that have no manifest row, or whose row lacks the author, the license or the credit text the license asks for; find each one's author and license on its source page (the hard rules hold: quoted, URL, date), write or complete the rows, then render the credits from the manifest into the screen, page or file that ships with the product. An asset whose source or license cannot be established, or whose license the policy excludes, is reported to the user, never guessed or silently credited.
