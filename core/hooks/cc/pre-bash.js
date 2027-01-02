@@ -5812,19 +5812,44 @@ function blockPlaces(commands, places, names) {
   }));
 }
 
-// The members a script block reads of each object ($_.Config.Env), '' for the object itself. What it assigns to a variable
-// is not printed, unless that is the whole object.
+// A PowerShell assignment that starts a command of a block, up to its operator ($c = ..., $h.key += ...), and any variable.
+const BLOCK_ASSIGNMENT = /^(?:\[[\w.[\]]+\])?\$\{?(?:(?:global|script|local|private):)?([\w:]+)\}?(?:\.\w+|\[[^\]]*\])*\s*[+\-*/%]?=(?!=)/i;
+const BLOCK_VARIABLE = /\$\{?(?:(?:global|script|local|private):)?([\w:]+)\}?/gi;
+// more members than a block reads: one variable then counts as holding the whole object
+const MAX_HELD_MEMBERS = 64;
+
+// The members a script block prints of each object ($_.Config.Env), '' for the object itself. What it keeps in a variable
+// is printed when it reads the variable again ($c = $_.Config; $c.Env).
 function blockMembers(commands) {
   if (commands.some(command => command.words.some(({ value }) => /\$(?:input|args)\b|^param\b/i.test(value)))) return [''];
-  return commands.flatMap(command => {
-    const words = command.words.map(token => token.value);
-    const isAssigned = assignsOutput(words, commandStart(words, null, 'powershell'), 'powershell');
-    const members = command.words.flatMap(({ value, quoted }) => [...value.matchAll(PIPELINE_VALUE)].map(use => {
-      const inText = quoted && !value.slice(0, use.index).includes('$(');
-      return inText ? '' : /^(?:\.[\w-]+|\[[^\]]*\])*/.exec(value.slice(use.index + use[0].length))[0];
-    }));
-    return isAssigned ? members.filter(member => member === '') : members;
-  });
+  const held = new Map([['_', ['']], ['psitem', ['']]]);
+  const printed = [];
+  for (const { words } of commands) {
+    // (a quoted first word is a text, not a target)
+    const target = words[0] && !words[0].quoted ? BLOCK_ASSIGNMENT.exec(words.map(token => token.value).join(' ')) : null;
+    // the characters of the words that are the target and its operator
+    let targetLength = target ? target[0].length : 0;
+    const read = words.flatMap(({ value, quoted }) => {
+      const from = targetLength;
+      targetLength = Math.max(0, targetLength - value.length - 1);
+      return [...value.matchAll(BLOCK_VARIABLE)].filter(use => use.index >= from).flatMap(use => {
+        const members = held.get(use[1].toLowerCase()) || [];
+        // (in a string the variable prints whole, and what follows it is text)
+        if (quoted && !value.slice(0, use.index).includes('$(')) return members;
+        const tail = /^(?:\.[\w-]+|\[[^\]]*\])*/.exec(value.slice(use.index + use[0].length))[0];
+        return members.map(member => `${member}${tail}`);
+      });
+    });
+    const name = target?.[1].toLowerCase();
+    if (!target) {
+      printed.push(...read);
+      continue;
+    }
+    // ($a += $a.x + $a.y doubles what $a holds)
+    const kept = [...new Set([...(held.get(name) || []), ...read])];
+    held.set(name, kept.length > MAX_HELD_MEMBERS ? [''] : kept);
+  }
+  return printed;
 }
 
 // Follows the text a command prints through the pipes, the ) of its groups and the members read after them, up to the
@@ -6073,13 +6098,22 @@ const SECRET_JSON_PATH = /secret|passw|token|credential|payload|data|\benv\b|env
 const PARENT_OF_SECRETS = /(?:^|\.)(?:services(?:\[[^\]]*\]|\.[\w-]+(?:\[[^\]]*\])*)?|items(?:\[[^\][]*\]?)*|metadata(?:\[[^\][]*\]?)*|annotations(?![\w-])(?:(?:\[[^\][]*\]?|\.\*)*|.*last-applied-configuration.*)|\*)$/i;
 const picksNoSecret = filter => /\|\s*keys$/.test(filter) || (PLAIN_JSON_PATH.test(filter) && !SECRET_JSON_PATH.test(filter)
   && !PARENT_OF_SECRETS.test(filter) && !filter.split(/[.[\]]+/).some(lib.secrets.namesCredential));
+// a path a later filter can go on from
+const JSON_PATH_STEPS = /^(?:\[\d*\]|\.[\w-]+)+$/;
 
-// What stays of a printed credential that ConvertFrom-Json made objects of, by the members read of them: nothing when each
-// names no secret, a count or names of keys, else all of it. (metadata's own names are no secret.)
+// What stays of a printed credential that ConvertFrom-Json made objects of, by the members read of them, each on from what
+// an earlier step read (state.path): nothing when each names no secret, a count or names of keys, else all of it.
+// (metadata's own names are no secret.)
 const NAMES_ONLY_MEMBER = /\.(?:psobject\.properties\.name|count|length|keys)$/i;
+// what lists every value: .PSObject.Properties and its .Value, a hashtable's .Values and .GetEnumerator()
+const EVERY_VALUE = /\.(?:psobject(?:\.properties(?:\.value)?)?|values|getenumerator)(?!\w)/gi;
 const OWN_METADATA = /\.metadata\.(?=(?:name|namespace|uid|creationTimestamp|labels(?:\.[\w-]+)?)$)/i;
-const parsedMembers = (state, members) => (members.every(member => NAMES_ONLY_MEMBER.test(member) || picksNoSecret(member.replace(OWN_METADATA, '.')))
-  ? SHOWS_NOTHING : state);
+const showsNoSecret = path => NAMES_ONLY_MEMBER.test(path) || picksNoSecret(path.replace(EVERY_VALUE, '[]').replace(OWN_METADATA, '.'));
+
+function parsedMembers(state, members) {
+  const path = members.map(member => `${state.path || ''}${member}`).find(read => !showsNoSecret(read));
+  return path === undefined ? SHOWS_NOTHING : { ...state, path };
+}
 
 // Commands of other programs whose output is a secret or holds one: the words that must follow the program in this order, flags
 // and their values between them left out, and the credentials it then prints, from the arguments after those words ('rest') and all of them.
@@ -6221,9 +6255,12 @@ function afterCredentials(state, name, args, command, names) {
   if (state.parsed && /^(?:select-object|f[tlw]|format-(?:table|list|wide))$/.test(name)) {
     const read = name === 'select-object' ? powershellOptions(args, SELECT_PARAMETERS, SELECT_SWITCHES) : null;
     if (name === 'select-object' && !read) return state;
-    const named = read ? [read.options.get('property'), read.options.get('expandproperty'), ...read.files] : args.filter(arg => !arg.startsWith('-'));
+    const named = read ? [read.options.get('expandproperty'), read.options.get('property'), ...read.files] : args.filter(arg => !arg.startsWith('-'));
     const picked = named.filter(Boolean).join(',').split(',').filter(Boolean);
-    return picked.length > 0 ? parsedMembers(state, picked.map(key => `.${key}`)) : state;
+    if (picked.length === 0) return state;
+    const shown = parsedMembers(state, picked.map(key => `.${key}`));
+    // (only -ExpandProperty goes into a member: a projection keeps the property names for what reads on)
+    return shown === SHOWS_NOTHING || read?.options.has('expandproperty') ? shown : state;
   }
   if (name === 'where-object' && state.parsed) return state;
   if (name === 'where-object') {
@@ -6237,12 +6274,22 @@ function afterCredentials(state, name, args, command, names) {
     return filter ? left(filter(lines)) : state;
   }
   if (name === 'select-object') return { ...afterSelectObject(state, args, names), form: 'credentials' };
-  if ((name === 'jq' || name === 'yq') && operandsOf(args).length <= 1 && picksNoSecret(args.at(-1) || '')) return SHOWS_NOTHING;
+  if ((name === 'jq' || name === 'yq') && operandsOf(args).length <= 1) {
+    const filter = args.at(-1) || '';
+    // (a path goes on from what an earlier filter left: jq .services | jq .web)
+    const path = state.path && /^[.[]/.test(filter) ? `${state.path}${filter.replace(/^\.(?=\[)/, '')}` : filter;
+    if (picksNoSecret(state.path ? path.replace(OWN_METADATA, '.') : path)) return SHOWS_NOTHING;
+    const kept = path.replace(/^\.(?=\[)/, '');
+    if (JSON_PATH_STEPS.test(kept)) return { ...state, path: kept };
+  }
   const text = args.join(' ');
   const printsNames = (name === 'cut' && /-d ?=/.test(text) && /-f ?1$|-f ?1 /.test(text))
     || (AWK_COMMANDS.has(name) && /-F ?=/.test(text) && /\{ *print \$1 *;? *\}/.test(text)) || (name === 'sed' && /^(?:-E )?s(.)=\.\*\$?\1\1g?$/.test(text));
-  const showsText = CONFIG_TEXT_READERS.has(name) || LINE_ORDER_COMMANDS.has(name) || /^(?:tee|tee-object|f[tlw]|(?:format|out)-(?!null)\w+|convertto-\w+)$/.test(name)
-    || (CODE_INTERPRETERS.has(name) && /(?:^| )-m ?json\.tool(?: |$)/.test(text));
+  // (the last: PowerShell's aliases, and Get-Member, whose list gives each property's value, of the parsed objects)
+  const showsText = CONFIG_TEXT_READERS.has(name) || LINE_ORDER_COMMANDS.has(name)
+    || /^(?:tee|tee-object|f[tlw]|(?:format|out)-(?!null)\w+|convertto-\w+|write-output|write-host|group-object|json_pp)$/.test(name)
+    || (CODE_INTERPRETERS.has(name) && /(?:^| )-m ?json\.tool(?: |$)/.test(text))
+    || (state.parsed && /^(?:echo|write|group|gm|get-member)$/.test(name));
   return printsNames || !showsText ? SHOWS_NOTHING : state;
 }
 
