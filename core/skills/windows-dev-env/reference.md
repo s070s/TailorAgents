@@ -49,7 +49,8 @@ Remove a junction before deleting the worktree: `scripts/remove-folder.mjs --pat
    delete; long paths are emptied by mirroring; locks are reported with the likely holder. It refuses a drive root, the
    home folder (and the Users folder), the Windows, Program Files and ProgramData folders, a main repo checkout, a `.git`
    folder and a folder holding the cwd; exit 1 = something refused or still there. It also refuses a folder with git repos
-   anywhere in it and names them (not inside `%TEMP%`, where clones are throw-away).
+   anywhere in it and names them (not inside `%TEMP%`, where clones are throw-away). A single file goes only inside
+   `%TEMP%`; elsewhere `rm` / `Remove-Item` with its ask.
 2. "path too long": robocopy `/MIR` of an empty folder over it (the script does this).
 3. "locked": the script names processes whose command line mentions the folder (often `chrome.exe --user-data-dir=<folder>`).
    The match ignores slash style and case. A holder this session started: `Stop-Process -Id <pid>`, retry. One it did

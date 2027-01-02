@@ -54,8 +54,9 @@ list to the current truth).
      (leave out `--branch` for a detached one; it refuses uncommitted work, git-ignored files that exist nowhere else,
      a locked worktree, one with another worktree inside, the main checkout and any folder `git worktree list` does not
      name for that repo, exit 1 with a `reason`: report the reason, never add `--force` or delete it another way);
-   - its temp folders and logs: `node "{{agents:skills-dir}}/windows-dev-env/scripts/remove-folder.mjs" --path <folder>`
-     on Windows (exit 1 = something refused or locked → step 7);
+   - its temp folders and logs: `node "{{agents:skills-dir}}/windows-dev-env/scripts/remove-folder.mjs" --path <folder or log>`
+     on Windows (exit 1 = something refused or locked → step 7). It deletes a single file only inside `<temp>`: a log
+     elsewhere goes through the ask of `rm` / `Remove-Item`;
    - without those scripts -> `references/without-scripts.md`;
    - anything not matched by `--mine` (above all when recent), and anything unmerged or uncommitted: list it, never touch it, ask.
 4. **Update the state notes** (absolute dates, commit SHAs, what is live, what is next). First compare every SHA the

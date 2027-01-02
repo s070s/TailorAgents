@@ -101,9 +101,9 @@ describeEachClient(ALL_CLIENTS, target => {
 
   // ---- remove-folder.mjs ----
 
-  function runRemoveFolder(folder, preload, { extra = [], temp, home, cwd = testDir } = {}) {
+  function runRemoveFolder(folder, preload, { extra = [], temp, home, cwd = testDir, env: changes = {} } = {}) {
     const preloadArguments = preload ? ['--import', pathToFileURL(preload).href] : [];
-    const env = { ...process.env, ...(temp && { TEMP: temp, TMP: temp, TMPDIR: temp }), ...(home && { HOME: home, USERPROFILE: home }) };
+    const env = { ...process.env, ...(temp && { TEMP: temp, TMP: temp, TMPDIR: temp }), ...(home && { HOME: home, USERPROFILE: home }), ...changes };
     const result = spawnSync(process.execPath, [...preloadArguments, REMOVE_FOLDER, '--path', folder, ...extra], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, cwd, env });
     return { code: result.status, output: `${result.stdout}${result.stderr}` };
   }
@@ -247,6 +247,30 @@ syncBuiltinESMExports();
     assert.ok(fs.existsSync(path.join(outsideRepo, 'base.txt')), 'the repo behind the link lost files');
     makeRepo(path.join('rf-temp', 'clone'));
     assert.equal(runRemoveFolder(temp, undefined, { temp }).code, 1, 'the whole temp folder with a clone in it went');
+  });
+
+  test('remove-folder.mjs deletes a single file inside the temp folder only, and none in a .git folder', () => {
+    const temp = makeFolder('rf-file-temp');
+    const inTemp = path.join(makeFolder(path.join('rf-file-temp', 'run')), 'a.log');
+    const inGit = path.join(makeFolder(path.join('rf-file-temp', 'run', '.git')), 'config');
+    const outside = path.join(makeFolder('rf-file-outside'), 'b.log');
+    for (const file of [inTemp, inGit, outside]) fs.writeFileSync(file, 'text');
+    makeLink(path.dirname(outside), path.join(temp, 'way-out'));
+    const gone = runRemoveFolder(inTemp, undefined, { temp });
+    assert.equal(gone.code, 0, gone.output);
+    assert.match(gone.output, /^deleted /m);
+    assert.ok(!fs.existsSync(inTemp), 'the file is still there');
+    for (const [file, reason] of [
+      [inGit, /\.git folder/],
+      [outside, /a file outside the temp folder: ask the user/],
+      [path.join(temp, 'way-out', 'b.log'), /a file outside the temp folder/],
+    ]) {
+      const refused = runRemoveFolder(file, undefined, { temp });
+      assert.equal(refused.code, 1, `${file}: ${refused.output}`);
+      assert.match(refused.output, /^refused /m);
+      assert.match(refused.output, reason);
+      assert.ok(fs.existsSync(file), `${file} is gone`);
+    }
   });
 
   // Asked of the exported refusal(), never of a run that could delete: the only --path given is a folder that is gone.

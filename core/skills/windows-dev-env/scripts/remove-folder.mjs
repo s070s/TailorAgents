@@ -2,6 +2,8 @@
 // follows them into real folders), retries, mirrors an empty folder over it for paths longer than 260 characters,
 // and when files are locked, lists the processes whose command line mentions the folder (it never kills them).
 // A --path that is itself a junction/symlink is unlinked only; its target is never touched.
+// A --path that is a single file goes only inside the temp folder (a session's logs): elsewhere rm and Remove-Item,
+// which ask first, are the way.
 // Refuses a drive root, the home folder or any folder above it (the Users folder), the Windows, Program Files and
 // ProgramData folders, a folder holding the current directory, a main repo checkout (a folder with a .git
 // directory; worktrees have a .git file and stay removable) and a .git folder itself, also when the path reaches it
@@ -13,7 +15,7 @@
 import { spawnSync } from "node:child_process";
 import { lstatSync, mkdtempSync, readdirSync, realpathSync, rmdirSync, rmSync, unlinkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, parse, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
 const USAGE = "usage: --path <folder> [--allow-repos]";
 const paths = [];
@@ -123,6 +125,12 @@ function systemFolderRefusal(full) {
   return null;
 }
 
+function fileRefusal(full) {
+  if (!isInsideTemp(full)) return "a file outside the temp folder: ask the user";
+  if (realPath(full).split(sep).some((part) => part.toLowerCase() === ".git")) return "a file in the .git folder of a repo";
+  return null;
+}
+
 // Exported for the tests: a drive root is never tried with a real run.
 export function refusal(full) {
   if (full === parse(full).root) return "a drive root";
@@ -135,6 +143,11 @@ export function refusal(full) {
   return null;
 }
 
+function reportLocked(full) {
+  const holders = likelyHolders(full);
+  console.log(`locked    ${full}${holders.length ? ` — held by: ${holders.join(", ")}` : " — no process names it; retry after a restart"}`);
+}
+
 let failed = 0;
 for (const folder of paths) {
   const full = resolve(folder);
@@ -144,6 +157,13 @@ for (const folder of paths) {
   if (top.isSymbolicLink()) {
     if (unlinkLink(full)) console.log(`unlinked  ${full} (link only; target untouched)`);
     else { console.log(`locked    ${full} (could not unlink the link)`); failed++; }
+    continue;
+  }
+  if (top.isFile()) {
+    const why = refusal(full) ?? fileRefusal(full);
+    if (why) { console.log(`refused   ${full} (${why})`); failed++; }
+    else if (tryRemove(full)) console.log(`deleted   ${full}`);
+    else { reportLocked(full); failed++; }
     continue;
   }
   let refused = refusal(full);
@@ -158,8 +178,7 @@ for (const folder of paths) {
   if (tryRemove(full)) { console.log(`deleted   ${full}${links.length ? ` (${links.length} link(s) unlinked first)` : ""}${withRepos}`); continue; }
   mirrorEmpty(full);
   if (tryRemove(full)) { console.log(`deleted   ${full} (after emptying long paths)${withRepos}`); continue; }
-  const holders = likelyHolders(full);
-  console.log(`locked    ${full}${holders.length ? ` — held by: ${holders.join(", ")}` : " — no process names it; retry after a restart"}`);
+  reportLocked(full);
   failed++;
 }
 process.exitCode = failed ? 1 : 0; // no exit() here: a test that imports refusal() goes on after this line
