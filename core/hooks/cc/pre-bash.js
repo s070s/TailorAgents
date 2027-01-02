@@ -5802,6 +5802,21 @@ function blockAfter(command) {
   return { commands, last, operators: [] };
 }
 
+// blockAfter with the blocks that stand after a flag or a comma too: -Begin { } -Process { } -End { }, -Process { }, { }.
+function scriptBlocksAfter(command) {
+  let block = blockAfter(command);
+  const commands = [];
+  while (block) {
+    commands.push(...block.commands);
+    const { last, operators } = block;
+    const link = operators.length === 0 && last.next?.words.length === 1 ? last.next : null;
+    const following = link && /^(?:-\w+|,)$/.test(link.words[0].value) ? blockAfter(link) : null;
+    if (!following) return { ...block, commands };
+    block = following;
+  }
+  return null;
+}
+
 // The places the uses of $_ in a block show; a whole object in a string, or another name for it, shows it all.
 function blockPlaces(commands, places, names) {
   const words = commands.flatMap(command => command.words);
@@ -5813,8 +5828,28 @@ function blockPlaces(commands, places, names) {
 }
 
 // A PowerShell assignment that starts a command of a block, up to its operator ($c = ..., $h.key += ...), and any variable.
-const BLOCK_ASSIGNMENT = /^(?:\[[\w.[\]]+\])?\$\{?(?:(?:global|script|local|private):)?([\w:]+)\}?(?:\.\w+|\[[^\]]*\])*\s*[+\-*/%]?=(?!=)/i;
+const BLOCK_ASSIGNMENT = /^\s*(?:\[[\w.[\]]+\])?\$\{?(?:(?:global|script|local|private):)?([\w:]+)\}?(?:\.\w+|\[[^\]]*\])*\s*[+\-*/%]?=(?!=)/i;
 const BLOCK_VARIABLE = /\$\{?(?:(?:global|script|local|private):)?([\w:]+)\}?/gi;
+// The variables an assignment that starts a command of a block fills ($a = $b = ... fills both), and the characters of the
+// command's words they take with their operators. A quoted word is a text, not a target.
+function blockTargets(words) {
+  const quotedAt = words.findIndex(token => token.quoted);
+  const text = words.slice(0, quotedAt < 0 ? words.length : quotedAt).map(token => token.value).join(' ');
+  const targets = [];
+  let length = 0;
+  for (let match = BLOCK_ASSIGNMENT.exec(text); match; match = BLOCK_ASSIGNMENT.exec(text.slice(length))) {
+    targets.push(match[1].toLowerCase());
+    length += match[0].length;
+  }
+  return { targets, length };
+}
+
+// True when PowerShell prints what the assignment keeps: ($x = $_), not if ($x = $_).
+function printsAssignment(command) {
+  return (command.beforeOperators || []).at(-1) === '('
+    && !POWERSHELL_CONDITION_KEYWORDS.has((command.previous?.words.at(-1)?.value || '').toLowerCase());
+}
+
 // more members than a block reads: one variable then counts as holding the whole object
 const MAX_HELD_MEMBERS = 64;
 
@@ -5824,11 +5859,10 @@ function blockMembers(commands) {
   if (commands.some(command => command.words.some(({ value }) => /\$(?:input|args)\b|^param\b/i.test(value)))) return [''];
   const held = new Map([['_', ['']], ['psitem', ['']]]);
   const printed = [];
-  for (const { words } of commands) {
-    // (a quoted first word is a text, not a target)
-    const target = words[0] && !words[0].quoted ? BLOCK_ASSIGNMENT.exec(words.map(token => token.value).join(' ')) : null;
-    // the characters of the words that are the target and its operator
-    let targetLength = target ? target[0].length : 0;
+  for (const command of commands) {
+    const { words } = command;
+    const { targets, length } = blockTargets(words);
+    let targetLength = length;
     const read = words.flatMap(({ value, quoted }) => {
       const from = targetLength;
       targetLength = Math.max(0, targetLength - value.length - 1);
@@ -5840,14 +5874,12 @@ function blockMembers(commands) {
         return members.map(member => `${member}${tail}`);
       });
     });
-    const name = target?.[1].toLowerCase();
-    if (!target) {
-      printed.push(...read);
-      continue;
-    }
-    // ($a += $a.x + $a.y doubles what $a holds)
-    const kept = [...new Set([...(held.get(name) || []), ...read])];
-    held.set(name, kept.length > MAX_HELD_MEMBERS ? [''] : kept);
+    if (targets.length === 0 || printsAssignment(command)) printed.push(...read);
+    targets.forEach(name => {
+      // ($a += $a.x + $a.y doubles what $a holds)
+      const kept = [...new Set([...(held.get(name) || []), ...read])];
+      held.set(name, kept.length > MAX_HELD_MEMBERS ? [''] : kept);
+    });
   }
   return printed;
 }
@@ -5879,12 +5911,11 @@ function followPipeline(state, command, inArgument, dialect, names) {
       const name = runsByXargs(words, start) ? 'xargs' : commandName(words[start] || '');
       const args = words.slice(start + 1);
       const isForEach = (FOLLOWED_NAMES[name] || name) === 'foreach-object';
-      const block = args.length === 0 ? blockAfter(next) : null;
+      // (of parsed objects also the blocks that stand after a flag: -Process { })
+      const block = isForEach && shown.parsed ? scriptBlocksAfter(next) : args.length === 0 ? blockAfter(next) : null;
       if (isForEach && shown.parsed) {
-        // (the block of -Process { } stands after a flag)
-        const body = blockAfter(next);
-        const members = body ? blockMembers(body.commands) : args.filter(arg => !arg.startsWith('-')).map(arg => `.${arg}`);
-        if (body || members.length > 0) shown = parsedMembers(shown, members);
+        const members = block ? blockMembers(block.commands) : args.filter(arg => !arg.startsWith('-')).map(arg => `.${arg}`);
+        if (block || members.length > 0) shown = parsedMembers(shown, members);
       } else if (isForEach && block) shown = { ...shown, form: 'changed', places: blockPlaces(block.commands, shown.places, names) };
       else if (isForEach && args.length === 1 && /^\w+$/.test(args[0])) {
         shown = { ...shown, places: lib.secrets.memberPlaces(`.${args[0]}`, shown.places, names).places };
@@ -6092,7 +6123,8 @@ function credentialsPrinted(command, name, args, words, start, context) {
 
 // jq .State.Status, jq '.[0].Name', jq '.data | keys': one path that names no secret and ends above none, or names only
 const PLAIN_JSON_PATH = /^(?:\.?\[\d*\])*(?:\.[\w-]+(?:\[\d*\])*)+$/;
-const SECRET_JSON_PATH = /secret|passw|token|credential|payload|data|\benv\b|environment|\.config$|^(?:\.?\[\d*\])*\.value$/i;
+// (an index after .Config or .value, as in .Config[], still gives what they hold)
+const SECRET_JSON_PATH = /secret|passw|token|credential|payload|data|\benv\b|environment|(?:\.(?:container)?config|^(?:\.?\[\d*\])*\.value)(?:\[\d*\])*$/i;
 // A path that ends above secrets and so prints them: a compose service, the items of a list, the metadata of an object, its
 // annotations as a whole or the last-applied one (which holds the data of a secret), every key.
 const PARENT_OF_SECRETS = /(?:^|\.)(?:services(?:\[[^\]]*\]|\.[\w-]+(?:\[[^\]]*\])*)?|items(?:\[[^\][]*\]?)*|metadata(?:\[[^\][]*\]?)*|annotations(?![\w-])(?:(?:\[[^\][]*\]?|\.\*)*|.*last-applied-configuration.*)|\*)$/i;
@@ -6104,9 +6136,9 @@ const JSON_PATH_STEPS = /^(?:\[\d*\]|\.[\w-]+)+$/;
 // What stays of a printed credential that ConvertFrom-Json made objects of, by the members read of them, each on from what
 // an earlier step read (state.path): nothing when each names no secret, a count or names of keys, else all of it.
 // (metadata's own names are no secret.)
-const NAMES_ONLY_MEMBER = /\.(?:psobject\.properties\.name|count|length|keys)$/i;
-// what lists every value: .PSObject.Properties and its .Value, a hashtable's .Values and .GetEnumerator()
-const EVERY_VALUE = /\.(?:psobject(?:\.properties(?:\.value)?)?|values|getenumerator)(?!\w)/gi;
+const NAMES_ONLY_MEMBER = /\.(?:psobject\.(?:properties|members)\.name|count|length|keys)$/i;
+// what lists every value: .PSObject.Properties or .Members and their .Value, a hashtable's .Values and .GetEnumerator()
+const EVERY_VALUE = /\.(?:psobject(?:\.(?:properties|members)(?:\.value)?)?|values|getenumerator)(?!\w)/gi;
 const OWN_METADATA = /\.metadata\.(?=(?:name|namespace|uid|creationTimestamp|labels(?:\.[\w-]+)?)$)/i;
 const showsNoSecret = path => NAMES_ONLY_MEMBER.test(path) || picksNoSecret(path.replace(EVERY_VALUE, '[]').replace(OWN_METADATA, '.'));
 
@@ -6276,8 +6308,10 @@ function afterCredentials(state, name, args, command, names) {
   if (name === 'select-object') return { ...afterSelectObject(state, args, names), form: 'credentials' };
   if ((name === 'jq' || name === 'yq') && operandsOf(args).length <= 1) {
     const filter = args.at(-1) || '';
-    // (a path goes on from what an earlier filter left: jq .services | jq .web)
-    const path = state.path && /^[.[]/.test(filter) ? `${state.path}${filter.replace(/^\.(?=\[)/, '')}` : filter;
+    // (a path goes on from what an earlier filter left: jq .services | jq .web; with -s its first index only takes that out of a list)
+    const isSlurped = args.some(arg => /^(?:-\w*s\w*|--slurp)$/.test(arg));
+    const step = filter.replace(isSlurped ? /^\.?\[\d*\]/ : /^\.(?=\[)/, '');
+    const path = state.path && /^[.[]/.test(filter) ? `${state.path}${step}` : filter;
     if (picksNoSecret(state.path ? path.replace(OWN_METADATA, '.') : path)) return SHOWS_NOTHING;
     const kept = path.replace(/^\.(?=\[)/, '');
     if (JSON_PATH_STEPS.test(kept)) return { ...state, path: kept };
