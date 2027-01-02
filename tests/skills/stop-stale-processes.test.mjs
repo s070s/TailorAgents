@@ -9,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { SCRATCH_BASE, ALL_CLIENTS, describeEachClient, fullRunTest } from '../support/rendered-clients.mjs';
+import { SCRATCH_BASE, ALL_CLIENTS, REPO_DIR, describeEachClient, fullRunTest } from '../support/rendered-clients.mjs';
 
 describeEachClient(ALL_CLIENTS, target => {
   const SCRIPT = path.join(target.treeDir, 'skills', 'stop-stale-processes', 'scripts', 'stale-processes.mjs');
@@ -99,6 +99,50 @@ describeEachClient(ALL_CLIENTS, target => {
   const CLIENT = 999300;
   const clientProcess = () => processInfo(CLIENT, 1, 'claude.exe', 5 * HOUR_MS);
   const shellJob = (id, ageMs, extra = {}) => processInfo(id, CLIENT, 'bash.exe', ageMs, { p: GIT_LAUNCHER, c: CLAUDE_BASH, ...extra });
+
+  // The skill and the hooks as the client's manifest installs them below a home of their own: Codex keeps its skills
+  // apart from its config dir.
+  function installLayout() {
+    const homeDir = fs.mkdtempSync(path.join(testDir, 'home-'));
+    const { install } = JSON.parse(fs.readFileSync(path.join(REPO_DIR, 'clients', target.id, 'manifest.json'), 'utf8'));
+    const belowHome = folder => path.join(homeDir, folder.replace(/^~\//, ''));
+    const configDir = belowHome(install.configDir.default);
+    const skillsRoot = install.roots?.find(root => root.prefix === 'skills/');
+    const skillsDir = skillsRoot ? belowHome(skillsRoot.configDir.default) : path.join(configDir, 'skills');
+    fs.cpSync(path.join(target.treeDir, 'skills', 'stop-stale-processes'), path.join(skillsDir, 'stop-stale-processes'), { recursive: true });
+    fs.cpSync(path.join(target.treeDir, 'hooks'), path.join(configDir, 'hooks'), { recursive: true });
+    return { homeDir, configDir, script: path.join(skillsDir, 'stop-stale-processes', 'scripts', 'stale-processes.mjs') };
+  }
+
+  function runInstalled({ homeDir, script }, configDirVariable = '') {
+    writeState([]);
+    const env = testEnvironment({ HOME: homeDir, USERPROFILE: homeDir, [target.configDirEnv]: configDirVariable });
+    return spawnSync(process.execPath, [script], { env, encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+  }
+
+  test('installed as the manifest places it: the script finds the hooks in the default config dir', () => {
+    const result = runInstalled(installLayout());
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^sure: 0 {2}unsure: 0$/m);
+  });
+
+  test('hooks that are not beside the skills are found in the config dir the client\'s variable names', () => {
+    const layout = installLayout();
+    const movedDir = path.join(layout.homeDir, 'moved');
+    fs.cpSync(path.join(layout.configDir, 'hooks'), path.join(movedDir, 'hooks'), { recursive: true });
+    fs.rmSync(path.join(layout.configDir, 'hooks'), { recursive: true });
+    const result = runInstalled(layout, movedDir);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^sure: 0 {2}unsure: 0$/m);
+  });
+
+  test('without hooks anywhere the script says so in one line and exits 1', () => {
+    const layout = installLayout();
+    fs.rmSync(path.join(layout.configDir, 'hooks'), { recursive: true });
+    const result = runInstalled(layout);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stderr, /^hooks\/cc\/lib\.js was not found [^\n]*: nothing was checked or stopped\n$/);
+  });
 
   test('orphans: sure leftovers are STOP, other agent-kind orphans are ASK, the user\'s apps and Windows\' own are not listed', () => {
     writeState([

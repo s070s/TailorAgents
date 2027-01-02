@@ -31,11 +31,29 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const HOOKS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'hooks', 'cc');
+
+// The hooks lie beside the skills folder; where the skills are kept elsewhere (Codex, a repo's set-up) they are in the
+// config dir.
+function installedHooksDir() {
+  const aboveSkills = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+  const defaultDir = '{{agents:config-dir-home}}'.replace('$HOME', os.homedir());
+  return [aboveSkills, process.env['{{agents:config-dir-env}}'], defaultDir]
+    .filter(Boolean)
+    .map(folder => path.join(folder, 'hooks', 'cc'))
+    .find(folder => fs.existsSync(path.join(folder, 'lib.js')));
+}
+
+const HOOKS_DIR = installedHooksDir();
+if (!HOOKS_DIR) {
+  // written at once: process.exit does not wait for a pipe, and lib.writeErr is one of the hooks that are missing
+  fs.writeSync(2, 'hooks/cc/lib.js was not found beside the skills folder or in the config dir: nothing was checked or stopped\n');
+  process.exit(1);
+}
 const lib = require(path.join(HOOKS_DIR, 'lib.js'));
 const scan = require(path.join(HOOKS_DIR, 'procscan.js'));
 
