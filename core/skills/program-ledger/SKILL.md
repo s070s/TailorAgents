@@ -16,11 +16,13 @@ Run long programs from two files outside the repo: a **plan** (the spec, stable)
 | `<plans_dir>/<project>-<program>.md` (plan) | phases/packages, item blocks (`#### <ID> <title>`), decision rows D-nn, supersession table, reconciliation map, traceability checklists | live status |
 | `<plans_dir>/<project>-<program>.ledger.md` | entries (newest first), usage log, batch table, estimate | specs |
 
+A repo with `.agents/project/tasks/`: specs and statuses stay there (skill project-tasks; batches: `TASK-PLAN.md`). The plan then has no item blocks and its reconciliation map names those tasks by ID; the ledger holds only the in-flight table, owner quotes, decisions, usage and the RESUME line.
+
 Outside the repo: no commit churn, survives worktree resets, parallel sessions can read it. Agents working on items **never edit either file**: the coordinator owns them. Never rename a file or memory entry that a program prompt cites by name; add a pointer instead. Templates: `assets/ledger-template.md`, `assets/plan-skeleton.md`.
 
 Setting up a new program (before the first batch) -> `references/program-start.md`. Hand-off to another session, account or PC, or close-out -> `references/close-out.md`.
 
-Setting up a program, finish with this check: plan file has every item block complete (`#### <ID>`, files, **red test**, acceptance, **conflicts/waits**), decisions table, supersessions, reconciliation map; ledger has the header (statuses), the in-flight table, a first entry ending in RESUME, the usage log; and the **resume protocol below is written into the ledger header**, so a session without this skill can still resume.
+Setting up a program, finish with this check: plan file has every item block complete (`#### <ID>`, files, **red test**, acceptance, **conflicts/waits**; none beside task files), decisions table, supersessions, reconciliation map; ledger has the header (statuses), the in-flight table, a first entry ending in RESUME, the usage log; and the **resume protocol below is written into the ledger header**, so a session without this skill can still resume.
 
 ## Ledger entries
 
@@ -80,7 +82,7 @@ When two owner instructions conflict, the most recent one wins; record both quot
 |---|---|
 | resume / resume development | continue from the newest RESUME line, no questions |
 | resume until all is finished | batch after batch; stop only for a genuine owner decision or a hard limit |
-| progress? | skill progress-report with this ledger (`--ledger`); from here: in flight with what each task is FOR, next; start nothing |
+| progress? | skill progress-report with this ledger (`--ledger`, not beside task files); from here: in flight with what each task is FOR, next; start nothing |
 | stop for now / stop at a clean boundary | skill `usage-pacing-and-stable-stop`, "On a breach or a stop request" and its wrap-up; this ledger gets the resume entry |
 | do 1-4 / do B-37 | exactly those; an offer not named is declined |
 | acceptance criteria: ... | report against every line; list what cannot be done and why |

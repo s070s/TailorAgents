@@ -5,7 +5,7 @@ description: "Turn requirements into task files. Use to plan, start, finish, res
 
 # Project tasks
 
-One self-contained JSON file per task in `.agents/project/tasks/` (schema 2.3); `TASKS.md` and the resume point are generated. The script owns the files and the tracking; you own the cut and the wording.
+One self-contained JSON file per task in `.agents/project/tasks/` (schema 2.3); `TASKS.md` and the resume point are generated. The script owns the files and the tracking; you own the cut and the wording. Work over several sessions with helpers in flight → also skill program-ledger; specs and statuses stay here.
 
 `T` below = `node "{{agents:config-dir-home}}/scripts/tasks.mjs"`. Run it anywhere inside the repo. Git modes, what the requirements check reads, the lock and the migration of old files: `{{agents:config-dir}}/project/README.md`.
 
