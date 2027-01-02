@@ -1387,6 +1387,13 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(readSkill('fresh-pc-setup'), /\bterminator-mcp-agent@\d/);
   });
 
+  // Every client ships the Playwright server switched off, so a session without its tools must learn where to turn it on.
+  test('playwright-e2e: names the skill that turns its MCP server on', () => {
+    const readSkill = (name) => fs.readFileSync(path.join(SKILLS_DIR, name, 'SKILL.md'), 'utf8');
+    assert.match(readSkill('playwright-e2e'), /no browser_ tools on a PC: skill fresh-pc-setup/);
+    assert.match(readSkill('fresh-pc-setup'), /^description: .*\bMCP\b/m);
+  });
+
   // ---- text_health.py ---------------------------------------------------------------------------------------------
 
   const MOJIBAKE_TEXT = 'caf\u00c3\u00a9\n';
