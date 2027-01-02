@@ -21,7 +21,7 @@
       "max_attempts": 3,
       "last_attempt_at": null,
       "last_error": null,
-      "resume_note": "Desktop done 2026-12-29 (main 2d716e6, Claude Code only). Left: the same on the laptop; then the README notice about 7616908 goes."
+      "resume_note": "Desktop done 2026-12-29 (main 2d716e6, Claude Code only). Left: the same on the laptop."
     },
     "git": {
       "base_commit": null,

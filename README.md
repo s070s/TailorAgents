@@ -281,7 +281,7 @@ Some skills also have `scripts/`, `references/`, `evals/` (test prompts with the
 
 Automated checks run on every test run, against scratch homes and scratch renders. Live checks were made with the real clients on the owner's PC (Windows 11) after `install.ps1 -Clients all` on 2026-11-16 (Claude Code) and 2026-11-17 (the other three, each in a scratch git repo: a read of another client's folder, a session start, and a file left uncommitted).
 
-2026-12-26: commits after 7616908 are checked on Linux only. Install from 7616908 until the Windows check is recorded here.
+Install from `main`. Claude Code has been installed and used with it on Windows since 2026-12-29 (the newest changes have no recorded install). Codex, Copilot and OpenCode were last tried live on 2026-11-27, so the changes since then are not tried in them, and the check on a second PC is still open.
 
 ### Claude Code
 
@@ -297,7 +297,7 @@ Automated checks run on every test run, against scratch homes and scratch render
 |---|---|
 | Render, isolation, guards (all pre-bash cases), plugin (guard-core), hooks, scripts, skills | tested automatically |
 | Install (including the OpenCode 1 conversion), re-install, sync | tested automatically; live re-install over the existing set-up |
-| Live: guard refusal reaches the model, session-start note arrives, stop check continues the turn | verified 2026-11-17, OpenCode Desktop 2.3.0 (`opencode-cli run`, free model; the stop check's follow-up turn runs in OpenCode's background service and shows in the saved session) |
+| Live: guard refusal reaches the model, session-start note arrives, stop check continues the turn | verified 2026-11-17, OpenCode Desktop 2.3.0 (`opencode-cli run`, free model; the stop check's follow-up turn runs in OpenCode's background service and shows in the saved session); guard refusal again 2026-11-27, same version |
 
 ### GitHub Copilot CLI
 
@@ -305,7 +305,7 @@ Automated checks run on every test run, against scratch homes and scratch render
 |---|---|
 | Render, isolation, hook adapter, PowerShell guard cases, every ask refused with a hint, hooks, scripts, skills | tested automatically |
 | Install, re-install, sync | tested automatically; live re-install over the existing set-up |
-| Live: guard refusal reaches the model, session-start note arrives, stop check continues the turn | verified 2026-11-17, Copilot CLI 1.0.112 (`copilot -p`) |
+| Live: guard refusal reaches the model, session-start note arrives, stop check continues the turn | verified 2026-11-17, Copilot CLI 1.0.112 (`copilot -p`); guard refusal and the prompt note again 2026-11-27, Copilot CLI 1.0.117 |
 
 ### OpenAI Codex CLI
 
@@ -313,7 +313,7 @@ Automated checks run on every test run, against scratch homes and scratch render
 |---|---|
 | Render, isolation, hook adapter, prompt rules for every ask, TOML merge, instruction size budget, hooks, scripts, skills | tested automatically |
 | Install, re-install, sync | tested automatically; live re-install over the existing set-up |
-| Live: guard refusal reaches the model, session-start note arrives, stop check continues the turn | verified 2026-11-17, Codex CLI 0.168.0 from winget (`codex exec`, after `/hooks` approval) |
+| Live: guard refusal reaches the model, session-start note arrives, stop check continues the turn | verified 2026-11-17, Codex CLI 0.168.0 from winget (`codex exec`, after `/hooks` approval); guard refusal again 2026-11-27, Codex CLI 0.170.0 |
 | Codex version installed on the development PC; Codex's own matcher against the generated prompt rules | `codex-cli 0.170.0`; `codex execpolicy check` in a scratch `CODEX_HOME`: all 134 rules with one extra argument give `prompt` (2026-11-27); the 49 rules of 2026-11-25 also match their own words, and the upper-case spelling of each matches nothing |
 
 ## Running the tests
