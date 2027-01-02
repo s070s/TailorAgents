@@ -154,6 +154,27 @@ describeEachClient([FULL_RUN_CLIENT], target => {
     assert.match(stdout, /^1 open decisions/m);
   });
 
+  test('only the question tells two entries with one Q- number apart, not why it matters or who answers', () => {
+    const table = question => `## Open questions\n| ID | Question | Why it matters | Who answers |\n|---|---|---|---|\n| Q-001 | ${question} | blocks the price page | owner |\n`;
+    const rows = projectWith({ 'docs/A.md': table('Which tax rate?'), 'docs/B.md': table('Which currency?') });
+    const earlier = path.join(path.dirname(rows.root), 'decisions.json');
+    fs.writeFileSync(earlier, run(rows, ['--json']).stdout);
+    assert.equal(gather(rows).length, 2);
+    writeText(path.join(rows.root, 'docs', 'A.md'), table('Which tax rate? Answered 2026-12-10: 19 percent.'));
+    assert.match(run(rows, ['--since', earlier]).stdout, /^answered now: Q-001 \(docs\/A\.md:4\)$/m);
+    const items = projectWith({
+      'docs/A.md': '## Open questions\n- Q-002: Which host? It changes the monthly cost. The owner answers.\n',
+      'docs/B.md': '## Open questions\n- Q-002: Which database? It changes the monthly cost. The owner answers. Answered 2026-12-01: SQLite\n',
+    });
+    assert.deepEqual(gather(items).map(item => item.sources), [['docs/A.md:2']]);
+    // a question of small words only is compared with all its text
+    const plain = projectWith({
+      'docs/A.md': '## Open questions\n- Q-003: How do we do it? The export of orders.\n',
+      'docs/B.md': '## Open questions\n- Q-003: How do we do it? The login of staff.\n',
+    });
+    assert.equal(gather(plain).length, 2);
+  });
+
   test('an assumption is no open question, and a bold line "Open questions" heads a section', () => {
     const project = projectWith({
       '.agents/project/CONVENTIONS.md': '# Conventions\n\n**Open questions**\n- Q-004: Tabs or spaces?\n\n**Naming**\n- camel case\n',

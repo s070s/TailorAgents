@@ -171,11 +171,18 @@ function isAnswered(text, block) {
   return Boolean(block.cells) && hasAnswerCell(block);
 }
 
-// What the entry asks, without its answer: the words that tell two questions with one ID apart.
+function contentWords(text) {
+  const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  return words.filter(word => !SMALL_WORDS.has(word)).map(word => (word.length > 3 ? word.replace(/s$/, '') : word));
+}
+
+// The words that tell two questions with one ID apart: those up to the question mark, since why it matters and who
+// answers are alike for many questions. Without an answer; all of them when the question holds none.
 function askedWords(text) {
   const plain = text.replace(/~~|\[x\]/gi, '').replace(LIST_ITEM, '').replace(ID_PREFIX, '');
-  const words = plain.slice(0, answerAt(plain)).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-  return new Set(words.filter(word => !SMALL_WORDS.has(word)).map(word => (word.length > 3 ? word.replace(/s$/, '') : word)));
+  const unanswered = plain.slice(0, answerAt(plain));
+  const inQuestion = contentWords(unanswered.split('?', 1)[0]);
+  return new Set(inQuestion.length > 0 ? inQuestion : contentWords(unanswered));
 }
 
 function isSameQuestion(first, second) {
@@ -187,7 +194,9 @@ function isSameQuestion(first, second) {
 function decisionFromBlock(block, source) {
   const text = block.cells ? block.cells.filter(Boolean).join(' | ') : block.text.replace(LIST_ITEM, '');
   const id = LEADING_ID.exec(text)?.[1] ?? null;
-  const asked = block.cells ? block.cells.filter((cell, index) => cell !== '' && !isAnswerColumn(block, index)).join(' | ') : text;
+  // a row asks in its question cell, else in every cell that is no answer
+  const question = block.cells?.find((cell, index) => cell !== '' && QUESTION_COLUMN.test(block.columns[index] ?? ''));
+  const asked = block.cells ? question ?? block.cells.filter((cell, index) => cell !== '' && !isAnswerColumn(block, index)).join(' | ') : text;
   return { id, text: oneLine(text), asked: askedWords(asked), source: `${source}:${block.line}`, isAnswered: isAnswered(block.text, block) };
 }
 
