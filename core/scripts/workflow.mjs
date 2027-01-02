@@ -238,7 +238,10 @@ const SECURITY_NAME_WORDS = [
   'unauthorized', 'unauthenticated', 'jwt', 'csrf', 'xsrf',
   'secret', 'secrets', 'credential', 'credentials', 'token', 'tokens', 'password', 'passwords', 'crypto', 'cryptography', 'security',
   'payment', 'payments', 'billing', 'upload', 'uploads',
+  'login', 'logins', 'logon', 'signin',
 ];
+// "SignInForm.tsx" and "log-in.ts" split into two words
+const signInFileName = { test: (filePath) => /\b(?:sign|log) in\b/.test(fileNameWords(filePath).join(' ')) };
 // deploy.sh, release.config.js: a file whose name starts with the word; notes and docs about a release are no release step.
 const DEPLOY_NAME_WORDS = new Set(['deploy', 'deploys', 'deployment', 'deployments', 'release', 'releases', 'deployer', 'releaser']);
 const DOCUMENT_EXTENSION = /\.(md|mdx|txt|rst)$/i;
@@ -259,7 +262,11 @@ const RISKY_PATHS = [
   },
   {
     label: 'login, secrets and payments',
-    patterns: [/(^|\/)(auth|security|secrets?|permissions?|payments?|billing|uploads?)\//i, fileNameHasWord(SECURITY_NAME_WORDS)],
+    patterns: [
+      /(^|\/)(auth|security|secrets?|permissions?|payments?|billing|uploads?|logins?|logon|log-in|sign[-_]?in)\//i,
+      fileNameHasWord(SECURITY_NAME_WORDS),
+      signInFileName,
+    ],
   },
   {
     label: 'agent and permission config',

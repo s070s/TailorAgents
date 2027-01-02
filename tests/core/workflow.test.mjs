@@ -1349,6 +1349,12 @@ const RISKY_CASES = [
   ['Directory.Packages.props', 'dependency lock'],
   ['go.sum', 'dependency lock'],
   ['src/auth/login.txt', 'login, secrets and payments'],
+  ['src/login.ts', 'login, secrets and payments'],
+  ['src/LoginForm.tsx', 'login, secrets and payments'],
+  ['src/login/form.ts', 'login, secrets and payments'],
+  ['src/signin.ts', 'login, secrets and payments'],
+  ['src/SignInForm.tsx', 'login, secrets and payments'],
+  ['app/sign-in/page.tsx', 'login, secrets and payments'],
   ['config/Security/x.txt', 'login, secrets and payments'],
   ['app/secrets/x.txt', 'login, secrets and payments'],
   ['app/secret/x.txt', 'login, secrets and payments'],
@@ -1396,8 +1402,8 @@ for (const [riskyPath, label] of RISKY_CASES) {
 }
 
 test('review-kind: a file name that only holds a risky word inside another word is not risky', withRepo(({ write, kindText }) => {
-  for (const name of ['authors.md', 'src/tokenizer.js', 'src/Author.cs', 'src/secretary.ts', 'Release-notes.md', 'docs/deployment-notes.txt']) write(name, 'x\n');
-  assert.match(kindText(), /^self: 6 changed lines in 6 files \(limit 80\), no risky path\n$/);
+  for (const name of ['authors.md', 'src/tokenizer.js', 'src/Author.cs', 'src/secretary.ts', 'Release-notes.md', 'docs/deployment-notes.txt', 'src/assignIn.js']) write(name, 'x\n');
+  assert.match(kindText(), /^self: 7 changed lines in 7 files \(limit 80\), no risky path\n$/);
 }));
 
 test('review-kind: a path that only looks close is not risky', withRepo(({ write, kindText }) => {
