@@ -21,7 +21,8 @@ The target gets only a checked result: merge on a branch of its own first.
    files of the target against the plan, and `git status -sb` must be clean. Something is missing: stop, delete nothing, report.
 
 ## 6. Clean up
-Only branches the plan names for deletion and that read `merged` in the overview of step 5, local and remote:
+Only branches the plan names for deletion and that read `merged` (or `squash-merged` where a step says so) in the overview
+of step 5, local and remote:
 1. With a worktree: `worktree.mjs remove --repo <repo> --name <folder> --branch <branch> --base <target>`. It refuses unsaved
    files; report its reason and never add `--force` on your own.
 2. Local without one: `git branch -d <branch>`. `-D` only for a branch that reads `squash-merged` and that the plan names.
@@ -32,5 +33,6 @@ Only branches the plan names for deletion and that read `merged` in the overview
 ## 7. Report and stop
 - Report: examined, chosen, merged and skipped branches (why), conflicts and decisions, build, tests, review, deleted
   branches with their last commit id (`git branch <name> <id>` brings one back), what is still open.
+- A squash-merged remote branch stays (the check of step 6 fails): name it with `git push <remote> --delete <branch>`.
 - Update the saved plan: what landed, what is left with branch and commit, open questions, how to run the checks.
 - Then stop. No other development work, even when a skipped branch looks easy to finish.
