@@ -1,7 +1,8 @@
 'use strict';
 // Starts the TailorAgents guards a repo carries for GitHub Copilot, OpenAI Codex or OpenCode, where nothing else does: in
 // a cloud session, and on a PC without the global set-up. With that one (repo-files.json in the config dir, which
-// install.ps1 writes) the same guards run from there, and this file does nothing. launch.json beside it names the client.
+// install.ps1 writes) the same guards run from there, and this file only copies the skills' scripts: the client still takes
+// the repo's copy of a skill. launch.json beside it names the client.
 // Copilot and Codex run `node launch.cjs <event>` from the repo's hook file; OpenCode's plugin calls prepare().
 // The guards run from the config dir, because they take the folder they lie in for it (copy-parts.cjs fills it).
 const { spawnSync } = require('child_process');
@@ -16,6 +17,8 @@ const { env, child = '', fallback } = settings.configDir;
 const CONFIG_DIR = process.env[env] ? path.join(process.env[env], child) : path.join(os.homedir(), fallback);
 const SESSION_START = 'session-start';
 const PRE_TOOL = 'pre-tool';
+// where the repo's skills name their scripts (repo-clients.mjs)
+const SKILLS_TARGET = 'tailor-agents/skills';
 const hasGlobalSetup = () => fs.existsSync(path.join(CONFIG_DIR, 'repo-files.json'));
 
 const REFUSALS = {
@@ -23,13 +26,27 @@ const REFUSALS = {
   codex: reason => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }),
 };
 
+const inRepo = parts => parts.map(([source, target]) => [path.join(REPO_DIR, source), target]);
+
 function prepare() {
-  copyParts(CONFIG_DIR, settings.parts.map(([source, target]) => [path.join(REPO_DIR, source), target]));
+  copyParts(CONFIG_DIR, inRepo(settings.parts));
   return CONFIG_DIR;
 }
 
+// For a PC with the global set-up. No guard runs from these files, so a failed copy only warns; the PC's profile is its own.
+function prepareSkills() {
+  try {
+    copyParts(CONFIG_DIR, inRepo(settings.parts.filter(([, target]) => target === SKILLS_TARGET)), { profile: false });
+  } catch (error) {
+    process.stderr.write(`repo set-up: the skill scripts could not be copied into ${CONFIG_DIR} (${error.message})\n`);
+  }
+}
+
 function main(event) {
-  if (hasGlobalSetup()) return;
+  if (hasGlobalSetup()) {
+    if (event === SESSION_START) prepareSkills();
+    return;
+  }
   const adapter = path.join(CONFIG_DIR, settings.adapter);
   let failure = '';
   try {
@@ -50,5 +67,5 @@ function main(event) {
   process.stdout.write(JSON.stringify(REFUSALS[settings.client](reason)));
 }
 
-module.exports = { hasGlobalSetup, prepare };
+module.exports = { hasGlobalSetup, prepare, prepareSkills };
 if (require.main === module) main(process.argv[2]);

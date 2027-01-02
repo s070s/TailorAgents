@@ -49,7 +49,7 @@ Contents:
 | A repo: the set-up is fitted to it and goes along to a cloud session and to other PCs | `.\install.ps1 -Repo "C:\path\to\repo"` ([Repos](#repos-the-set-up-inside-a-repo)) |
 | Both in one run, for the same assistants | `.\install.ps1 -Scope Both -Clients claude -Repo "C:\path\to\repo"` |
 
-The set-up on this PC wins: the hooks a repo carries do nothing here while it is installed.
+The set-up on this PC wins: the guards a repo carries do nothing here while it is installed.
 
 ### The clients
 
@@ -171,7 +171,7 @@ What each assistant gets, and where its guards run. Each one adds another copy o
 | OpenCode | `.opencode/` | yes | it has no cloud sessions |
 | OpenAI Codex | `.agents/skills`, `.codex/`, a marked block in `AGENTS.md` that names its rules file | after you trust the repo and approve the hooks with `/hooks` | skills and rules; its cloud reportedly runs no repo hooks |
 
-- Each assistant's guards do nothing on a PC that has the set-up of this repo for that assistant; elsewhere they copy their scripts into its config folder, never over a file of yours.
+- Each assistant's guards do nothing on a PC that has the set-up of this repo for that assistant; elsewhere they copy their scripts into its config folder, never over a file of yours. On such a PC the session start of Copilot, OpenCode and Codex still copies the skills' scripts into `tailor-agents/skills` there, because they take the repo's copy of a skill, and that copy names them in that folder. These copies stay until `node tools/install-repo.mjs --remove-pc-copies` runs on a PC without that set-up.
 - An `.opencode/opencode.json`, `.codex/config.toml` or `.codex/hooks.json` the repo already has is left alone and named; that assistant then lacks what the file would have switched on.
 - Beside the set-up on a PC, Codex lists the skills of both, Copilot loads its rules twice and prefers your global helper over the repo's helper of the same name.
 - Left out: OpenCode's `/commands`, and Copilot's `copilot-setup-steps.yml` (a GitHub Actions file that installs tools on its cloud machine).

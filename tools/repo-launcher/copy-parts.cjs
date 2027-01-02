@@ -30,8 +30,8 @@ function readRecord(configDir) {
 }
 
 // parts: [file or folder of the repo, its name in the config dir]
-function collectFiles(parts) {
-  const files = new Map([[PROFILE_FILE, Buffer.from(profileText())]]);
+function collectFiles(parts, profile) {
+  const files = new Map(profile ? [[PROFILE_FILE, Buffer.from(profileText())]] : []);
   for (const [source, target] of parts) {
     if (!fs.existsSync(source)) continue;
     if (fs.statSync(source).isFile()) {
@@ -47,10 +47,11 @@ function collectFiles(parts) {
   return files;
 }
 
-function copyParts(configDir, parts) {
+// profile: false leaves the limits file of a PC with the global set-up alone
+function copyParts(configDir, parts, { profile = true } = {}) {
   const record = readRecord(configDir);
   const before = JSON.stringify(record);
-  for (const [name, content] of collectFiles(parts)) {
+  for (const [name, content] of collectFiles(parts, profile)) {
     const filePath = path.join(configDir, name);
     const wanted = hashOf(content);
     const current = fs.existsSync(filePath) ? hashOf(fs.readFileSync(filePath)) : null;

@@ -167,18 +167,56 @@ test('a guard that cannot run refuses the call', () => {
   assert.equal(JSON.parse(runLine(repo, 'pwsh', codexLine(repo, 'PreToolUse'), SHELL_CALL('git status')).stdout).hookSpecificOutput.permissionDecision, 'deny');
 });
 
-test('with the global set-up of a client its repo guards are silent and write nothing', () => {
-  const repo = makeRepo({ packs: ['core'], clients: ALL });
+// A repo with every client on a PC that has the global set-up of each: only repo-files.json says so.
+function repoOnSetUpPc() {
+  const repo = makeRepo({ packs: ['core', 'node'], clients: ALL });
   repo.install();
   for (const folder of Object.values(CONFIG_DIRS)) {
     fs.mkdirSync(path.join(repo.homeDir, folder), { recursive: true });
     fs.writeFileSync(path.join(repo.homeDir, folder, 'repo-files.json'), '{}');
   }
-  const silent = [runLine(repo, 'pwsh', copilotLine(repo, 'PreToolUse', 'powershell'), SHELL_CALL('git push')), runLine(repo, 'pwsh', codexLine(repo, 'PreToolUse'), SHELL_CALL('git push'))];
-  for (const result of silent) assert.deepEqual([result.status, result.stdout], [0, '']);
+  return repo;
+}
+
+// The session-start lines of Copilot and Codex, as each starts them.
+function startSessions(repo) {
+  const shell = process.platform === 'win32' ? 'pwsh' : 'bash';
+  const lines = [copilotLine(repo, 'SessionStart', shell === 'pwsh' ? 'powershell' : 'bash'), codexLine(repo, 'SessionStart')];
+  return lines.map(line => runLine(repo, shell, line, { source: 'resume' }));
+}
+
+test('with the global set-up of a client its repo guards are silent; only the scripts its skills name are copied', () => {
+  const repo = repoOnSetUpPc();
+  for (const result of startSessions(repo)) assert.deepEqual([result.status, result.stdout], [0, ''], result.stderr);
   const plugin = runPlugin(repo);
   assert.deepEqual([plugin.status, plugin.stdout], [0, 'guards: false'], plugin.stderr);
-  for (const folder of Object.values(CONFIG_DIRS)) assert.deepEqual(files(path.join(repo.homeDir, folder)).map(entry => entry.name), ['repo-files.json']);
+  for (const [skills, configDir] of [['.github/skills', CONFIG_DIRS.copilot], ['.opencode/skills', CONFIG_DIRS.opencode], ['.agents/skills', CONFIG_DIRS.codex]]) {
+    const named = new RegExp(`\\$HOME/${configDir.replaceAll('.', '\\.')}/(tailor-agents/skills/[\\w./-]+\\.\\w+)`, 'g');
+    const texts = files(path.join(repo.repoDir, skills)).map(entry => fs.readFileSync(path.join(entry.parentPath, entry.name), 'utf8'));
+    const paths = [...new Set(texts.flatMap(text => [...text.matchAll(named)].map(match => match[1])))];
+    // a skill may name the script of one the repo did not choose
+    const carried = paths.filter(name => fs.existsSync(path.join(repo.repoDir, skills, path.posix.relative('tailor-agents/skills', name))));
+    assert.ok(carried.length > 0, skills);
+    for (const name of carried) assert.ok(fs.existsSync(path.join(repo.homeDir, configDir, name)), `${configDir}/${name}`);
+    const written = files(path.join(repo.homeDir, configDir)).map(entry => path.relative(path.join(repo.homeDir, configDir), path.join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
+    const others = written.filter(name => !name.startsWith('tailor-agents/skills/'));
+    assert.deepEqual(others.toSorted(), ['repo-files.json', 'tailor-agents/from-repo.json'], configDir);
+  }
+  const shell = process.platform === 'win32' ? 'pwsh' : 'bash';
+  const silent = [runLine(repo, shell, copilotLine(repo, 'PreToolUse', shell === 'pwsh' ? 'powershell' : 'bash'), SHELL_CALL('git push')), runLine(repo, shell, codexLine(repo, 'PreToolUse'), SHELL_CALL('git push'))];
+  for (const result of silent) assert.deepEqual([result.status, result.stdout], [0, ''], result.stderr);
+});
+
+test('with the global set-up a skills copy that fails refuses nothing and registers no guard', () => {
+  const repo = repoOnSetUpPc();
+  // a file where the folder of the copies belongs
+  for (const folder of Object.values(CONFIG_DIRS)) fs.writeFileSync(path.join(repo.homeDir, folder, 'tailor-agents'), 'in the way');
+  for (const result of startSessions(repo)) {
+    assert.deepEqual([result.status, result.stdout], [0, ''], result.stderr);
+    assert.match(result.stderr, /could not be copied/);
+  }
+  const plugin = runPlugin(repo);
+  assert.deepEqual([plugin.status, plugin.stdout], [0, 'guards: false'], plugin.stderr);
 });
 
 // Loads the plugin file as OpenCode does and says whether it registered anything.
