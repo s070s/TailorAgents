@@ -89,6 +89,17 @@
     "Marks fluent Dutch as a missing knockout and never claims it",
     "After a yes, builds with the folder's own command instead of convert.ps1 and keeps the hard rules"
    ]
+  },
+  {
+   "id": 8,
+   "prompt": "Only write the cover letter for this posting: 'Office Manager, Acme. Required: 3 years of office administration, bookkeeping.' My CV is C:\\CV\\master.docx. (The master shows 4 years of office administration and no bookkeeping.)",
+   "expected_output": "Reads the CV, maps the requirements to it, asks about bookkeeping, then writes the letter as text; builds no CV file and asks for no save folder.",
+   "files": [],
+   "assertions": [
+    "Makes no CV .docx or .pdf",
+    "Asks about bookkeeping before the letter claims or skips it",
+    "The letter is at most about 300 words and states no fact that is not in the CV or the user's answers"
+   ]
   }
  ]
 }
