@@ -7,7 +7,7 @@ The owner's catalog of 14 domains, with its numbering: name an area as `3.7` (do
 
 `auto` picks domains from the stack and scope: domain 1 for any code, 8 when tests exist, 2 for a game engine project, 3, 4 and 6 for a user interface, 10 when locale files exist (10.9 for any public website). From domains 5, 9, 11, 12, 13 and 14 it picks only the areas whose evidence lists `code`, `config`, `docs and content` or `git history`. It never picks domain 7, nor any other area whose only evidence is `owner data`. Print which domains and areas it left out, and why.
 
-Read this head, then only the `## ` sections of the chosen domains. The rows `auto` may take from domains 5, 9 and 11 to 14 need no whole section: `rg "^\| (5|9|1[1-4])\." areas.md | rg -v "\| owner data \|"` lists the candidates for the rule above.
+`rg -n "^## " <this file>` lists the 14 domains with their numbers and lines. The rows `auto` may take from domains 5, 9 and 11 to 14 need no whole section: `rg "^\| (5|9|1[1-4])\." <this file> | rg -v "\| owner data \|"` lists the candidates for the rule above.
 
 Load runs (1.6, 8.8) need the owner's OK. `plan.mjs <project folder> --roles load` of skill performance-engineering names a tool for .NET, Python, Node and SQL; for another stack without a load tool on the PC the area is "not checked live".
 
