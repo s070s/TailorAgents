@@ -4,15 +4,17 @@
   "tracking": {
     "project_id": "TailorAgents",
     "execution_order": 7980,
-    "status": "blocked_owner",
-    "owner_required": true,
-    "depends_on": [],
+    "status": "todo",
+    "owner_required": false,
+    "depends_on": [
+      "OAP-AUD6-B-L02"
+    ],
     "blocked_by": [],
     "human_intervention": {
-      "required": true,
-      "reason": "Removes a script and two sections of a skill (structure change).",
-      "action_required": "Choose: A) Make the single editor as proposed. B) Keep both scripts; the texts say which one is for which case, and both treat mixed line endings the same way.",
-      "resume_condition": "The owner names the option."
+      "required": false,
+      "reason": null,
+      "action_required": null,
+      "resume_condition": null
     },
     "execution_history": {
       "attempt_count": 0,
@@ -27,16 +29,16 @@
       "branch": null
     },
     "timestamps": {
-      "created_at": "2027-01-02T12:06:43Z",
-      "updated_at": "2027-01-02T12:06:43Z",
+      "created_at": "2027-01-02T13:27:00Z",
+      "updated_at": "2027-01-02T13:27:00Z",
       "completed_at": null
     },
     "done_date": null,
     "done_commit": null
   },
   "task": {
-    "title": "Owner decision: one script for edits that keep line endings",
-    "objective": "Two skills each carry a script for scripted edits that keep line endings (`edit-keep-eol.mjs` in windows-agent-traps, `safe_edit.py` in windows-dev-env). The proposal: keep one script in windows-agent-traps with an option for several edits, remove `safe_edit.py` and the two matching sections of windows-dev-env, which keeps a pointer. Registry row R6-397.",
+    "title": "Owner decision (answered A): one script for edits that keep line endings",
+    "objective": "Two skills each carry a script for scripted edits that keep line endings (`safe_edit.py` in windows-agent-traps, `edit-keep-eol.mjs` in windows-dev-env). The proposal: one script, `edit-keep-eol.mjs`, moved to windows-agent-traps, with an option for several edits; `safe_edit.py` and the two matching sections of windows-dev-env are removed, and windows-dev-env keeps a pointer. Registry row R6-397. Owner's answer of 2027-01-02: option A) Make the single editor as proposed.",
     "source": {
       "type": "other",
       "reference": ".claude/project/TailorAgents/docs/audit6/proposal.md item 8 (row R6-397)"
@@ -59,8 +61,16 @@
     "background": "GitHub repo s070s/TailorAgents (branch main, public; renamed from OptimizeAgentsForPc 2026-12-20). One core (rules, skills, guard hooks, scripts, toolkit) is rendered per client by tools/render.mjs and installed by install.ps1 into each client's own config folder, with no path shared between clients. Audits 1 to 3 are done (their files: git history, commit 2594715d). Audit 4 (base 7616908, 2026-12-26) runs in docs/audit4: STATUS.md is its resume point. Commits after 7616908 are checked on Linux only until task OAP-AUD4-WIN has passed on the Windows PCs.",
     "relevant_files": [
       {
+        "path": "core/skills/windows-dev-env/scripts/edit-keep-eol.mjs",
+        "purpose": "named by option A"
+      },
+      {
+        "path": "core/skills/windows-agent-traps/scripts/safe_edit.py",
+        "purpose": "named by option A"
+      },
+      {
         "path": "core/skills/windows-dev-env/SKILL.md",
-        "purpose": "changed by option A"
+        "purpose": "named by option A"
       }
     ],
     "existing_components": []
@@ -78,7 +88,7 @@
   "constraints": {
     "scope": {
       "in_scope": [
-        "Two skills each carry a script for scripted edits that keep line endings (`edit-keep-eol.mjs` in windows-agent-traps, `safe_edit.py` in windows-dev-env). The proposal: keep one script in windows-agent-traps with an option for several edits, remove `safe_edit.py` and the two matching sections of windows-dev-env, which keeps a pointer. Registry row R6-397."
+        "Two skills each carry a script for scripted edits that keep line endings (`safe_edit.py` in windows-agent-traps, `edit-keep-eol.mjs` in windows-dev-env). The proposal: one script, `edit-keep-eol.mjs`, moved to windows-agent-traps, with an option for several edits; `safe_edit.py` and the two matching sections of windows-dev-env are removed, and windows-dev-env keeps a pointer. Registry row R6-397. Owner's answer of 2027-01-02: option A) Make the single editor as proposed."
       ],
       "out_of_scope": []
     },
@@ -104,7 +114,7 @@
     "file_operations": {
       "allow_creation": true,
       "allow_modification": true,
-      "allow_deletion": false,
+      "allow_deletion": true,
       "restricted_paths": [
         "the live client config folders (~/.claude, ~/.config/opencode, ~/.copilot, ~/.codex, ~/.agents) except through install.ps1",
         "%LOCALAPPDATA%\\TailorAgents\\selection.json (installer-owned)"
@@ -128,8 +138,9 @@
   },
   "implementation": {
     "guidance": [
-      "Recommended: A",
-      "Made without the decision: option B."
+      "Owner's answer of 2027-01-02: option A.",
+      "Made in fix batch L02 (task OAP-AUD6-B-L02).",
+      "Corrected 2027-01-02: the first version of this row named the two skills the wrong way round; the result (one script in windows-agent-traps, safe_edit.py removed) is the same."
     ],
     "rules": [
       "Inspect the existing implementation before modifying files.",
@@ -147,7 +158,7 @@
       "requirement_ids": [
         "FR-001"
       ],
-      "description": "The chosen option is made and tested, or the gap is recorded in .agents/project/DESIGN.md as accepted",
+      "description": "The chosen option is made and tested, or, for an option that keeps things as they are, the gap is recorded in .agents/project/DESIGN.md as accepted",
       "verification_method": "source_inspection"
     }
   ],

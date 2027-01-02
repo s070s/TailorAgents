@@ -4,15 +4,17 @@
   "tracking": {
     "project_id": "TailorAgents",
     "execution_order": 7910,
-    "status": "blocked_owner",
-    "owner_required": true,
-    "depends_on": [],
+    "status": "todo",
+    "owner_required": false,
+    "depends_on": [
+      "OAP-AUD6-B-M02"
+    ],
     "blocked_by": [],
     "human_intervention": {
-      "required": true,
-      "reason": "A new native config value in `clients/claude/files/settings.json`; its merge into an existing settings file needs a run on Windows.",
-      "action_required": "Choose: A) Add the global entry and its merge rule; the per-folder file is no longer written. B) Keep the per-folder skip; worktrees and other clones load the rules twice (recorded as accepted).",
-      "resume_condition": "The owner names the option."
+      "required": false,
+      "reason": null,
+      "action_required": null,
+      "resume_condition": null
     },
     "execution_history": {
       "attempt_count": 0,
@@ -27,16 +29,16 @@
       "branch": null
     },
     "timestamps": {
-      "created_at": "2027-01-02T12:06:43Z",
-      "updated_at": "2027-01-02T12:06:43Z",
+      "created_at": "2027-01-02T13:27:00Z",
+      "updated_at": "2027-01-02T13:27:00Z",
       "completed_at": null
     },
     "done_date": null,
     "done_commit": null
   },
   "task": {
-    "title": "Owner decision: one global setting that skips a repo's copy of the rules",
-    "objective": "On a PC with the set-up, a repo that carries the set-up loads the rules twice in its worktrees and in other clones, because the skip is stored per folder. A global entry `claudeMdExcludes` with the pattern `**/.claude/rules/tailor-agents.md` in the PC's Claude Code settings would skip every copy. Registry row R6-037.",
+    "title": "Owner decision (answered A): one global setting that skips a repo's copy of the rules",
+    "objective": "On a PC with the set-up, a repo that carries the set-up loads the rules twice in its worktrees and in other clones, because the skip is stored per folder. A global entry `claudeMdExcludes` with the pattern `**/.claude/rules/tailor-agents.md` in the PC's Claude Code settings would skip every copy. Registry row R6-037. Owner's answer of 2027-01-02: option A) Add the global entry and its merge rule; the per-folder file is no longer written.",
     "source": {
       "type": "other",
       "reference": ".claude/project/TailorAgents/docs/audit6/proposal.md item 1 (row R6-037)"
@@ -60,11 +62,11 @@
     "relevant_files": [
       {
         "path": "clients/claude/files/settings.json",
-        "purpose": "changed by option A"
+        "purpose": "named by option A"
       },
       {
         "path": "tools/install-repo.mjs",
-        "purpose": "changed by option A"
+        "purpose": "named by option A"
       }
     ],
     "existing_components": []
@@ -82,7 +84,7 @@
   "constraints": {
     "scope": {
       "in_scope": [
-        "On a PC with the set-up, a repo that carries the set-up loads the rules twice in its worktrees and in other clones, because the skip is stored per folder. A global entry `claudeMdExcludes` with the pattern `**/.claude/rules/tailor-agents.md` in the PC's Claude Code settings would skip every copy. Registry row R6-037."
+        "On a PC with the set-up, a repo that carries the set-up loads the rules twice in its worktrees and in other clones, because the skip is stored per folder. A global entry `claudeMdExcludes` with the pattern `**/.claude/rules/tailor-agents.md` in the PC's Claude Code settings would skip every copy. Registry row R6-037. Owner's answer of 2027-01-02: option A) Add the global entry and its merge rule; the per-folder file is no longer written."
       ],
       "out_of_scope": []
     },
@@ -132,8 +134,8 @@
   },
   "implementation": {
     "guidance": [
-      "Recommended: A",
-      "Made without the decision: the per-folder entry is written as a pattern, not as an absolute path."
+      "Owner's answer of 2027-01-02: option A.",
+      "Made in fix batch M02 (task OAP-AUD6-B-M02)."
     ],
     "rules": [
       "Inspect the existing implementation before modifying files.",
@@ -151,7 +153,7 @@
       "requirement_ids": [
         "FR-001"
       ],
-      "description": "The chosen option is made and tested, or the gap is recorded in .agents/project/DESIGN.md as accepted",
+      "description": "The chosen option is made and tested, or, for an option that keeps things as they are, the gap is recorded in .agents/project/DESIGN.md as accepted",
       "verification_method": "source_inspection"
     }
   ],

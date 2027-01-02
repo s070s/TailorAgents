@@ -4,15 +4,15 @@
   "tracking": {
     "project_id": "TailorAgents",
     "execution_order": 7950,
-    "status": "blocked_owner",
-    "owner_required": true,
+    "status": "todo",
+    "owner_required": false,
     "depends_on": [],
     "blocked_by": [],
     "human_intervention": {
-      "required": true,
-      "reason": "A new deny in a permission list.",
-      "action_required": "Choose: A) Add the deny for skills to the OpenCode searcher. B) Keep it; each searcher start costs about 2,300 tokens more (recorded as accepted).",
-      "resume_condition": "The owner names the option."
+      "required": false,
+      "reason": null,
+      "action_required": null,
+      "resume_condition": null
     },
     "execution_history": {
       "attempt_count": 0,
@@ -27,16 +27,16 @@
       "branch": null
     },
     "timestamps": {
-      "created_at": "2027-01-02T12:06:43Z",
-      "updated_at": "2027-01-02T12:06:43Z",
+      "created_at": "2027-01-02T13:27:00Z",
+      "updated_at": "2027-01-02T13:27:00Z",
       "completed_at": null
     },
     "done_date": null,
     "done_commit": null
   },
   "task": {
-    "title": "Owner decision: the OpenCode searcher no longer gets the skill list",
-    "objective": "Every start of the OpenCode searcher carries the list of all skills (about 2,300 tokens), although its text names no skill and it has no shell for their steps. Registry row R6-238.",
+    "title": "Owner decision (answered A): the OpenCode searcher no longer gets the skill list",
+    "objective": "Every start of the OpenCode searcher carries the list of all skills (about 2,300 tokens), although its text names no skill and it has no shell for their steps. Registry row R6-238. Owner's answer of 2027-01-02: option A) Add the deny for skills to the OpenCode searcher.",
     "source": {
       "type": "other",
       "reference": ".claude/project/TailorAgents/docs/audit6/proposal.md item 5 (row R6-238)"
@@ -60,7 +60,7 @@
     "relevant_files": [
       {
         "path": "clients/opencode/phrases.json",
-        "purpose": "changed by option A"
+        "purpose": "named by option A"
       }
     ],
     "existing_components": []
@@ -78,7 +78,7 @@
   "constraints": {
     "scope": {
       "in_scope": [
-        "Every start of the OpenCode searcher carries the list of all skills (about 2,300 tokens), although its text names no skill and it has no shell for their steps. Registry row R6-238."
+        "Every start of the OpenCode searcher carries the list of all skills (about 2,300 tokens), although its text names no skill and it has no shell for their steps. Registry row R6-238. Owner's answer of 2027-01-02: option A) Add the deny for skills to the OpenCode searcher."
       ],
       "out_of_scope": []
     },
@@ -128,7 +128,8 @@
   },
   "implementation": {
     "guidance": [
-      "Recommended: A"
+      "Owner's answer of 2027-01-02: option A.",
+      "Made in fix batch O01 (a batch of its own for the owner-approved changes to permission lists and native config values; it starts after batch M02 has landed)."
     ],
     "rules": [
       "Inspect the existing implementation before modifying files.",
@@ -146,7 +147,7 @@
       "requirement_ids": [
         "FR-001"
       ],
-      "description": "The chosen option is made and tested, or the gap is recorded in .agents/project/DESIGN.md as accepted",
+      "description": "The chosen option is made and tested, or, for an option that keeps things as they are, the gap is recorded in .agents/project/DESIGN.md as accepted",
       "verification_method": "source_inspection"
     }
   ],

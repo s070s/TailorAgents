@@ -9067,66 +9067,74 @@
     {
       "task_id": "OAP-AUD6-OWN-01",
       "execution_order": 7910,
-      "status": "blocked_owner",
-      "owner_required": true,
-      "depends_on": [],
-      "title": "Owner decision: one global setting that skips a repo's copy of the rules"
+      "status": "todo",
+      "owner_required": false,
+      "depends_on": [
+        "OAP-AUD6-B-M02"
+      ],
+      "title": "Owner decision (answered A): one global setting that skips a repo's copy of the rules"
     },
     {
       "task_id": "OAP-AUD6-OWN-02",
       "execution_order": 7920,
-      "status": "blocked_owner",
-      "owner_required": true,
-      "depends_on": [],
-      "title": "Owner decision: guard hook lines that ignore a printing NODE_OPTIONS preload"
+      "status": "todo",
+      "owner_required": false,
+      "depends_on": [
+        "OAP-AUD6-B-M02"
+      ],
+      "title": "Owner decision (answered A): guard hook lines that ignore a printing NODE_OPTIONS preload"
     },
     {
       "task_id": "OAP-AUD6-OWN-03",
       "execution_order": 7930,
-      "status": "blocked_owner",
-      "owner_required": true,
+      "status": "todo",
+      "owner_required": false,
       "depends_on": [],
-      "title": "Owner decision: OpenCode's native read rules get the newer secret names"
+      "title": "Owner decision (answered A): OpenCode's native read rules get the newer secret names"
     },
     {
       "task_id": "OAP-AUD6-OWN-04",
       "execution_order": 7940,
-      "status": "blocked_owner",
-      "owner_required": true,
+      "status": "todo",
+      "owner_required": false,
       "depends_on": [],
-      "title": "Owner decision: Claude Code helpers with a shell may stop their own background task"
+      "title": "Owner decision (answered A): Claude Code helpers with a shell may stop their own background task"
     },
     {
       "task_id": "OAP-AUD6-OWN-05",
       "execution_order": 7950,
-      "status": "blocked_owner",
-      "owner_required": true,
+      "status": "todo",
+      "owner_required": false,
       "depends_on": [],
-      "title": "Owner decision: the OpenCode searcher no longer gets the skill list"
+      "title": "Owner decision (answered A): the OpenCode searcher no longer gets the skill list"
     },
     {
       "task_id": "OAP-AUD6-OWN-06",
       "execution_order": 7960,
-      "status": "blocked_owner",
-      "owner_required": true,
+      "status": "todo",
+      "owner_required": false,
       "depends_on": [],
-      "title": "Owner decision: the auto-compact window of Claude Code is set for every model, not only Opus 5.5"
+      "title": "Owner decision (answered A): the auto-compact window of Claude Code is set for every model, not only Opus 5.5"
     },
     {
       "task_id": "OAP-AUD6-OWN-07",
       "execution_order": 7970,
-      "status": "blocked_owner",
-      "owner_required": true,
-      "depends_on": [],
-      "title": "Owner decision: remote branches that were squash-merged may be deleted"
+      "status": "todo",
+      "owner_required": false,
+      "depends_on": [
+        "OAP-AUD6-B-L13"
+      ],
+      "title": "Owner decision (answered B): remote branches that were squash-merged may be deleted"
     },
     {
       "task_id": "OAP-AUD6-OWN-08",
       "execution_order": 7980,
-      "status": "blocked_owner",
-      "owner_required": true,
-      "depends_on": [],
-      "title": "Owner decision: one script for edits that keep line endings"
+      "status": "todo",
+      "owner_required": false,
+      "depends_on": [
+        "OAP-AUD6-B-L02"
+      ],
+      "title": "Owner decision (answered A): one script for edits that keep line endings"
     }
   ]
 }

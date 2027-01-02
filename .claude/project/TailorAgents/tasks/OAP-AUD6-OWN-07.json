@@ -4,15 +4,17 @@
   "tracking": {
     "project_id": "TailorAgents",
     "execution_order": 7970,
-    "status": "blocked_owner",
-    "owner_required": true,
-    "depends_on": [],
+    "status": "todo",
+    "owner_required": false,
+    "depends_on": [
+      "OAP-AUD6-B-L13"
+    ],
     "blocked_by": [],
     "human_intervention": {
-      "required": true,
-      "reason": "Relaxes the check before a remote delete (a safety line).",
-      "action_required": "Choose: A) Allow the delete of a squash-merged branch the approved plan names, only when the fresh fetch still reads it as squash-merged and the remote tip is the commit in the plan (`git push <remote> --delete <branch> --force-with-lease=<branch>:<sha>`). B) Keep the strict check; the report names each such branch with the command to delete it.",
-      "resume_condition": "The owner names the option."
+      "required": false,
+      "reason": null,
+      "action_required": null,
+      "resume_condition": null
     },
     "execution_history": {
       "attempt_count": 0,
@@ -27,16 +29,16 @@
       "branch": null
     },
     "timestamps": {
-      "created_at": "2027-01-02T12:06:43Z",
-      "updated_at": "2027-01-02T12:06:43Z",
+      "created_at": "2027-01-02T13:27:00Z",
+      "updated_at": "2027-01-02T13:27:00Z",
       "completed_at": null
     },
     "done_date": null,
     "done_commit": null
   },
   "task": {
-    "title": "Owner decision: remote branches that were squash-merged may be deleted",
-    "objective": "The skill `branch-merge` deletes a remote branch only when Git sees it as merged. A branch merged with \"Squash and merge\" never passes that check, so it stays after an approved clean-up. Registry row R6-303.",
+    "title": "Owner decision (answered B): remote branches that were squash-merged may be deleted",
+    "objective": "The skill `branch-merge` deletes a remote branch only when Git sees it as merged. A branch merged with \"Squash and merge\" never passes that check, so it stays after an approved clean-up. Registry row R6-303. Owner's answer of 2027-01-02: option B) Keep the strict check; the report names each such branch with the command to delete it.",
     "source": {
       "type": "other",
       "reference": ".claude/project/TailorAgents/docs/audit6/proposal.md item 7 (row R6-303)"
@@ -60,7 +62,7 @@
     "relevant_files": [
       {
         "path": "core/skills/branch-merge/references/merge-and-clean-up.md",
-        "purpose": "changed by option A"
+        "purpose": "named by option B"
       }
     ],
     "existing_components": []
@@ -78,7 +80,7 @@
   "constraints": {
     "scope": {
       "in_scope": [
-        "The skill `branch-merge` deletes a remote branch only when Git sees it as merged. A branch merged with \"Squash and merge\" never passes that check, so it stays after an approved clean-up. Registry row R6-303."
+        "The skill `branch-merge` deletes a remote branch only when Git sees it as merged. A branch merged with \"Squash and merge\" never passes that check, so it stays after an approved clean-up. Registry row R6-303. Owner's answer of 2027-01-02: option B) Keep the strict check; the report names each such branch with the command to delete it."
       ],
       "out_of_scope": []
     },
@@ -128,8 +130,8 @@
   },
   "implementation": {
     "guidance": [
-      "Recommended: B",
-      "Made without the decision: the lead sentence no longer contradicts step 2, and the report names each squash-merged remote branch with its command."
+      "Owner's answer of 2027-01-02: option B.",
+      "Made in fix batch L13 (task OAP-AUD6-B-L13)."
     ],
     "rules": [
       "Inspect the existing implementation before modifying files.",
@@ -147,7 +149,7 @@
       "requirement_ids": [
         "FR-001"
       ],
-      "description": "The chosen option is made and tested, or the gap is recorded in .agents/project/DESIGN.md as accepted",
+      "description": "The chosen option is made and tested, or, for an option that keeps things as they are, the gap is recorded in .agents/project/DESIGN.md as accepted",
       "verification_method": "source_inspection"
     }
   ],

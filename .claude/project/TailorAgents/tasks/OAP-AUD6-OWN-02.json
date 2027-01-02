@@ -4,15 +4,17 @@
   "tracking": {
     "project_id": "TailorAgents",
     "execution_order": 7920,
-    "status": "blocked_owner",
-    "owner_required": true,
-    "depends_on": [],
+    "status": "todo",
+    "owner_required": false,
+    "depends_on": [
+      "OAP-AUD6-B-M02"
+    ],
     "blocked_by": [],
     "human_intervention": {
-      "required": true,
-      "reason": "Changes the hook lines in `clients/claude/files/settings.json` and `clients/copilot/files/tailor-agents.hooks.json` (native config).",
-      "action_required": "Choose: A) Change both hook lines so the guards start without `NODE_OPTIONS`. B) Keep the lines; the gap stays for PCs with such a preload (recorded as accepted).",
-      "resume_condition": "The owner names the option."
+      "required": false,
+      "reason": null,
+      "action_required": null,
+      "resume_condition": null
     },
     "execution_history": {
       "attempt_count": 0,
@@ -27,16 +29,16 @@
       "branch": null
     },
     "timestamps": {
-      "created_at": "2027-01-02T12:06:43Z",
-      "updated_at": "2027-01-02T12:06:43Z",
+      "created_at": "2027-01-02T13:27:00Z",
+      "updated_at": "2027-01-02T13:27:00Z",
       "completed_at": null
     },
     "done_date": null,
     "done_commit": null
   },
   "task": {
-    "title": "Owner decision: guard hook lines that ignore a printing NODE_OPTIONS preload",
-    "objective": "When the shell that starts a client sets `NODE_OPTIONS` with a preload that prints a line, the guard's question arrives as plain text and the ask-first command runs without a question. The fix for the two native hook lines is to start the guards with that variable removed. Registry row R6-047.",
+    "title": "Owner decision (answered A): guard hook lines that ignore a printing NODE_OPTIONS preload",
+    "objective": "When the shell that starts a client sets `NODE_OPTIONS` with a preload that prints a line, the guard's question arrives as plain text and the ask-first command runs without a question. The fix for the two native hook lines is to start the guards with that variable removed. Registry row R6-047. Owner's answer of 2027-01-02: option A) Change both hook lines so the guards start without `NODE_OPTIONS`.",
     "source": {
       "type": "other",
       "reference": ".claude/project/TailorAgents/docs/audit6/proposal.md item 2 (row R6-047)"
@@ -60,11 +62,11 @@
     "relevant_files": [
       {
         "path": "clients/claude/files/settings.json",
-        "purpose": "changed by option A"
+        "purpose": "named by option A"
       },
       {
         "path": "clients/copilot/files/tailor-agents.hooks.json",
-        "purpose": "changed by option A"
+        "purpose": "named by option A"
       }
     ],
     "existing_components": []
@@ -82,7 +84,7 @@
   "constraints": {
     "scope": {
       "in_scope": [
-        "When the shell that starts a client sets `NODE_OPTIONS` with a preload that prints a line, the guard's question arrives as plain text and the ask-first command runs without a question. The fix for the two native hook lines is to start the guards with that variable removed. Registry row R6-047."
+        "When the shell that starts a client sets `NODE_OPTIONS` with a preload that prints a line, the guard's question arrives as plain text and the ask-first command runs without a question. The fix for the two native hook lines is to start the guards with that variable removed. Registry row R6-047. Owner's answer of 2027-01-02: option A) Change both hook lines so the guards start without `NODE_OPTIONS`."
       ],
       "out_of_scope": []
     },
@@ -132,8 +134,8 @@
   },
   "implementation": {
     "guidance": [
-      "Recommended: A",
-      "Made without the decision: the guards' child processes, the repo launcher and the generated repo lines for Copilot and Codex."
+      "Owner's answer of 2027-01-02: option A.",
+      "Made in fix batch M02 (task OAP-AUD6-B-M02)."
     ],
     "rules": [
       "Inspect the existing implementation before modifying files.",
@@ -151,7 +153,7 @@
       "requirement_ids": [
         "FR-001"
       ],
-      "description": "The chosen option is made and tested, or the gap is recorded in .agents/project/DESIGN.md as accepted",
+      "description": "The chosen option is made and tested, or, for an option that keeps things as they are, the gap is recorded in .agents/project/DESIGN.md as accepted",
       "verification_method": "source_inspection"
     }
   ],
