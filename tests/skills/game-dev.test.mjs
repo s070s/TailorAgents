@@ -35,6 +35,15 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(engineHeadings, []);
   });
 
+  test('skill audit points its game areas at topic files that this skill has', () => {
+    const areas = fs.readFileSync(path.join(skillsDir, 'audit', 'references', 'areas.md'), 'utf8').replace(/\r\n/g, '\n');
+    const line = areas.split('\n## 2. Game Development\n')[1].split('\n## ')[0].split('\n').find(text => text.startsWith('Method per area: skill game-dev'));
+    assert.ok(line, 'section 2 names the topic files');
+    const named = [...line.matchAll(/\b([a-z-]+\.md)\b/g)].map(match => match[1]);
+    assert.ok(named.length > 0);
+    assert.deepEqual(named.filter(name => !topicFiles.includes(name)), []);
+  });
+
   for (const fileName of topicFiles) {
     test(`${fileName}: has a title and gotchas, names only skills that exist and no client-only tool`, () => {
       const text = fs.readFileSync(path.join(skillFolder, 'references', fileName), 'utf8').replace(/\r\n/g, '\n');

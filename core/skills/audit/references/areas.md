@@ -38,6 +38,8 @@ Load runs (1.6, 8.8) need the owner's OK. `plan.mjs <project folder> --roles loa
 
 ## 2. Game Development
 
+Method per area: skill game-dev, `references/` (balance.md 2.2; code-review.md 2.7 to 2.9; ux-and-hud.md 2.4, 2.13, 2.18, 2.23, 2.24; art-and-assets.md 2.15, 2.17; playtest-and-qa.md 2.1, 2.12; stages-and-release.md 2.21, 2.22).
+
 | Area | Covers | Evidence | Checked by |
 |---|---|---|---|
 | 2.1 | Gameplay: core loop, mechanics, fun factor | running app | headless game tests or the engine test runner, then the model |
