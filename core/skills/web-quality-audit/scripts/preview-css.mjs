@@ -5,15 +5,16 @@
 // With --find-variable it also lists the :root variables whose value paints the sample's text colour, so you change
 // the right token instead of guessing.
 // Fonts: put `@import url(https://fonts.googleapis.com/css2?family=<Family>:wght@<w>&display=block);` FIRST in the
-// CSS (an @import after other rules is ignored). Google Fonts hosts are allowed by default (--allow-hosts to change).
+// CSS (an @import after other rules is ignored). Files of the page's own host and of the Google Fonts hosts load;
+// --allow-hosts adds others. Exit 1 also when a stylesheet of another host was blocked (MISSING CSS).
 // Usage: node preview-css.mjs --url <page> (--css "<css>" [--css "<more>"] | --css-file <f>) [--focus "main p"]
-//        [--width 390] [--color-scheme light|dark] [--find-variable] [--allow-hosts fonts.googleapis.com,fonts.gstatic.com]
+//        [--width 390] [--color-scheme light|dark] [--find-variable] [--allow-hosts cdn.example.com]
 //        --out <folder> [--local-root <built folder>: served here; --url is then a path such as /about]
 // --color-scheme dark emulates prefers-color-scheme: dark (as contrast-scan does) and names the shots before-dark.png
 // and after-dark.png, so a light and a dark preview can share one --out folder.
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { guardContext, launchBrowser, readArguments, siteBase, visit } from "./browser.mjs";
+import { allowedHosts, guardContext, launchBrowser, readArguments, reportBlocked, siteBase, visit } from "./browser.mjs";
 import { colourTools } from "./colour.mjs";
 
 const SETTLE_MS = 1500;
@@ -21,7 +22,8 @@ const options = readArguments(process.argv.slice(2), "url css css-file focus wid
 const css = options["css-file"] ? readFileSync(String(options["css-file"]), "utf8") : options.css === undefined ? "" : [].concat(options.css).join("\n");
 if (!options.url || (!css && !options["find-variable"]) || !options.out) { console.error("usage: --url <page> --css \"...\" --out <folder> [--find-variable]"); process.exit(2); }
 const focus = String(options.focus ?? "main p");
-const allowHosts = String(options["allow-hosts"] ?? "fonts.googleapis.com,fonts.gstatic.com").split(",");
+const FONT_HOSTS = ["fonts.googleapis.com", "fonts.gstatic.com"];
+const allowHosts = allowedHosts(options);
 const colorScheme = String(options["color-scheme"] ?? "light");
 if (!["light", "dark"].includes(colorScheme)) { console.error("--color-scheme must be light or dark"); process.exit(2); }
 const suffix = colorScheme === "dark" ? "-dark" : "";
@@ -49,7 +51,7 @@ const browser = await launchBrowser();
 // Closed in finally, so a failed page never leaves the browser (and its profile folder) behind.
 try {
   const context = await browser.newContext({ viewport: { width: Number(options.width ?? 390), height: 844 }, serviceWorkers: "block", reducedMotion: "no-preference", colorScheme, bypassCSP: true }); // a strict security policy of the page would refuse the added CSS
-  await guardContext(context, pageUrl, allowHosts); // read-only: nothing can be submitted, booked or tracked
+  const blocked = await guardContext(context, pageUrl, [...FONT_HOSTS, ...allowHosts]); // read-only: nothing can be submitted, booked or tracked
   await context.addInitScript(colourTools);
   const page = await context.newPage();
   const separator = pageUrl.includes("?") ? "&" : "?";
@@ -59,11 +61,12 @@ try {
   const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
   for (let top = 0; top < pageHeight; top += 400) { await page.evaluate((y) => window.scrollTo(0, y), top); await page.waitForTimeout(120); }
   const before = await page.evaluate(sample, { focus });
-  if (!before) { console.error(`no visible element matches ${focus}`); await browser.close(); process.exit(1); }
+  if (!before) { console.error(`no visible element matches ${focus}`); reportBlocked(blocked, allowHosts); await browser.close(); process.exit(1); }
   await page.evaluate((y) => window.scrollTo(0, Math.max(0, y - 120)), before.top);
   await page.waitForTimeout(SETTLE_MS);
   await page.screenshot({ path: join(String(options.out), `before${suffix}.png`) });
   console.log(`[${colorScheme}] before: ${describe(before)}${options["find-variable"] ? `; variables with this colour: ${before.variables.join(", ") || "none"}` : ""}`);
+  const pageBlocked = new Map(blocked); // the page's own files; what the added CSS asks for has its own note
   if (css) {
     // A style tag reports an error when an @import cannot load (host not allowed, offline): say so, keep going.
     const error = await page.addStyleTag({ content: css }).then(() => null, (reason) => reason);
@@ -78,6 +81,7 @@ try {
     else console.log(`[${colorScheme}] after:  ${describe(after)}`);
   }
   console.log(`shots in ${options.out} (nothing was saved to the site or repo)`);
+  if (reportBlocked(pageBlocked, allowHosts)) process.exitCode = 1;
 } finally {
   await browser.close();
   await site.close();

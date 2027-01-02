@@ -10,7 +10,7 @@
 
 ```
 node "$S/font-match.mjs" --image ref.svg --lines "Line one|LINE TWO" [--fonts "A,B"] [--weights 300,400,700]
-node "$S/preview-css.mjs" --url <page> (--css "…" | --find-variable) [--focus "main p"] [--color-scheme dark] --out <folder>
+node "$S/preview-css.mjs" --url <page> (--css "…" | --find-variable) [--focus "main p"] [--color-scheme dark] [--allow-hosts <cdn host>] --out <folder>
 ```
 
 **Font match:** cut the reference lettering to an image (SVG logo from the site, or a screenshot crop) (for "the

@@ -732,6 +732,34 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  claudeRenderTest('preview-css names the CSS of another host it did not load and fails, and --allow-hosts adds that host to the font hosts', async (t) => {
+    const cdnRoot = makeFolder('preview-cdn');
+    fs.writeFileSync(path.join(cdnRoot, 'pale.css'), 'main p{color:#ddd}');
+    const cdn = await startServeStatic(cdnRoot);
+    const root = makeFolder('preview-cdn-site');
+    const links = [`${cdn.base.replace('127.0.0.1', 'localhost')}/pale.css`, 'https://fonts.googleapis.com/css2?family=Lato'];
+    fs.writeFileSync(path.join(root, 'cdn.html'), plainPage(`${links.map((href) => `<link rel="stylesheet" href="${href}">`).join('')}<main><p>A paragraph that is long enough to be the sample of the preview.</p></main>`));
+    const server = await startServeStatic(root);
+    try {
+      const preview = (...args) => auditScript('preview-css.mjs', '--url', `${server.base}/cdn`, '--css', 'main p{font-weight:700}', '--out', path.join(root, 'shots'), ...args);
+      const blind = preview();
+      if (noBrowserHere(blind)) return t.skip('no playwright-core or Chrome here');
+      const absent = preview('--focus', '.absent'); // the missing sheet can be why nothing matches
+      assert.match(absent.stderr, /^no visible element matches \.absent$/m);
+      for (const result of [blind, absent]) {
+        assert.equal(result.status, 1, result.stdout + result.stderr);
+        assert.match(result.stdout, /^MISSING CSS .*--allow-hosts localhost$/m);
+      }
+      const seen = preview('--allow-hosts', 'localhost');
+      assert.equal(seen.status, 0, seen.stdout + seen.stderr);
+      assert.match(seen.stdout, /before: .* #dddddd /);
+      assert.doesNotMatch(seen.stdout, /blocked|MISSING/, 'the font host stays allowed');
+    } finally {
+      server.stop();
+      cdn.stop();
+    }
+  });
+
   claudeRenderTest('contrast-scan measures text that fades in on scroll when the fade has ended, by CSS or by script', async (t) => {
     const root = makeFolder('fading-site');
     fs.writeFileSync(path.join(root, 'index.html'), plainPage(`<style>.late{opacity:0;color:#000}#css{transition:opacity .8s}#pulse{animation:pulse 2s infinite}@keyframes pulse{50%{transform:scale(1.1)}}</style>
