@@ -5944,7 +5944,9 @@ function checkGuardSwitchCommands(name, args) {
 // one variable or setting with a credential's name; gh auth token, git credential fill. What the pipe behind it lets through
 // counts (followPipeline): env | grep -i proxy and env | cut -d= -f1 print none, and what only goes to a program, a variable
 // or a $( ) is not printed.
-const CREDENTIAL_SAMPLES = ['API_KEY', 'ACCESS_TOKEN', 'CLIENT_SECRET', 'PASSWORD'];
+// (the names the hook cannot read, as in the output of a container or a service; the environment's own come on top)
+const CREDENTIAL_SAMPLES = ['API_KEY', 'ACCESS_TOKEN', 'CLIENT_SECRET', 'PASSWORD', 'DB_PASSWORD', 'POSTGRES_PASSWORD',
+  'MYSQL_ROOT_PASSWORD', 'REDIS_PASSWORD', 'AWS_SECRET_ACCESS_KEY', 'JWT_SECRET', 'STRIPE_SECRET_KEY'];
 const VARIABLE_LISTERS = new Set(['export', 'declare', 'typeset']);
 const ENVIRONMENT_DRIVE = /^(?:[\w.\\]*environment::|env:)[\\/]?(.*)$/i;
 const ENVIRONMENT_DRIVE_READERS = new Set([...POWERSHELL_LIST_COMMANDS, 'get-item', 'gi', 'get-content', 'gc', 'cat', 'type']);
@@ -6135,11 +6137,33 @@ function outputFormat(args) {
 
 const showsSecretData = format => /^(?:json|yaml|.*-file\b.*)$/.test(format) || /\bdata\b|stringData|\{\s*[.@$]?\s*\}/.test(format);
 
-// What a command behind a pipe prints of the credentials it is handed, one NAME=value line or object each.
+// True when a search prints more than the lines that match: those around them (-A2, -C1, grep -3, --context) or every
+// line (--passthru). Which credentials stand there is not known.
+function printsAroundMatches(name, args) {
+  const letterFlags = new Set([...(name === 'rg' ? RG_VALUE_FLAGS : GREP_VALUE_FLAGS), '-e']);
+  const end = args.indexOf('--');
+  return args.slice(0, end < 0 ? args.length : end).some(arg => {
+    if (/^--(?:context|after-context|before-context|passthru|passthrough)(?:=|$)/.test(arg)) return true;
+    if (!/^-[^-]/.test(arg)) return false;
+    const letter = firstValueLetter(arg, letterFlags);
+    // (rg -0 is no context)
+    return ['A', 'B', 'C'].includes(letter) || /[1-9]/.test(arg.slice(1).split(letter || /$/)[0]);
+  });
+}
+
+// The lines that may hold a credential in what another program prints: NAME=x, name: x (YAML) and "name": "x" (JSON).
+const outputLines = credential => [credential, credential.toLowerCase()].flatMap(key => [`${key}=x`, `${key}: x`, `"${key}": "x"`]);
+
+// What a command behind a pipe prints of the credentials it is handed, one line (outputLines for another program's
+// output, else NAME=value) or object each.
 function afterCredentials(state, name, args, command, names) {
-  const left = lines => ({ ...state, credentials: lines.map(line => line.name) });
-  const lines = state.credentials.map(credential => ({ text: `${credential}=x`, name: credential }));
-  if (SEARCH_COMMANDS.has(name)) return searchForm(name, args).shown === 'nothing' ? SHOWS_NOTHING : left(searchFilter(name, args)(lines));
+  const left = lines => ({ ...state, credentials: [...new Set(lines.map(line => line.name))] });
+  const lines = state.credentials.flatMap(credential => (state.isOutput ? outputLines(credential) : [`${credential}=x`])
+    .map(text => ({ text, name: credential })));
+  if (SEARCH_COMMANDS.has(name)) {
+    if (searchForm(name, args).shown === 'nothing') return SHOWS_NOTHING;
+    return printsAroundMatches(name, args) ? state : left(searchFilter(name, args)(lines));
+  }
   if (name === 'where-object') {
     const block = blockAfter(command);
     const [first, ...rest] = block ? block.commands.flatMap(inner => inner.words) : command.words.slice(1);
@@ -6165,7 +6189,8 @@ function checkCredentialOutput(command, name, args, words, start, context) {
   if (isKept) return;
   const credentials = credentialsPrinted(command, name, args, words, start, context);
   if (credentials.length === 0) return;
-  const state = { ...SHOWS_NOTHING, form: 'credentials', places: lib.secrets.WHOLE_FILE, credentials };
+  const isOutput = credentialsOfProgram(name, args).length > 0;
+  const state = { ...SHOWS_NOTHING, form: 'credentials', places: lib.secrets.WHOLE_FILE, credentials, isOutput };
   const names = new Set(['name', 'value', 'key', ...Object.keys(process.env).map(variable => variable.toLowerCase())]);
   const shown = followPipeline(state, command, false, dialect, names);
   const isShown = key => lib.secrets.placesHold(shown.places, { keys: [key] });
