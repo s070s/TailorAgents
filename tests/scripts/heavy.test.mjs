@@ -923,7 +923,7 @@ describeEachClient(ALL_CLIENTS, target => {
   }
 
   function countingCommand(countFile, exitCode = 0) {
-    return `echo ran >> '${countFile.split(path.sep).join('/')}'; echo suite-tail-line; exit ${exitCode}`;
+    return `echo ran >> '${countFile.split(path.sep).join('/')}' && echo suite-tail-line && exit ${exitCode}`;
   }
 
   fullTest('heavy --cache: a pass on a clean tree is reused, with its tail, without running again', () => {
@@ -1027,7 +1027,7 @@ describeEachClient(ALL_CLIENTS, target => {
   fullTest('heavy --cache: a job that changes a tracked file is not cached, and outside git the cache is off', () => {
     writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
     const { checkout, countFile } = makeCheckout('cache-edit');
-    const editing = `${countingCommand(countFile).replace(/; exit 0$/, '')}; echo edited >> a.txt; exit 0`;
+    const editing = `${countingCommand(countFile).replace(/ && exit 0$/, '')} && echo edited >> a.txt && exit 0`;
     const first = runHeavyIn(checkout, ['--cache', '--', editing]);
     assert.equal(first.status, 0, first.stdout + first.stderr);
     assert.match(first.stdout, /pass not cached/);
@@ -1117,7 +1117,7 @@ describeEachClient(ALL_CLIENTS, target => {
     const { checkout: ownConfig } = makeCheckout('cache-own-config');
     fs.writeFileSync(path.join(ownConfig, 'pc-profile.json'), JSON.stringify({ heavySlots: 1, freeRamFloorGb: 0 }));
     fs.writeFileSync(path.join(ownConfig, 'verdict.sh'), '"$@"\n');
-    const counting = countingCommand(countFile).replace(/; exit 0$/, '');
+    const counting = countingCommand(countFile).replace(/ && exit 0$/, '');
     const verdict = path.join(ownConfig, 'verdict.sh').split(path.sep).join('/');
     // a worktree inside the main checkout, where .. of its root is another checkout
     fs.appendFileSync(path.join(checkout, '.git', 'info', 'exclude'), 'ignored/\n');
@@ -1136,26 +1136,26 @@ describeEachClient(ALL_CLIENTS, target => {
     git(checkout, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', library, 'vendor/lib');
     git(checkout, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'submodule');
     const commands = [
-      `cat vendor/lib/a.txt; cd vendor/lib && cat a.txt && cd sub && cat b.txt; ${counting}`,
-      `bash node_modules/tool/run.sh; ${counting}`,
-      `cd sub && bash ../node_modules/tool/run.sh; ${counting}`,
-      `cat s*/b.txt; bash node_modules/*/run.sh; ls ../no-such-*/a.txt || true; grep -c '^.*one' a.txt; ${counting}`,
-      [`cd sub && cat b.txt && cd .. && cat sub/b.txt; ${counting}`, nested],
-      [`cd .. && cat sub/b.txt; ${counting}`, path.join(nested, 'sub')],
-      [`pushd sub; cd ..; ${counting}`, nested],
+      `cat vendor/lib/a.txt && cd vendor/lib && cat a.txt && cd sub && cat b.txt && ${counting}`,
+      `bash node_modules/tool/run.sh && ${counting}`,
+      `cd sub && bash ../node_modules/tool/run.sh && ${counting}`,
+      `cat s*/b.txt && bash node_modules/*/run.sh && ! ls ../no-such-*/a.txt && grep -c '^.*one' a.txt && ${counting}`,
+      [`cd sub && cat b.txt && cd .. && cat sub/b.txt && ${counting}`, nested],
+      [`cd .. && cat sub/b.txt && ${counting}`, path.join(nested, 'sub')],
+      [`pushd sub && cd .. && ${counting}`, nested],
       `cd sub && ${counting}`,
-      `cd sub; cd ..; cat a.txt; ${counting}`,
-      `(cd sub && cat b.txt); cat sub/b.txt; ${counting}`,
-      `cd sub; pushd ..; popd; cd ..; pushd sub; popd; cat a.txt; ${counting}`,
+      `cd sub && cd .. && cat a.txt && ${counting}`,
+      `(cd sub && cat b.txt) && cat sub/b.txt && ${counting}`,
+      `cd sub && pushd .. && popd && cd .. && pushd sub && popd && cat a.txt && ${counting}`,
       `cd "$PWD/sub" && ${counting}`,
       `cd '${checkout.split(path.sep).join('/')}' && ${counting}`,
-      `git -C sub status; grep -C 3 one a.txt; ${counting}`,
+      `git -C sub status && grep -C 3 one a.txt && ${counting}`,
       // grep's -c counts: its pattern is no command line, whose apostrophe would end nowhere
-      `grep -c "don't x" a.txt || true; ${counting}`,
-      `bash '${verdict}' cat a.txt; ${counting}`,
-      `echo 'cd ../cache-own-config' https://example.com/x; ${counting}`,
-      `out=$(cd sub && cat b.txt) && cat a.txt; ${counting}`,
-      `# it's cd ../cache-own-config\ncat a.txt; echo '#' "\`cat sub/b.txt\`"; ${counting}`,
+      `grep -vc "don't x" a.txt && ${counting}`,
+      `bash '${verdict}' cat a.txt && ${counting}`,
+      `echo 'cd ../cache-own-config' https://example.com/x && ${counting}`,
+      `out=$(cd sub && cat b.txt) && cat a.txt && ${counting}`,
+      `# it's cd ../cache-own-config\ncat a.txt && echo '#' "\`cat sub/b.txt\`" && ${counting}`,
     ];
     for (const [index, entry] of commands.entries()) {
       const [command, cwd] = [entry, checkout].flat();
@@ -1215,7 +1215,7 @@ describeEachClient(ALL_CLIENTS, target => {
     const { checkout, countFile } = makeCheckout('cache-forced');
     const flag = path.join(testDir, 'cache-forced.flag');
     const report = path.join(checkout, 'report.txt');
-    const command = `${countingCommand(countFile).replace(/; exit 0$/, '')}; if [ -f '${flag.split(path.sep).join('/')}' ]; then echo failed > report.txt; exit 1; fi`;
+    const command = `${countingCommand(countFile).replace(/ && exit 0$/, '')} && if [ -f '${flag.split(path.sep).join('/')}' ]; then echo failed > report.txt; exit 1; fi`;
     const run = more => runHeavyIn(checkout, ['--cache', '--', command], { ...extra, ...more });
     assert.equal(run().status, 0);
     fs.writeFileSync(flag, '');
@@ -1240,7 +1240,7 @@ describeEachClient(ALL_CLIENTS, target => {
     const { checkout, countFile } = makeCheckout('cache-side-by-side');
     const flag = path.join(testDir, 'cache-side-by-side.flag');
     const releasePath = path.join(testDir, 'cache-side-by-side.release');
-    const command = `${countingCommand(countFile).replace(/; exit 0$/, '')}; if [ -f '${flag.split(path.sep).join('/')}' ]; then exit 1; fi; ${holdUntilReleased(releasePath)}`;
+    const command = `${countingCommand(countFile).replace(/ && exit 0$/, '')} && if [ -f '${flag.split(path.sep).join('/')}' ]; then exit 1; fi && { ${holdUntilReleased(releasePath)}; }`;
     const passing = startHeavy(['--cache', '--', command], extra, checkout);
     try {
       for (let waited = 0; runCount(countFile) < 1 && waited < 20000; waited += 100) await new Promise(resolve => setTimeout(resolve, 100));
@@ -1275,6 +1275,48 @@ describeEachClient(ALL_CLIENTS, target => {
     const closed = runHeavyIn(checkout, ['--', 'yes | head -1'], extra);
     assert.equal(closed.status, 141, closed.stdout + closed.stderr);
     assert.match(closed.stdout, /heavy: exit 141: a stage of a pipe .*without that pipe/);
+  });
+
+  // Any other separator hides an earlier failure the same way a pipe did
+  fullTest('heavy: a command whose failure would not show is not stored with --cache, and refused with --gate', () => {
+    writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
+    const extra = ownTemp('cache-separator');
+    const { checkout, countFile } = makeCheckout('cache-separator');
+    const failing = `(${countingCommand(countFile, 3)})`;
+    const cases = [[`${failing}; echo done`, '";"'], [`${failing} || echo failed`, '"|| echo"'], [`${failing} || true`, '"|| true"'],
+      [`${failing}\necho done`, 'a line break'], [`${failing} & sleep 1`, '"&"']];
+    for (const [command, separator] of cases) {
+      const before = runCount(countFile);
+      for (let round = 0; round < 2; round++) {
+        const result = runHeavyIn(checkout, ['--cache', '--', command], extra);
+        assert.equal(result.status, 0, command + result.stdout + result.stderr);
+        assert.ok(result.stdout.includes(`heavy: cache off for this run (a failure before ${separator} would not show; join the commands with &&)`), result.stdout);
+        assert.doesNotMatch(result.stdout, /cached:/, command);
+      }
+      assert.equal(runCount(countFile), before + 2, `both runs ran: ${command}`);
+      const gate = runHeavyIn(checkout, ['--gate', '--cache', '--', command], extra);
+      assert.equal(gate.status, 2, command + gate.stdout + gate.stderr);
+      assert.ok(gate.stderr.includes(`heavy: --gate: a failure before ${separator} would not show`), gate.stderr);
+      assert.equal(runCount(countFile), before + 2, `a refused command does not run: ${command}`);
+      // without both options nothing changes
+      assert.equal(runHeavyIn(checkout, ['--', command], extra).status, 0, command);
+    }
+  });
+
+  fullTest('heavy: the separator check counts only what can hide a failure', async () => {
+    const { unseenFailure } = await import(pathToFileURL(path.join(target.treeDir, 'scripts', 'git-bash.mjs')).href);
+    const hiding = ['t; echo done', 't;echo done', 't\necho done', 't;\n\nu', 't & u', 't &', 't || echo failed', 't || true', 't || :', 't || exit 0', 't ||\n echo no',
+      't || { echo failed; }', 't || (echo failed)', 'cd web; t', '(t; u)', '{ t; u; }', 't 2>&1; echo done', 'x=$(t); echo $x', 'echo ran >> f; t', 'if a; then t; fi; echo done',
+      'for p in a b; do t $p || echo "$p"; done', 't; rc=$?; echo $rc', 't; rc=$?; exit 0', 't; u; rc=$?; exit $rc', 'set -e; a && b; echo done', 'set -e; set +e; t; u',
+      'cat <<EOF > f\nx\nEOF\nt\necho done', 'cat <<EOF\nit\'s\nEOF\nt; echo done', 'f() { a; b; }; f; echo done'];
+    const showing = ['t && u', 't | tail -5', 'echo "a; b" && t', "echo 'x || true' && t", 't 2>&1', 't &> log', 't >&2', 't >| log', 't;', 't\n', 't # a; b', '# a; b\nt', 't &&\nu',
+      't |\n u', 't \\\n --all', 'echo a\\; b', 't; rc=$?; rm -r x; exit $rc', 't; rc=$?; exit "$rc"', 't; exit $?', 'set -e; a; b', 'set -euo pipefail\na\nb',
+      'set -o errexit; a; b', 'if a; then b; c; fi', 'for p in a b; do t $p; done', 'for ((i=0;i<3;i++)); do t; done', 'while read x; do a; b; done < list',
+      'case $x in a) t;; *) u; v;; esac', 'f() { a; b; } && f', 'function f { a; b; } && f', 'export CI=1; t', 'CI=1; t', 'echo start; t', 'cat <<EOF\na; b || true\nEOF',
+      't <<-EOF\n\ta; b\n\tEOF', 't || { echo failed; exit 1; }', 't || exit', 't || exit 1', 'a || b', '[[ -n $x || true ]] && t', '(( a > 1 )) && t',
+      'git commit -m "$(cat <<\'EOF\'\nit\'s; done\nEOF\n)"', 'x="a;b" && t', "printf $'a\\';b' && t", 'an open "quote; t'];
+    assert.deepEqual(hiding.filter(command => unseenFailure(command) === null), []);
+    assert.deepEqual(showing.filter(command => unseenFailure(command) !== null), []);
   });
 
   // A floor above this PC's whole RAM: the free RAM is always below it.
@@ -1480,7 +1522,7 @@ describeEachClient(ALL_CLIENTS, target => {
   fullTest('heavy --cache: a run that waited for a slot reuses the pass another run stored meanwhile', async () => {
     writeProfile({ heavySlots: 1, freeRamFloorGb: 0 });
     const { checkout, countFile } = makeCheckout('cache-waited');
-    const slow = `${countingCommand(countFile).replace(/; exit 0$/, '')}; sleep 2`;
+    const slow = `${countingCommand(countFile).replace(/ && exit 0$/, '')} && sleep 2`;
     const first = startHeavy(['--cache', '--', slow], {}, checkout);
     await waitForRunningLock(first.pid);
     const second = startHeavy(['--cache', '--', slow], { HEAVY_MAX_WAIT_MS: '60000' }, checkout);
@@ -1509,7 +1551,7 @@ describeEachClient(ALL_CLIENTS, target => {
   fullTest('heavy --cache: two runs of one command finishing together both store without a clash and leave no temporary file', async () => {
     writeProfile({ heavySlots: 2, freeRamFloorGb: 0 });
     const { checkout, countFile } = makeCheckout('cache-twins');
-    const command = `${countingCommand(countFile).replace(/; exit 0$/, '')}; sleep 1`;
+    const command = `${countingCommand(countFile).replace(/ && exit 0$/, '')} && sleep 1`;
     const twins = [startHeavy(['--cache', '--', command], {}, checkout), startHeavy(['--cache', '--', command], {}, checkout)];
     for (const twin of twins) {
       const { code, output } = await twin.done;

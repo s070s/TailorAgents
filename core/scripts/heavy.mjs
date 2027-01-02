@@ -17,6 +17,9 @@
 // (outside the checkout or ignored ones too) are hashed with the pass: after a change of one the command runs again. What
 // those files load, and a folder named outside the checkout, stay unseen. HEAVY_NO_CACHE=1 runs the command whatever is
 // stored. A failure of a --cache run removes the stored pass of the same tree, cwd and command.
+// Without --pwsh, a command whose exit status can hide a failure (";", a line break, a single "&", "|| echo" or
+// "|| true" outside quotes; unseenFailure in git-bash.mjs says which forms count) is a usage error with --gate, and with
+// --cache alone runs but is neither stored nor reused: join the commands with &&.
 // --gate (landing gates, full suites, e2e): waits ahead of every job without it and up to MAX_GATE_WAIT_MS; a job
 // already running keeps its slot. Every waiting job prints its place in line.
 // The CPU check ("a calm PC") applies only while no other heavy job runs: a running heavy job's own load would otherwise
@@ -42,7 +45,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
-import { bashCommand, killProcessTree } from './git-bash.mjs';
+import { bashCommand, killProcessTree, unseenFailure } from './git-bash.mjs';
 
 const require = createRequire(import.meta.url);
 const HOOKS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'cc');
@@ -194,6 +197,8 @@ function parseArguments(argv) {
   const callOperator = usePwsh && words.length > 1 && quotedWords[0] !== words[0] ? '& ' : '';
   const command = words.length === 1 ? words[0].trim() : callOperator + quotedWords.join(' ');
   if (!command) return { error: 'no command after --' };
+  const hidden = isGate && !usePwsh ? unseenFailure(command) : null;
+  if (hidden) return { error: `--gate: a failure before ${hidden} would not show in the exit code; join the commands with &&` };
   return { usePwsh, useCache, isGate, command };
 }
 
@@ -1214,6 +1219,8 @@ function cacheKeyFor(command, usePwsh) {
     ? 'git ignores this folder' : otherFolderReason(command, usePwsh, checkout, process.cwd(), namedPaths);
   if (otherFolder === UNCLOSED_REASON) return { reason: otherFolder };
   if (otherFolder) return { reason: `${otherFolder}; start heavy.mjs in the folder under test` };
+  const hidden = usePwsh ? null : unseenFailure(command);
+  if (hidden) return { reason: `a failure before ${hidden} would not show; join the commands with &&` };
   const relativeCwd = path.relative(path.resolve(toplevel), process.cwd()).split(path.sep).join('/');
   // pipefail in the key: a pass an older heavy.mjs stored without it may be a failure that a pipe hid
   const shell = usePwsh ? 'pwsh' : 'bash -o pipefail';
