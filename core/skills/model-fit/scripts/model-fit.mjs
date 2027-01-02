@@ -3,7 +3,7 @@
 //                           [--parts <n>] [--exhaustive]        (design, review, security and release may leave --risk out)
 //   node model-fit.mjs next --from <model>/<effort> [--failed-pairs <n>]
 //   node model-fit.mjs record --kind <kind> [same signals as pick] --pair <model>/<effort> --outcome first|fixed|failed
-//   node model-fit.mjs stats
+//   node model-fit.mjs stats      (the record's path, then the counts)
 // All take --config-dir <dir>, else env AGENTS_CONFIG_DIR, else the config dir this skill is installed for (the skill
 // passes none: the shell guard refuses a command that names it). The record model-fit.json lies in the config dir, or in the
 // folder below it that the render names for a client that keeps the rest of that dir read-only. It holds the signals, the
@@ -257,16 +257,16 @@ function recordCommand(options) {
 }
 
 function statsCommand(options) {
+  const filePath = recordPath(options);
   const counts = new Map();
-  for (const { task, pair, outcome } of readRecord(recordPath(options))) {
+  for (const { task, pair, outcome } of readRecord(filePath)) {
     const key = `${task}  ${pair}`;
     if (!counts.has(key)) counts.set(key, Object.fromEntries(OUTCOMES.map((name) => [name, 0])));
     counts.get(key)[outcome] += 1;
   }
-  if (counts.size === 0) return 'no tasks recorded yet\n';
   const lines = [...counts].sort(([first], [second]) => first.localeCompare(second))
     .map(([key, count]) => `${key}  ${OUTCOMES.map((name) => `${name} ${count[name]}`).join('  ')}`);
-  return `${lines.join('\n')}\n`;
+  return `${[`record: ${filePath}`, ...(lines.length > 0 ? lines : ['no tasks recorded yet'])].join('\n')}\n`;
 }
 
 const COMMANDS = { pick: pickCommand, next: nextCommand, record: recordCommand, stats: statsCommand };

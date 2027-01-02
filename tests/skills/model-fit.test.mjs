@@ -144,6 +144,11 @@ describeEachClient(ALL_CLIENTS, (target) => {
     assert.equal(pick(...SMALL), 'haiku/high');
   }));
 
+  test('stats names the record file, also before the first task, and the skill points there', withRecord(({ ok, recordFile }) => {
+    assert.equal(ok('stats'), `record: ${recordFile}\nno tasks recorded yet\n`);
+    assert.match(fs.readFileSync(path.join(SKILL_DIR, 'SKILL.md'), 'utf8'), /`stats` prints its path/);
+  }));
+
   test('the record holds signals, pair, outcome and day only, and stays short; stats sums it up', withRecord(({ ok, recordFile }) => {
     ok('record', ...SMALL, '--pair', 'haiku/medium', '--outcome', 'first');
     const entries = JSON.parse(fs.readFileSync(recordFile, 'utf8')).outcomes;

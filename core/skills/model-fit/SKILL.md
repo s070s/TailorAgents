@@ -48,7 +48,7 @@ Script: `node "{{agents:skills-dir}}/model-fit/scripts/model-fit.mjs" <pick|next
 ## Why these pairs
 {{agents:model-fit-prices}} At `low` a model skips checks more often, so only search and spelled-out edits run there. `max` is left out: much more usage, often for no gain.
 
-The record (`model-fit.json`) moves the start: two failures in the last five tasks of the same signals start one pair higher, three clean first tries in a row try one pair lower. `stats` prints it. A new model generation: check the prices and the documented start levels, then delete the record.
+The record (`model-fit.json`) moves the start: two failures in the last five tasks of the same signals start one pair higher, three clean first tries in a row try one pair lower. `stats` prints its path and counts. A new model generation: check the prices and the documented start levels, then delete the record.
 
 ## Mistakes
 | Mistake | Instead |
