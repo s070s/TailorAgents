@@ -1548,7 +1548,7 @@ describeEachClient(ALL_CLIENTS, target => {
   });
 
   // The claiming call starts sweep.js --orphans (a stand-in that logs its arguments after a delay) and does not wait for it.
-  test('the call that claims the quick sweep starts sweep.js --orphans without waiting for it', { skip: !target.client.quickSweepInPreBash }, () => {
+  test('the call that claims the quick sweep starts sweep.js --orphans without waiting for it', { skip: !target.client.quickSweepInPreBash && 'this client starts the quick sweep outside pre-bash.js' }, () => {
     const tempRoot = freshTempRoot('quick-run');
     const copy = path.join(tempRoot, 'hooks-copy');
     fs.cpSync(path.dirname(HOOK), copy, { recursive: true });
@@ -1563,7 +1563,7 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(fs.readFileSync(logFile, 'utf8'), '--orphans\n');
   });
 
-  test('a broken quick-sweep.js never refuses or delays a shell call', { skip: !target.client.quickSweepInPreBash }, () => {
+  test('a broken quick-sweep.js never refuses or delays a shell call', { skip: !target.client.quickSweepInPreBash && 'this client starts the quick sweep outside pre-bash.js' }, () => {
     const tempRoot = freshTempRoot('quick-broken');
     const copy = path.join(tempRoot, 'hooks-copy');
     fs.cpSync(path.dirname(HOOK), copy, { recursive: true });

@@ -721,7 +721,7 @@ describeEachClient(ALL_CLIENTS, target => {
   });
 
   // A real Store alias cannot be faked: stat fails on it, so isProgram falls back to the link target.
-  test('isProgram reads a Microsoft Store alias by its target', { skip: !hasStoreAlias('python.exe') }, async () => {
+  test('isProgram reads a Microsoft Store alias by its target', { skip: !hasStoreAlias('python.exe') && 'no Microsoft Store python alias on this PC' }, async () => {
     const { isProgram } = await import(pathToFileURL(PLAN).href);
     const STORE_PYTHON = path.join(STORE_APPS, 'python.exe');
     const target = fs.readlinkSync(STORE_PYTHON).toLowerCase();

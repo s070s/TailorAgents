@@ -652,7 +652,7 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.doesNotMatch(source, /Win32_Processor|Win32_OperatingSystem/);
   });
 
-  test('sweep: an own test run is found and stopped when this PC\'s user folder holds non-ASCII letters', { skip: process.platform !== 'win32' }, async () => {
+  test('sweep: an own test run is found and stopped when this PC\'s user folder holds non-ASCII letters', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
     resetReports();
     const greekTemp = path.join(testDir, 'Ελένη');
     const ownTestFile = path.join(greekTemp, target.tempName, 'test-abc', 'x.test.mjs');
@@ -1389,7 +1389,7 @@ describeEachClient(ALL_CLIENTS, target => {
   });
 
   // real processes: a parent node starts a burner and a harmless sleeper and exits; the sweep stops only the burner
-  test('sweep: ends a real orphaned CPU burner by PID and leaves a non-matching orphan running', { skip: process.platform !== 'win32' }, async () => {
+  test('sweep: ends a real orphaned CPU burner by PID and leaves a non-matching orphan running', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
     resetReports();
     const spawner = spawnSync(process.execPath, ['-e', `
       const { spawn } = require('child_process');

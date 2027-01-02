@@ -1194,14 +1194,14 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(fs.readFileSync(path.join(fixture.main, 'feature.txt'), 'utf8'), 'in the way\n');
   });
 
-  fullTest('--repo in another letter case lands on Windows (paths compare case-insensitively there)', { skip: process.platform !== 'win32' }, () => {
+  fullTest('--repo in another letter case lands on Windows (paths compare case-insensitively there)', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
     const fixture = makeFixture();
     const shouted = { ...fixture, main: fixture.main.toUpperCase() };
     const { status, json } = land(shouted, ['--gate', gatePass]);
     assert.equal(status, 0, JSON.stringify(json));
   });
 
-  fullTest('a native parent (cmd) whose cwd is inside the worktree: the failed removal is reported with the command to run, no crash', { skip: process.platform !== 'win32' }, () => {
+  fullTest('a native parent (cmd) whose cwd is inside the worktree: the failed removal is reported with the command to run, no crash', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
     const fixture = makeFixture();
     const run = spawnSync('cmd.exe', ['/d', '/c', 'node', SCRIPT, '--repo', fixture.main, '--branch', BRANCH, '--gate', 'true', '--no-push'], {
       cwd: fixture.worktree, encoding: 'utf8', timeout: RUN_TIMEOUT_MS,

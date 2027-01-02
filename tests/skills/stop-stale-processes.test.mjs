@@ -532,7 +532,7 @@ describeEachClient(ALL_CLIENTS, target => {
     return Number(spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true }).stdout.trim());
   }
 
-  fullRunTest(target)('--stop stops a real process by its PID, and leaves one whose start time no longer matches (exit 1)', { skip: process.platform !== 'win32' }, async () => {
+  fullRunTest(target)('--stop stops a real process by its PID, and leaves one whose start time no longer matches (exit 1)', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
     const kept = spawn('ping', ['-n', '30', '127.0.0.1'], { stdio: 'ignore', windowsHide: true });
     const stopped = spawn('ping', ['-n', '30', '127.0.0.1'], { stdio: 'ignore', windowsHide: true });
     const keptDone = new Promise(resolve => kept.on('close', resolve));

@@ -418,6 +418,47 @@ describeEachClient(ALL_CLIENTS, target => {
   });
 });
 
+// The numbers of the lines with a skip option that gives no reason: its value, strings and bracketed parts left out, is
+// a comparison or a negation with no && or ? behind it. A name or a call (noPwsh, noBash()) holds its text elsewhere.
+function bareSkips(text) {
+  const found = [];
+  for (const option of text.matchAll(/\bskip:\s*/g)) {
+    let value = '';
+    let depth = 0;
+    let quote = null;
+    for (let index = option.index + option[0].length; index < text.length; index += 1) {
+      const char = text[index];
+      if (quote) {
+        if (char === '\\') index += 1;
+        else if (char === quote) quote = null;
+      } else if ('\'"`'.includes(char)) quote = char;
+      else if (depth === 0 && (char === ',' || char === '}')) break;
+      else if ('([{'.includes(char)) depth += 1;
+      else if (')]}'.includes(char)) depth -= 1;
+      else if (depth === 0) value += char;
+    }
+    if (/^!|[!=]==?|[<>]/.test(value) && !/&&|\?/.test(value)) found.push(text.slice(0, option.index).split('\n').length);
+  }
+  return found;
+}
+
+test('no skip option is a bare condition, so a run says why a test was skipped', () => {
+  const bare = trackedFiles().filter(name => name.startsWith('tests/') && name.endsWith('.mjs'))
+    .flatMap(file => bareSkips(fs.readFileSync(path.join(REPO_DIR, file), 'utf8')).map(line => `${file}:${line}`));
+  assert.deepEqual(bare, [], 'write { skip' + ': condition && \'reason\' }');
+});
+
+test('the skip check flags a comparison or a negation without a reason, and no named or explained one', () => {
+  const inTest = value => `test('a', { skip${':'} ${value} }, () => {});`;
+  for (const value of ["process.platform !== 'win32'", '!hasAlias(\'a.exe\')', '!client.quickSweep', '!(a && b)', 'count < 2']) {
+    assert.deepEqual(bareSkips(inTest(value)), [1], value);
+  }
+  for (const value of ['noPwsh', 'noBash()', "process.platform !== 'win32' && 'Windows only'", "!hasAlias('a.exe') && 'no alias here'",
+    "ready ? false : 'not ready'", "spawnSync('bash', ['-c', 'true']).status !== 0 && 'needs bash'"]) {
+    assert.deepEqual(bareSkips(inTest(value)), [], value);
+  }
+});
+
 // The numbers of the lines where a test body (test, it or an alias such as fullTest) returns, on one line or as the only
 // statement of a block, before its first assertion and without t.skip.
 function silentReturns(text) {

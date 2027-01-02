@@ -164,7 +164,7 @@ function openCodeSkillEffect(id) {
 }
 
 for (const other of ['claude', 'codex']) {
-  test(`isolation: every ${other} skill has a same-named OpenCode skill or is hidden from OpenCode`, { skip: !(RENDERS.has(other) && RENDERS.has('opencode')) }, () => {
+  test(`isolation: every ${other} skill has a same-named OpenCode skill or is hidden from OpenCode`, { skip: !(RENDERS.has(other) && RENDERS.has('opencode')) && `no render of ${other} or opencode` }, () => {
     const openCodeSkills = skillIds(RENDERS.get('opencode'));
     const loadedIntoOpenCode = [...skillIds(RENDERS.get(other))].filter(id => !openCodeSkills.has(id) && openCodeSkillEffect(id) !== 'deny');
     assert.deepEqual(loadedIntoOpenCode, []);
@@ -172,7 +172,7 @@ for (const other of ['claude', 'codex']) {
 }
 
 // OpenCode reads a Markdown file directly in skills/ as a skill: the skills index is no skill.
-test('isolation: the OpenCode render has no Markdown file directly in skills/', { skip: !RENDERS.has('opencode') }, () => {
+test('isolation: the OpenCode render has no Markdown file directly in skills/', { skip: !RENDERS.has('opencode') && 'no opencode render' }, () => {
   assert.deepEqual([...RENDERS.get('opencode').keys()].filter(key => /^skills\/[^/]+\.md$/.test(key)), []);
 });
 
