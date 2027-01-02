@@ -294,10 +294,16 @@ test('the set-up script of all packs parses', { skip: !BASH && 'needs bash' }, (
   assert.equal(parsed.status, 0, parsed.stderr);
 });
 
-test('a checkout keeps LF in the shell scripts of the folders of every client', () => {
+// The launcher folders hold no script today, so a made-up name asks for their rule. The skills' scripts of the other three
+// clients lie outside these folders and have no rule of ours.
+test('a checkout keeps LF in every shell script under .claude, and the three launcher folders have the same rule', () => {
   const repo = makeRepoWithEveryStep();
-  for (const folder of ['.claude', '.github/tailor-agents', '.opencode/tailor-agents', '.codex/tailor-agents']) {
-    assert.match(git(repo.repoDir, 'check-attr', 'eol', '--', `${folder}/any.sh`), /eol: lf/, folder);
+  git(repo.repoDir, 'add', '-A');
+  const scripts = git(repo.repoDir, 'ls-files', '--', '.claude/*.sh').split('\n').filter(Boolean);
+  assert.ok(scripts.includes('.claude/cloud-setup.sh') && scripts.some(name => name.startsWith('.claude/skills/')), scripts.join(' '));
+  const launchers = ['.github', '.opencode', '.codex'].map(folder => `${folder}/tailor-agents/any.sh`);
+  for (const line of git(repo.repoDir, 'check-attr', 'eol', '--', ...scripts, ...launchers).split('\n').filter(Boolean)) {
+    assert.match(line, /: eol: lf$/);
   }
 });
 
