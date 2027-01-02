@@ -10,8 +10,8 @@
 //   - a task with the status blocked_owner,
 //   - an item or table row under a heading "Open questions" or "Open decisions" (also a line of only those words in bold),
 //   - a line with OPEN:, DECISION NEEDED: or TBD,
-//   - an item "blocked (owner)" of a ledger entry, each read on its own; in a ledger the newest entry that names its ID
-//     with a status decides,
+//   - an item "blocked (owner)" of a ledger entry or written into a table cell, each read on its own; in a ledger the
+//     newest entry that names its ID with a status decides,
 //   - a table row whose cell says "owner decision", "owner" in a Status or Route column (an audit registry), or
 //     "blocked (owner)" or "blocked_owner" there (a ledger's table of what is running),
 // and it is answered when it is struck through, ticked [x], holds an answer in an Answer column (or a Decision column
@@ -159,11 +159,15 @@ function isAnswerColumn(block, index) {
   return ANSWER_COLUMN.test(column) || (DECISION_COLUMN.test(column) && block.columns.some(other => QUESTION_COLUMN.test(other)));
 }
 
+function hasAnswerCell(block) {
+  return block.cells.some((cell, index) => isAnswerColumn(block, index) && !NO_ANSWER.test(cell.replace(/^[\s*_]+|[\s*_.]+$/g, '')));
+}
+
 function isAnswered(text, block) {
   // an item or a row starts like a sentence, behind its ID too
   const body = text.replace(LIST_ITEM, '').replace(ID_PREFIX, '');
   if (CLOSED_MARK.test(text) || answerAt(body) < Infinity) return true;
-  return Boolean(block.cells) && block.cells.some((cell, index) => isAnswerColumn(block, index) && !NO_ANSWER.test(cell.replace(/^[\s*_]+|[\s*_.]+$/g, '')));
+  return Boolean(block.cells) && hasAnswerCell(block);
 }
 
 // What the entry asks, without its answer: the words that tell two questions with one ID apart.
@@ -188,7 +192,7 @@ function decisionFromBlock(block, source) {
 
 // ---------- ledger entries ----------
 
-// One ledger entry: `states`, for each item it names with a status whether the owner blocks it, and `items`, the blocked
+// One ledger entry or table cell: `states`, for each item it names with a status whether the owner blocks it, and `items`, the blocked
 // ones with their own text. An entry can name several items, so each is read up to the next one or the next label.
 function ledgerEntry(block, source) {
   // inline code is blanked at the same length, so the places stay those of the text
@@ -239,11 +243,19 @@ function decisionsInFile(repo, filePath) {
   // newest entry first: what an entry says about an item replaces what the entries below it say
   const isLedger = LEDGER_NAME.test(path.basename(filePath)) || blocks.some(block => RESUME_LINE.test(block.text));
   const told = new Set();
+  const isNewest = item => !(isLedger && told.has(item.id));
   return blocks.flatMap(block => {
     const asOne = () => (isMarkedOpen(block) ? [decisionFromBlock(block, source)] : []);
-    if (block.cells) return asOne();
+    if (block.cells) {
+      // a marked row, and beside it each item that a cell says the owner blocks
+      const row = asOne();
+      const inCells = block.cells.flatMap(cell => ledgerEntry({ ...block, text: cell, cells: null }, source).items)
+        .filter(item => isNewest(item) && !row.some(decision => decision.id === item.id));
+      const isRowAnswered = hasAnswerCell(block);
+      return [...row, ...inCells.map(item => ({ ...item, isAnswered: item.isAnswered || isRowAnswered }))];
+    }
     const { states, items } = ledgerEntry(block, source);
-    const current = items.filter(item => !(isLedger && told.has(item.id)));
+    const current = items.filter(isNewest);
     for (const id of states.keys()) told.add(id);
     return LEDGER_MARK.test(withoutInlineCode(block.text)) ? current : asOne();
   }).filter(decision => !ASSUMPTION_ID.test(decision.id ?? ''));
@@ -270,7 +282,7 @@ function mergeEntries(entries) {
     let merged = sameKey.find(({ asked }) => !QUESTION_ID.test(key) || asked.some(words => isSameQuestion(words, entry.asked)));
     if (!merged) sameKey.push(merged = { id: entry.id, text: entry.text, asked: [], sources: [], isAnswered: false });
     merged.asked.push(entry.asked);
-    merged.sources.push(entry.source);
+    if (!merged.sources.includes(entry.source)) merged.sources.push(entry.source);
     merged.isAnswered ||= entry.isAnswered;
   }
   return [...byKey.values()].flatMap(sameKey => sameKey.filter(decision => !decision.isAnswered)

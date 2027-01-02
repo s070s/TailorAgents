@@ -224,11 +224,24 @@ describeEachClient([FULL_RUN_CLIENT], target => {
         '- 2026-12-09 10:00 local. P-4 todo; P-5 MERGED abc1234; P-6 blocked (owner): which name? Decisions: D-11. P-9 blocked (owner): which day?', '  RESUME: P-6.',
         '- 2026-12-08 10:00 local. P-5 blocked (owner): which logo?', '  RESUME: P-5.',
         '- 2026-12-07 10:00 local. P-10 blocked (owner): which disk? P-11 blocked (owner): which key? P-12 blocked (owner): which port? P-13 blocked (owner): which user?', '',
+        '## Batches', '', '| Batch | Items | Workflow run | Result |', '|---|---|---|---|',
+        '| 1 | P-3, P-14 | w1 | P-3 blocked (owner): which host? P-14 blocked (owner): which bucket? |', '',
       ].join('\n'),
     });
     const decisions = gather(project, ['--file', path.join(project.root, 'plans', 'shop.ledger.md')]);
-    assert.deepEqual(idsOf(decisions), ['P-10', 'P-11', 'P-12', 'P-13', 'P-4', 'P-6', 'P-7', 'P-9']);
+    assert.deepEqual(idsOf(decisions), ['P-10', 'P-11', 'P-12', 'P-13', 'P-14', 'P-4', 'P-6', 'P-7', 'P-9']);
+    assert.equal(decisions.find(item => item.id === 'P-14').text, 'P-14 blocked (owner): which bucket?');
     assert.match(decisions.find(item => item.id === 'P-4').text, /^P-4 blocked \(owner\): which price\?$/);
+  });
+
+  test('a blocked item written into a table cell is listed, unless the row holds an answer', () => {
+    const project = projectWith({ 'wip.md': [
+      '| Task | State | Next step | Answer |', '|---|---|---|---|',
+      '| P-2 | building | P-3 blocked (owner): which host? | |',
+      '| P-4 | building | P-5 blocked (owner): which price? | ten |',
+      '| P-6 | blocked (owner) | then P-8 blocked (owner): which disk? | |', '',
+    ].join('\n') });
+    assert.deepEqual(idsOf(gather(project)), ['P-3', 'P-6', 'P-8']);
   });
 
   test('the list is short, and says so when nothing is open', () => {
