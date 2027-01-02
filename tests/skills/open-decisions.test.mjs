@@ -86,6 +86,15 @@ describeEachClient([FULL_RUN_CLIENT], target => {
     return { root, agents, ledger: path.join(root, 'plans', 'move.ledger.md') };
   }
 
+  function projectWith(files) {
+    const root = path.join(SCRATCH_BASE, `decisions-${crypto.randomBytes(5).toString('hex')}`, 'my shop');
+    fs.mkdirSync(root, { recursive: true });
+    for (const [name, text] of Object.entries(files)) writeText(path.join(root, name), text);
+    return { root };
+  }
+
+  const idsOf = decisions => decisions.map(item => item.id).sort();
+
   function run(project, args = []) {
     const env = hookEnvironment(path.dirname(project.root));
     return spawnSync(process.execPath, [SCRIPT, '--repo', project.root, ...args], { cwd: project.root, env, encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
@@ -123,6 +132,29 @@ describeEachClient([FULL_RUN_CLIENT], target => {
     assert.deepEqual([byId['S-2'].sources, byId['S-2'].waits], [['.agents/project/tasks/S-2.json'], ['S-2', 'S-4']]);
     assert.match(byId['S-2'].text, /Two payment providers fit.*Pick the payment provider/);
     assert.deepEqual(byId['P-3'].sources, ['plans/move.ledger.md:3']);
+  });
+
+  test('a placeholder answer and an answer word inside a question leave it open', () => {
+    const rows = [['Q-001', ''], ['Q-002', '-'], ['Q-003', 'TBD'], ['Q-004', 'open'], ['Q-005', 'decided (2026-12-02): yes'], ['Q-006', 'none yet'], ['Q-007', '?']];
+    const project = projectWith({
+      'docs/DESIGN.md': [
+        '## Open decisions', '', '| ID | Question | Answer |', '|---|---|---|', ...rows.map(([id, answer]) => `| ${id} | What now? | ${answer} |`), '',
+        '## Open questions',
+        '- Q-010: Not yet decided: euro or dollar?',
+        '- Q-011: How should a dispute be resolved: refund or voucher?',
+        '- Q-012: Which columns are dropped: notes or tags?',
+        '- Q-013: Which host? Answered 2026-12-01: ours.',
+        '- Q-014: Who reads it? **Answered:** admins',
+        '- Q-015: Who signs it? - decided: the owner',
+        '- Q-016: Which port? (resolved: 80)',
+        '- Q-017: Which key? Not decided: maybe later.',
+        '- Q-018: Which path?', '  Decided: the short one.',
+        '- Q-019: answered: yes', '',
+        '## Open decisions of the page', '', '| ID | Decision |', '|---|---|', '| Q-020 | Which colour? |', '',
+        '## Open decisions of the shop', '', '| ID | Topic | Decision |', '|---|---|---|', '| Q-021 | Colour | blue |', '',
+      ].join('\n'),
+    });
+    assert.deepEqual(idsOf(gather(project)), ['Q-001', 'Q-002', 'Q-003', 'Q-004', 'Q-006', 'Q-007', 'Q-010', 'Q-011', 'Q-012', 'Q-017', 'Q-020']);
   });
 
   test('the list is short, and says so when nothing is open', () => {

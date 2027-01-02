@@ -11,8 +11,10 @@
 //   - an item or table row under a heading "Open questions" or "Open decisions",
 //   - a line with OPEN:, DECISION NEEDED: or TBD, or an item "blocked (owner)" of a ledger,
 //   - a table row whose cell says "owner decision", or "owner" in a Status or Route column (an audit registry),
-// and it is answered when it is struck through, ticked [x], or says "Answered <date>: ..." (also decided, resolved,
-// dropped). The same ID in two places is one decision; answered in one of them is answered.
+// and it is answered when it is struck through, ticked [x], holds an answer in an Answer column (or a Decision column
+// beside a Question, Topic or Title column), or says "Answered <date>: ..." (also decided, resolved, dropped; without a
+// date only where a sentence or cell starts and not in a question). The same ID in
+// two places is one decision; answered in one of them is answered.
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -35,13 +37,21 @@ const HEADING = /^(#{1,6})\s+(.*)$/;
 const OPEN_HEADING = /\bopen (?:questions?|decisions?)\b/i;
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/;
 const OPEN_MARK = /\b(?:OPEN(?: QUESTION| DECISION)?|DECISION NEEDED)\s*:|\bTBD\b/;
-const LEDGER_MARK = /\b([A-Za-z][\w.]*(?:-[\w.]+)+):?\s+blocked \(owner\).*/;
+const LEDGER_MARK = /\b([A-Za-z][\w.]*(?:-[\w.]+)+):?\s+blocked \(owner\)[^]*/;
 const DECISION_CELL = /^(?:owner decision|open decision|open question|decision needed)$/i;
 const OWNER_CELL = /^owner$/i;
 const STATE_COLUMN = /^(?:route|status|state)$/i;
-const ANSWER_COLUMN = /^(?:answer|decision)$/i;
+const ANSWER_COLUMN = /^answer$/i;
+const DECISION_COLUMN = /^decision$/i;
+const QUESTION_COLUMN = /^(?:question|topic|title)$/i;
+const NO_ANSWER = /^(?:|[-\u2013\u2014?]|tbd|open|none yet)$/i;
 const TABLE_RULE = /^\s*\|[\s|:-]+\|?\s*$/;
-const ANSWERED = /~~|\[x\]|\b(?:answered|answer|decided|resolved|dropped)\b(?:\s*\(?\d{4}-\d{2}-\d{2}\)?)?\s*:\s*\S|\b(?:answered|decided|resolved|dropped)\s+\(?(?:\d{4}-\d{2}-\d{2}|D-?\d+)/i;
+const CLOSED_MARK = /~~|\[x\]/i;
+const DATED_ANSWER = /\b(?:answered|answer|decided|resolved|dropped)\b\s*\(?\d{4}-\d{2}-\d{2}\)?\s*:\s*\S|\b(?:answered|decided|resolved|dropped)\s+\(?(?:\d{4}-\d{2}-\d{2}|D-?\d+)/i;
+// without a date: only where a sentence, a cell or a bracket starts, bold marks or a dash before the word included
+const PLAIN_ANSWER = /(?:^|[.!?;]\s|\):\s|[|([]|\s(?:[-\u2013\u2014]|->|\u2192)\s)[\s*_]*(?:answered|answer|decided|resolved|dropped)\b[*_]*\s*:[*_]*\s*\S/gim;
+const SENTENCE_END = /[.!?](?=\s|\||$)|\|/;
+const ID_PREFIX = /^[\s*_]*[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*-\d+\b[\s*_]*:?\s*/;
 const LEADING_ID = /^[\s*~`[\]x]*([A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*-\d+)\b/;
 const ID_IN_TEXT = /\b[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*-\d+\b/g;
 
@@ -89,7 +99,7 @@ function blocksOf(markdown) {
       return;
     }
     if (current && !LIST_ITEM.test(text)) {
-      current.text += ` ${block.text}`;
+      current.text += `\n${block.text}`;
       return;
     }
     current = block;
@@ -110,9 +120,24 @@ function isMarkedOpen(block) {
   return OPEN_MARK.test(text) || LEDGER_MARK.test(text);
 }
 
-function isAnswered(block) {
-  if (ANSWERED.test(block.text)) return true;
-  return Boolean(block.cells) && block.cells.some((cell, index) => cell !== '' && ANSWER_COLUMN.test(block.columns[index] ?? ''));
+// Where the first answer written into the text starts, or Infinity. "Resolved: refund or voucher?" is a question.
+function answerAt(text) {
+  const dated = DATED_ANSWER.exec(text)?.index ?? Infinity;
+  const plain = [...text.matchAll(PLAIN_ANSWER)].find(match => SENTENCE_END.exec(text.slice(match.index + match[0].length - 1))?.[0] !== '?');
+  return Math.min(dated, plain?.index ?? Infinity);
+}
+
+// Whether the cell of the column answers the row: an Answer column, or a Decision column beside one that asks.
+function isAnswerColumn(block, index) {
+  const column = block.columns[index] ?? '';
+  return ANSWER_COLUMN.test(column) || (DECISION_COLUMN.test(column) && block.columns.some(other => QUESTION_COLUMN.test(other)));
+}
+
+function isAnswered(text, block) {
+  // an item or a row starts like a sentence, behind its ID too
+  const body = text.replace(LIST_ITEM, '').replace(ID_PREFIX, '');
+  if (CLOSED_MARK.test(text) || answerAt(body) < Infinity) return true;
+  return Boolean(block.cells) && block.cells.some((cell, index) => isAnswerColumn(block, index) && !NO_ANSWER.test(cell.replace(/^[\s*_]+|[\s*_.]+$/g, '')));
 }
 
 // One marked block as { id, text, source, isAnswered }.
@@ -120,7 +145,7 @@ function decisionFromBlock(block, source) {
   const ledger = LEDGER_MARK.exec(block.text);
   const text = ledger?.[0] ?? (block.cells ? block.cells.filter(Boolean).join(' | ') : block.text.replace(LIST_ITEM, ''));
   const id = ledger?.[1] ?? LEADING_ID.exec(text)?.[1] ?? null;
-  return { id, text: oneLine(text), source: `${source}:${block.line}`, isAnswered: isAnswered(block) };
+  return { id, text: oneLine(text), source: `${source}:${block.line}`, isAnswered: isAnswered(block.text, block) };
 }
 
 function markdownBelow(folder) {
