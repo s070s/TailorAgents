@@ -1,6 +1,6 @@
 ---
 name: reverse-engineer
-description: "Reverse engineer apps, games, firmware or formats into requirements; parity checks of a rebuild."
+description: "Reverse engineer, decompile or identify files, formats, apps, games, firmware; parity checks."
 ---
 
 # Reverse engineering
