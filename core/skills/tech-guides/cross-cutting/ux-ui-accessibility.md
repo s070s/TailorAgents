@@ -60,7 +60,7 @@ Applies to: WCAG 2.2 (A and AA criteria), WAI-ARIA Authoring Practices, MDN web 
 - The whole task works by keyboard: every control can be reached, the order follows the reading order and focus is visible. [Windows keyboard accessibility][windows-keyboard]
 - Windows contrast themes: take colours from the system resources, never hard-coded, and test under a contrast theme. [Windows contrast themes][windows-contrast]
 - Text follows the system text size (Windows: up to 225%): wrap and let containers grow, no fixed heights around text. [Windows text scaling][windows-text-scaling]
-- A change of status that does not move focus is announced: a live region (`AutomationProperties.LiveSetting` in WPF, `AutomationLiveSetting` on a WinForms label) and its change event. [.NET accessibility][dotnet-live-regions]
+- A change of status that does not move focus is announced: a live region (`AutomationProperties.LiveSetting` in WPF, `LiveSetting` on a WinForms label) and its change event. [.NET accessibility][dotnet-live-regions], [WinForms LiveSetting][winforms-live-setting]
 
 ## Performance
 - Loading and layout metrics (Core Web Vitals, image sizing) are in [HTML and CSS](../full-stack/html-css.md) and [performance](performance.md); a slow action shows progress (see Forms, feedback and localization).
@@ -148,3 +148,4 @@ Applies to: WCAG 2.2 (A and AA criteria), WAI-ARIA Authoring Practices, MDN web 
 [windows-contrast]: https://learn.microsoft.com/windows/apps/design/accessibility/high-contrast-themes
 [windows-text-scaling]: https://learn.microsoft.com/windows/apps/design/input/text-scaling
 [dotnet-live-regions]: https://learn.microsoft.com/dotnet/framework/whats-new/whats-new-in-accessibility
+[winforms-live-setting]: https://learn.microsoft.com/dotnet/api/system.windows.forms.label.livesetting
