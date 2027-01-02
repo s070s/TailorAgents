@@ -17,7 +17,7 @@ Load runs (1.6, 8.8) need the owner's OK. `plan.mjs <project folder> --roles loa
 |---|---|---|---|
 | 1.1 | Code quality: readability, naming, structure, duplication | code | code-health (linters, type checks) |
 | 1.2 | Architecture: layers, modules, coupling, design patterns | code | model on the code |
-| 1.3 | Security: authentication, authorization, input validation, secrets, encryption | code | security-audit (scanners), then the model |
+| 1.3 | Security: authentication, authorization, input validation, secrets, encryption | code | security-audit (scanners), then the model; a language model in the program (prompt injection, its output): tech-guides cross-cutting/security "Injection and output" |
 | 1.4 | Dependencies: outdated, vulnerable, or unlicensed packages | code | security-audit (osv-scanner), dependency-upgrades |
 | 1.5 | Performance: speed, memory, CPU, database queries | code, running app | performance-engineering, measure |
 | 1.6 | Scalability: behavior under more users or data | code, running app | performance-engineering (load runs), then the model |

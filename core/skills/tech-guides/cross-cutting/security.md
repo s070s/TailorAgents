@@ -1,6 +1,6 @@
 # Security
 
-Applies to: OWASP Cheat Sheet Series (checked 2026-11), RFC 8725, MDN CORS guide; tech-neutral unless a tech is named. Related: [architecture and APIs](architecture-api.md), [reliability and observability](reliability-observability.md), [testing](testing.md), [SQL](../databases/sql.md), [HTML and CSS](../full-stack/html-css.md), [ASP.NET Core](../full-stack/aspnet-core.md), [Node.js](../full-stack/node.md).
+Applies to: OWASP Cheat Sheet Series (checked 2026-11), RFC 8725, MDN CORS guide, OWASP Top 10 for LLM Applications 2025 (checked 2027-01); tech-neutral unless a tech is named. Related: [architecture and APIs](architecture-api.md), [reliability and observability](reliability-observability.md), [testing](testing.md), [SQL](../databases/sql.md), [HTML and CSS](../full-stack/html-css.md), [ASP.NET Core](../full-stack/aspnet-core.md), [Node.js](../full-stack/node.md).
 
 ## Correctness
 - Validate every input on the server, including data from internal APIs, queues and partners; client checks are only feedback. Without it, bypassing the browser bypasses the rule. [OWASP Input Validation][owasp-input-validation]
@@ -37,6 +37,9 @@ Applies to: OWASP Cheat Sheet Series (checked 2026-11), RFC 8725, MDN CORS guide
 - Never let the payload choose the type: keep .NET `TypeNameHandling` at `None`; allow-list types. Checking the type after `Deserialize` is too late. [OWASP Deserialization][owasp-deserialization]
 - XML from untrusted sources: disable DTDs (or external entities and external DTD loading) and XInclude; fail closed if a setting is unsupported. Otherwise XXE reads local files and reaches internal hosts. [OWASP XXE Prevention][owasp-xxe-prevention]
 - Log injection: use structured logs and neutralize CR, LF and delimiters in logged user values. Otherwise forged entries appear. [OWASP Logging][owasp-logging]
+- Language models: text from users, files, web pages and tool results that reaches a model is untrusted, and no prompt makes it safe (prompt injection). What the model's tools may do is the limit: give them the least rights the task needs. [OWASP LLM01][owasp-llm-prompt-injection]
+- Model output is untrusted input: encode it for HTML, bind it in SQL, never pass it to a shell or `eval`, and validate a link before it is followed or shown. Otherwise injected text becomes XSS or code execution. [OWASP LLM05][owasp-llm-output-handling]
+- An action a model starts that sends, pays or deletes needs the user's yes, checked outside the model; cap requests and spend per user. Otherwise one injected sentence acts for the user or runs up the bill. [OWASP LLM06][owasp-llm-excessive-agency], [OWASP LLM10][owasp-llm-unbounded-consumption]
 
 ### Secrets and cryptography
 - Keep secrets out of source, config files, images and Docker `ENV`/`ARG`; inject them at runtime from a secrets manager or mounted file. Anything committed must be treated as leaked. [OWASP Secrets Management][owasp-secrets-management]
@@ -145,6 +148,10 @@ Applies to: OWASP Cheat Sheet Series (checked 2026-11), RFC 8725, MDN CORS guide
 [owasp-xss-prevention]: https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html
 [owasp-ssrf-prevention]: https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
 [owasp-logging]: https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html
+[owasp-llm-prompt-injection]: https://genai.owasp.org/llmrisk/llm01-prompt-injection/
+[owasp-llm-output-handling]: https://genai.owasp.org/llmrisk/llm052025-improper-output-handling/
+[owasp-llm-excessive-agency]: https://genai.owasp.org/llmrisk/llm062025-excessive-agency/
+[owasp-llm-unbounded-consumption]: https://genai.owasp.org/llmrisk/llm102025-unbounded-consumption/
 [owasp-secrets-management]: https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html
 [owasp-cryptographic-storage]: https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html
 [owasp-transport-layer-security]: https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html
