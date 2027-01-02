@@ -1,6 +1,6 @@
 {
-  "resume_task_id": "OAP-AUD4-WIN",
-  "resume_label": "next task",
+  "resume_task_id": "OAP-AUD6-AUDIT",
+  "resume_label": "in progress",
   "tasks": [
     {
       "task_id": "OAP-AUDIT-DONE",
@@ -8511,6 +8511,14 @@
       "owner_required": false,
       "depends_on": [],
       "title": "Let the user choose newest LTS or specific versions for the picked tools"
+    },
+    {
+      "task_id": "OAP-AUD6-AUDIT",
+      "execution_order": 7000,
+      "status": "doing",
+      "owner_required": false,
+      "depends_on": [],
+      "title": "Audit 6: risk-weighted audit, fixes until clean, better helpers and skills"
     }
   ]
 }
