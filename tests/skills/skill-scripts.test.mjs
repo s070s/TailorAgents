@@ -215,6 +215,47 @@ describeEachClient(ALL_CLIENTS, target => {
     });
   }
 
+  claudeRenderTest('guardContext: a page\'s own script sends nothing but GET and loads no tracker, also with every host allowed', async (t) => {
+    const { guardContext, loadPlaywright, withBrowserTemp } = await import(pathToFileURL(path.join(SAFE_DEPLOY_SCRIPTS, 'browser.mjs')).href);
+    const seen = []; let html = '';
+    const server = http.createServer((request, response) => {
+      seen.push(`${request.method} ${request.headers.host.split(':')[0]}${request.url}`);
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(request.url === '/' ? html : 'ok');
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+    // The tracker and one other host name lead to the same server; the other one shows that the mapping works.
+    html = `<!doctype html><iframe name="sink"></iframe><form method="post" action="/form" target="sink"></form>
+      <img src="http://other.test:${port}/other.gif"><img src="http://demo.matomo.cloud:${port}/tracker.gif">
+      <script>fetch("/fetch", { method: "POST", body: "x" }).catch(() => {}); navigator.sendBeacon("/beacon", "x"); document.forms[0].submit(); fetch("/done").catch(() => {});</script>`;
+    const saved = { TEMP: process.env.TEMP, TMP: process.env.TMP };
+    process.env.TEMP = process.env.TMP = makeFolder('temp-guard');
+    let browser;
+    try {
+      try {
+        const { chromium } = loadPlaywright();
+        browser = await withBrowserTemp((options) => chromium.launch({ ...options, args: ['--host-resolver-rules=MAP other.test 127.0.0.1,MAP demo.matomo.cloud 127.0.0.1'] }));
+      } catch (error) {
+        if (!noBrowserHere({ stderr: error.message })) throw error;
+        return t.skip('no playwright-core or Chrome here');
+      }
+      const context = await browser.newContext();
+      const base = `http://127.0.0.1:${port}`;
+      await guardContext(context, base, ['*']);
+      const page = await context.newPage();
+      await page.goto(`${base}/`, { waitUntil: 'networkidle' });
+      await page.waitForTimeout(500);
+      const requests = seen.filter((line) => !line.endsWith('/favicon.ico')).sort();
+      assert.deepEqual(requests, ['GET 127.0.0.1/', 'GET 127.0.0.1/done', 'GET other.test/other.gif']);
+    } finally {
+      await browser?.close();
+      for (const [name, value] of Object.entries(saved)) restoreVariable(name, value);
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
   test('both browser.mjs copies stay identical', () => {
     const safeDeploy = fs.readFileSync(path.join(SAFE_DEPLOY_SCRIPTS, 'browser.mjs'), 'utf8');
     const qualityAudit = fs.readFileSync(path.join(QUALITY_AUDIT_SCRIPTS, 'browser.mjs'), 'utf8');
