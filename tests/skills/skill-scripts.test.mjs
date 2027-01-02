@@ -1345,6 +1345,25 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(judge([noFiles, '{"Action":"pass","Package":"example.com/b","Elapsed":0.01}']).status, 1);
   });
 
+  // A -t name filter that matches nothing makes Jest and Vitest skip every test and exit 0.
+  test('verdict.sh fails a Jest or Vitest run in which every test was skipped, unless -z', (t) => {
+    if (!bashPath) return t.skip('bash is not available');
+    const judge = (line, options = []) => verdict(t, [...options, '--', 'echo', line]);
+    const skippedOnly = [
+      'Tests:       1 skipped, 1 total', 'Tests:       2 skipped, 1 todo, 3 total', 'Tests:       1 todo, 1 total',
+      '      Tests  1 skipped (1)', '      Tests  3 skipped | 1 todo (4)',
+    ];
+    for (const line of skippedOnly) {
+      const result = judge(line);
+      assert.equal(result.status, 1, `${line}: ${result.stdout}`);
+      assert.match(result.stdout, /VERDICT FAIL .*0 tests/);
+      assert.equal(judge(line, ['-z']).status, 0, `-z ${line}`);
+    }
+    for (const line of ['Tests:       1 skipped, 3 passed, 4 total', 'Tests:       3 passed, 3 total', '      Tests  3 passed | 1 skipped (4)']) {
+      assert.equal(judge(line).status, 0, line);
+    }
+  });
+
   // R4-SKGATE-01: Node 24 writes the spec reporter to a file ("\u2139 tests 0"), the tap reporter writes TAP ("# tests 0").
   test('verdict.sh judges a real node --test run in both reporters and in both locales: 0 tests fail, a passing file passes', (t) => {
     if (!bashPath) return t.skip('bash is not available');
