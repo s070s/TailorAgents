@@ -10,8 +10,8 @@ What `init` does (safe to run again):
   - <temp>/re/<target-name>/ is created for copies, dumps and decompiled code, with an empty ghidra/ in it:
     analyzeHeadless does not make its project folder and stops without it. When the target itself is that path, the
     scratch folder is <target-name>-work, so nothing written there changes the target
-    (<temp> = %TEMP%\\<NAME> on Windows, $TMPDIR/<NAME> elsewhere; NAME = --temp-name, default claude: pass the
-    client's temp folder name, the skill text does).
+    (<temp> = %TEMP%\\<NAME> on Windows, $TMPDIR/<NAME> elsewhere; NAME = --temp-name, default
+    {{agents:temp-name}}, this client's temp folder).
   - The SHA-256 of the target (a file; for a folder, a hash over its relative paths and file hashes) is
     recorded in .agents/project/re/targets.json: {"targets": [{"name", "path", "sha256", "size", "patterns": [...]}]}
     ("size" in bytes, only for a file: by size and hash the git guard knows a renamed copy).
@@ -41,7 +41,7 @@ WORKSPACE_RELATIVE = os.path.join(".agents", "project", "re")
 CHUNK_BYTES = 1 << 20
 JUNCTION_TAG = 0xA0000003                                    # stat.IO_REPARSE_TAG_MOUNT_POINT, which only Windows has
 GITIGNORE_HEADING = "# reverse-engineering targets (re_workspace.py)"
-DEFAULT_TEMP_NAME = "claude"
+DEFAULT_TEMP_NAME = "{{agents:temp-name}}"
 GHIDRA_PROJECT_FOLDER = "ghidra"                             # named in the export commands of parts/native.md
 LABEL_RE = re.compile(r"""(?!\.)[^\\/:*?"<>|\x00-\x1f]*[^\\/:*?"<>|\x00-\x1f. ]""")   # a folder name Windows takes as it is
 STATE_HASH_LINE_RE = re.compile(r"^(- SHA-256: )(.*?)(\r?)$", re.MULTILINE)
@@ -299,7 +299,7 @@ def main() -> int:
                                              "with the same file name needs one")
     init_parser.add_argument("--pattern", action="append", default=[], help="extra ignore pattern (repeatable)")
     init_parser.add_argument("--temp-name", default=DEFAULT_TEMP_NAME,
-                             help="the client's temp folder name under <temp> (default: claude)")
+                             help="the client's temp folder name under <temp> (default: {{agents:temp-name}})")
     init_parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     try:

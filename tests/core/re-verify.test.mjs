@@ -8,12 +8,16 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import reArtifacts from '../../core/hooks/cc/re-artifacts.js';
-import { SCRATCH_BASE } from '../support/rendered-clients.mjs';
+import { ALL_CLIENTS, SCRATCH_BASE, renderClients } from '../support/rendered-clients.mjs';
 
 const REPO_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SKILLS_DIR = path.join(REPO_DIR, 'core', 'skills');
-const PARITY_SCRIPT = path.join(SKILLS_DIR, 'reverse-engineer', 'scripts', 'parity.py');
-const WORKSPACE_SCRIPT = path.join(SKILLS_DIR, 'reverse-engineer', 'scripts', 're_workspace.py');
+// Both scripts hold the client's temp folder name as a slot, so the tests run rendered copies (Claude's unless said).
+const RENDERS = renderClients(ALL_CLIENTS);
+const scriptsDirOf = render => path.join(render.treeDir, 'skills', 'reverse-engineer', 'scripts');
+const CLAUDE_SCRIPTS_DIR = scriptsDirOf(RENDERS.find(render => render.id === 'claude'));
+const PARITY_SCRIPT = path.join(CLAUDE_SCRIPTS_DIR, 'parity.py');
+const WORKSPACE_SCRIPT = path.join(CLAUDE_SCRIPTS_DIR, 're_workspace.py');
 const SCRIPT_TIMEOUT_MS = 120000;
 const EXIT_MATCH = 0;
 const EXIT_DIFFERENT = 1;
@@ -400,6 +404,26 @@ test('parity run: a case file or output name that leaves the work folder is refu
 });
 
 const PYTHON_CASES_SKIP = SKIP_REASON || !PYTHON_CASES_AVAILABLE && 'no python on PATH for the cases';
+
+test('parity run and re_workspace init without --temp-name work below the temp folder of their own client', { skip: PYTHON_CASES_SKIP }, () => {
+  for (const render of RENDERS) {
+    const dir = makeTempDir();
+    const tempHome = path.join(dir, 'tmp');
+    const repo = path.join(dir, 'repo');
+    fs.mkdirSync(tempHome);
+    fs.mkdirSync(repo);
+    const env = { TEMP: tempHome, TMP: tempHome, TMPDIR: tempHome };
+    const program = 'print("same")';
+    const fixture = makeRunFixture(dir, { originalSource: program, rebuiltSource: program, cases: [{ name: 'ok' }] });
+    const run = runScript(path.join(scriptsDirOf(render), 'parity.py'), ['run', fixture], { env });
+    assert.equal(run.code, EXIT_MATCH, `${render.id}: ${run.stderr}`);
+    const target = writeFile(dir, 'victim.exe', 'MZ fake target');
+    const init = runScript(path.join(scriptsDirOf(render), 're_workspace.py'), ['init', target, '--repo', repo], { env });
+    assert.equal(init.code, 0, `${render.id}: ${init.stderr}`);
+    assert.deepEqual(fs.readdirSync(tempHome), [render.tempName], render.id);
+    assert.ok(fs.statSync(path.join(tempHome, render.tempName, 're', 'victim.exe')).isDirectory(), render.id);
+  }
+});
 
 test('parity run: a program that leaves a child holding the output pipe is cut off at the timeout (S7-04)', { skip: PYTHON_CASES_SKIP }, () => {
   const leaver = 'import subprocess, sys, time\nsubprocess.Popen([sys.executable, "-c", "import time; time.sleep(40)"])\ntime.sleep(40)';

@@ -14,8 +14,8 @@ Subcommands:
                                         Nothing was compared (exit 2) when both programs time out, or both end with 0
                                         and neither writes a declared output, unless the case sets expect_timeout or
                                         expect_missing_outputs.
-                                        Work folders: <temp>/<NAME>/re (NAME default claude: pass the client's
-                                        temp folder name). The programs get a small environment (PATH, system
+                                        Work folders: <temp>/<NAME>/re (NAME default {{agents:temp-name}}, this
+                                        client's temp folder). The programs get a small environment (PATH, system
                                         folders, TEMP set to their work folder, plus the case's env), not yours:
                                         --inherit-env passes the whole environment. Run an untrusted original
                                         only inside the sandbox of parts/dynamic.md.
@@ -62,7 +62,7 @@ WHOLE_NUMBERS_KEY, FILES_KEY = "tolerance_whole_numbers", "tolerance_files"
 # Case keys that say a timeout of both programs, or an output neither writes, is what the original does.
 EXPECT_TIMEOUT_KEY, EXPECT_MISSING_KEY = "expect_timeout", "expect_missing_outputs"
 STDERR_LINES, STDERR_LINE_CHARS, STDERR_TAIL_BYTES = 3, 300, 4096
-DEFAULT_TEMP_NAME = "claude"
+DEFAULT_TEMP_NAME = "{{agents:temp-name}}"
 # What a program under test gets from the environment unless --inherit-env is given (TEMP, TMP and TMPDIR are the work folder).
 SAFE_ENV_NAMES = ("PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "SYSTEMDRIVE", "OS", "NUMBER_OF_PROCESSORS",
                   "PROCESSOR_ARCHITECTURE", "LANG", "LC_ALL")
@@ -648,7 +648,7 @@ def main() -> int:
         command.add_argument("--repo", default=".", help="repo root holding .agents/ (default: current folder)")
         if name == "run":
             command.add_argument("--tolerance", type=float, default=None)
-            command.add_argument("--temp-name", default=DEFAULT_TEMP_NAME, help="the client's temp folder name under <temp> (default: claude)")
+            command.add_argument("--temp-name", default=DEFAULT_TEMP_NAME, help="the client's temp folder name under <temp> (default: {{agents:temp-name}})")
             command.add_argument("--inherit-env", action="store_true", help="give the programs your whole environment")
         if name == "funcs":
             command.add_argument("--function")
