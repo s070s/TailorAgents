@@ -531,6 +531,25 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  claudeRenderTest('contrast-scan says how many colour pairs it does not show, and keeps the hardest to read in a cut list', async (t) => {
+    const root = makeFolder('many-pairs-site');
+    // 44 greys in two places each, and one nearly white text in one place: 45 failing pairs.
+    const greys = Array.from({ length: 44 }, (_, index) => `#${(0xa0 + index).toString(16).repeat(3)}`);
+    fs.writeFileSync(path.join(root, 'many.html'), plainPage([...greys, ...greys, '#fefefe'].map((colour) => `<p style="color:${colour}">Pale text</p>`).join('')));
+    const server = await startServeStatic(root);
+    try {
+      const result = auditScript('contrast-scan.mjs', '--base', server.base, '--paths', '/many', '--widths', '800');
+      if (noBrowserHere(result)) return t.skip('no playwright-core or Chrome here');
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      const lines = result.stdout.trim().split(/\r?\n/);
+      assert.equal(lines.filter((line) => / on #ffffff /.test(line)).length, 40, result.stdout);
+      assert.match(result.stdout, /^#fefefe on #ffffff /m, 'the lowest ratio is shown, though only one place uses it');
+      assert.match(lines.at(-2), /^\.\.\. and 5 more colour pairs not shown\b.*--json/, 'just before the summary, so that heavy.mjs shows it');
+    } finally {
+      server.stop();
+    }
+  });
+
   claudeRenderTest('font-match names the families that did not load, and fails when it scored none', async (t) => {
     const root = makeFolder('missing-fonts');
     const face = (family, weight, source) => `@font-face{font-family:"${family}";font-weight:${weight};src:${source}}`;

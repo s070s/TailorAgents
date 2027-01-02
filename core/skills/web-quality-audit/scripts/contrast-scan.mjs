@@ -28,6 +28,8 @@ const SCROLL_WAIT_MS = 120;
 const MAX_SCROLL_STEPS = 100; // an endless feed must not keep the scan scrolling
 const MAX_FADE_MS = 1500; // a longer or endless fade is measured as it is then
 const FADE_CHECK_MS = 100;
+const SHOWN_GROUPS = 40; // lines of colour pairs; --json holds all of them
+const SHOWN_LOWEST = 10; // of these, the pairs with the lowest ratios, however few places use them
 
 // Scrolls the whole page once (then back to the top) so reveal-on-scroll text is shown before it is measured.
 async function revealByScrolling(page) {
@@ -130,11 +132,15 @@ try {
   }
   const sorted = [...groups.values()].sort((a, b) => b.wcagFail - a.wcagFail || b.places.length - a.places.length);
   const wcagGroups = sorted.filter((group) => group.wcagFail).length;
-  for (const group of sorted.slice(0, 40)) console.log(`${group.pair}  ${group.ratio}:1 < ${group.rule}  w${group.weight} ${group.size}px  css ${group.css}  "${group.text}"  — ${group.places.length} places, e.g. ${group.places[0]}`);
+  const shown = new Set([...sorted].sort((a, b) => a.ratio - b.ratio).slice(0, SHOWN_LOWEST));
+  for (const group of sorted) if (shown.size < SHOWN_GROUPS) shown.add(group);
+  for (const group of sorted.filter((candidate) => shown.has(candidate))) console.log(`${group.pair}  ${group.ratio}:1 < ${group.rule}  w${group.weight} ${group.size}px  css ${group.css}  "${group.text}"  — ${group.places.length} places, e.g. ${group.places[0]}`);
   if (failed.length) console.log(`NOT LOADED (not scanned, ${failed.length}): ${failed.join("; ")}`);
   if (options.json) writeFileSync(String(options.json), JSON.stringify({ failed, groups: sorted }, null, 1));
   const missingCss = reportBlocked(blockedFiles, allowedHosts(options));
   // Last, because heavy.mjs prints only the end of the output.
+  const leftOut = sorted.length - shown.size;
+  if (leftOut) console.log(`... and ${leftOut} more colour pairs not shown: ${options.json ? `all are in ${options.json}` : "--json <file> lists all"}`);
   console.log(`pages ${paths.length} × widths ${widths.join(",")}; text elements checked ${checked}; on photos/gradients (not judged) ${notJudged}; hidden or zero-size text (not judged) ${hidden}; colour pairs failing WCAG AA ${wcagGroups}${lightWeight ? `; failing only the house rule (${lightTarget}:1 for Light ≤${lightWeight}) ${sorted.length - wcagGroups}` : ""}`);
   process.exitCode = failed.length || missingCss ? 1 : 0;
 } finally {
