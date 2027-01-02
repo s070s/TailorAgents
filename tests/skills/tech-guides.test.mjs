@@ -139,6 +139,15 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(text, /open a cross-cutting guide only for the topic the task touches/);
   });
 
+  const guideIntro = () => fs.readFileSync(path.join(GUIDES_DIR, 'SKILL.md'), 'utf8').split(/^## /m)[0].replace(/\s+/g, ' ');
+
+  test('tech-guides: SKILL.md names every section of guide-format.md, and runs Verify after the change without installing', () => {
+    const sections = [...readGuide('guide-format.md').matchAll(/^## (.+?)\r?$/gm)].map(match => match[1]);
+    assert.ok(sections.includes('Verify') && sections.length >= 7, sections.join());
+    for (const section of sections) assert.ok(guideIntro().includes(section), `SKILL.md does not name ${section}`);
+    assert.match(guideIntro(), /After the change read Verify and run those of its commands the project or PC already has \(install nothing\)/);
+  });
+
   test('tech-guides: testing.md says where TZ sets the zone, names .NET and the C runtime on Windows, and asks for a zone check inside the run', () => {
     const text = readGuide(path.join('cross-cutting', 'testing.md'));
     const verify = text.slice(text.indexOf('\n## Verify'));
