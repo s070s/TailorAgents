@@ -1,6 +1,6 @@
 # Reverse engineering: findings to requirements and tasks
 
-Input: `.agents/project/re/FINDINGS.md` (`SKILL.md` to `parts/dynamic.md`). Output: `.agents/project/REQUIREMENTS.md` and task files.
+Input: `.agents/project/re/FINDINGS.md` (from the earlier parts). Output: `.agents/project/REQUIREMENTS.md` and task files.
 
 ## 1. Requirements
 Write each requirement from findings, never from memory of similar software, in the `project-requirements` format:

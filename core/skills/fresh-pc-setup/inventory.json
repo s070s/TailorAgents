@@ -33,7 +33,7 @@
     { "id": "media-serialization", "title": "Serialization / compression / media" },
     { "id": "benchmarking-profiling", "title": "Cross-language benchmarking / profiling" },
     { "id": "static-analysis", "title": "Cross-language static analysis" },
-    { "id": "reverse-engineering", "title": "Reverse engineering (skills re-*)" },
+    { "id": "reverse-engineering", "title": "Reverse engineering (skill reverse-engineer)" },
 {{agents:fresh-pc-setup-inventory-json-1}}
   ],
   "tools": [

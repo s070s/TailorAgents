@@ -12,7 +12,7 @@ Scope, guardrails and evidence rules: `SKILL.md`. Decompiled output goes to `<te
 | WASM | WABT | `wasm2wat <file> -o <out>.wat` |
 | iOS app | `app_inspect.py`, `parts/native.md` | unzip the IPA, run `app_inspect.py`, read the Mach-O with `parts/native.md`; only the developer's own unencrypted build |
 | Web API, own app's traffic | mitmproxy, browser dev tools HAR | capture in `parts/dynamic.md` |
-| Network protocol | Wireshark, mitmproxy | capture in `parts/dynamic.md`; one message table with framing, fields and sequence, using the `parts/game.md` format method |
+| Network protocol | Wireshark, mitmproxy | capture in `parts/dynamic.md`; one message table with framing, fields and sequence, using the method of `references/file-formats.md` |
 
 .NET notes (measured on a self-contained single-file WPF app, ilspycmd 11.2.0.10050):
 - The by-hand route `dotnet tool install -g ilspycmd` installs `ilspycmd.cmd` in `~/.dotnet/tools` (the measured route; the mise route is unmeasured, check `mise which ilspycmd`); Git Bash does not find a `.cmd`: run it as `pwsh -NoProfile -NonInteractive -Command 'ilspycmd ...'` with Windows paths in the arguments.

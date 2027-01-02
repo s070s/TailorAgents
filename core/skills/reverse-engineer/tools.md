@@ -4,7 +4,7 @@ All free. "toolkit" = the optional inventory group `reverse-engineering` of skil
 
 | Tool | Use | Runs as | Install |
 |---|---|---|---|
-| Python scripts of `parts/triage.md`, `parts/native.md` | triage, app metadata, endpoints, Ghidra export | CLI | in the skills; need `uv` (toolkit essential) |
+| Python scripts of `parts/triage.md`, `parts/native.md` | triage, app metadata, endpoints, Ghidra export | CLI | in `scripts/` of this skill; need `uv` (toolkit essential) |
 | Detect It Easy (`diec`) | packer and compiler detection | CLI, GUI | toolkit: `horsicq.DIE-engine` |
 | OpenJDK (LTS, 21 or later) | Java runtime for Ghidra, jadx, apktool | - | toolkit item `openjdk21`: the newest Microsoft OpenJDK LTS |
 | Ghidra | decompiler (headless export) | CLI, GUI | toolkit: pinned release zip, SHA-256 checked, unpacked to `%LOCALAPPDATA%\Programs\ghidra\ghidra_<version>_PUBLIC`; sets `GHIDRA_INSTALL_DIR` (`check_tools.py` reads it; open a new shell after the install) |

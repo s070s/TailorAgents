@@ -1618,6 +1618,22 @@ test('every file with the upstream copyright line is listed under Copied in the 
   for (const file of listed) assert.match(fs.readFileSync(path.join(REPO_DIR, file), 'utf8').slice(0, 900), /modified for\s+(?:\/\/ )?TailorAgents/i, file);
 });
 
+test('no shipped text names the skills that were merged into reverse-engineer, and every part or reference it points to exists', () => {
+  const oldName = /\bre-(?:\*|start|triage|native|managed|game|dynamic|firmware|spec|verify)(?![\w-])/;
+  const filesOf = folder => fs.readdirSync(path.join(REPO_DIR, folder), { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile()).map(entry => path.join(entry.parentPath, entry.name));
+  const shipped = [...filesOf('core'), ...filesOf('clients'), ...['README.md', 'docs/MANUAL.md', 'docs/THIRD-PARTY-NOTICES.md'].map(file => path.join(REPO_DIR, file))];
+  const named = shipped.flatMap(file => fs.readFileSync(file, 'utf8').split('\n')
+    // "re-triage the output" is the verb, not the old skill
+    .filter(line => oldName.test(line.replace('re-triage the output', '')))
+    .map(line => `${path.relative(REPO_DIR, file).replaceAll('\\', '/')}: ${line.trim().slice(0, 80)}`));
+  assert.deepEqual(named, []);
+  const missing = filesOf(path.join('core', 'skills', 'reverse-engineer')).flatMap(file =>
+    [...fs.readFileSync(file, 'utf8').matchAll(/\b(?:parts|references)\/[\w-]+\.md\b/g)]
+      .map(([pointer]) => pointer).filter(pointer => !fs.existsSync(path.join(RE_DIR, pointer))));
+  assert.deepEqual(missing, []);
+});
+
 test('app_inspect.py calls no DOS, NE, LE or LX program a Windows PE and reads only the data directories a PE has (R4-SKREA1-10)', { skip: SKIP_REASON }, () => {
   const directory = makeTempDir();
   try {

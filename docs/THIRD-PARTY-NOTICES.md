@@ -1,6 +1,6 @@
 # Third-party notices
 
-The reverse-engineering skills (`core/skills/re-*`) were written for this repo. Their method draws on the projects below; only the files named under "Copied" contain third-party code.
+The reverse-engineering skill (`core/skills/reverse-engineer`) was written for this repo. Its method draws on the projects below; only the files named under "Copied" contain third-party code.
 
 | Project | Licence | Use |
 |---|---|---|

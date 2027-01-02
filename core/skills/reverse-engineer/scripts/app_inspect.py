@@ -2,8 +2,8 @@
 # Copyright 2026 reverse-engineering skill contributors
 # (https://github.com/EncidXVII/claude-reverse-engineering-skill). Licensed under the Apache
 # License, Version 2.0; the full text is in docs/THIRD-PARTY-NOTICES.md of TailorAgents.
-# Modified for TailorAgents, 2026-11-16: usage line runs under uv, notes name this repo's
-# re-* skills, stdout is written as UTF-8 on Windows consoles.
+# Modified for TailorAgents, 2026-11-16: usage line runs under uv, notes name this skill's
+# parts, stdout is written as UTF-8 on Windows consoles.
 """Pull the platform facts that matter out of an app, automatically.
 
 Point it at an APK, an IPA, an iOS/macOS .app folder, a Windows .exe/.dll, or a
