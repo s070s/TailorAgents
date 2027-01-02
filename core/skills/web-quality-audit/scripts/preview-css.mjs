@@ -2,8 +2,8 @@
 // trackers, service workers off, cache-busted), plays scroll-reveal animations once, scrolls a sample element into
 // view, screenshots, injects the CSS, screenshots again at the same scroll, and prints the sample's colour, font and
 // contrast before and after (same colour maths as contrast-scan, so oklch and blended backgrounds are right).
-// With --find-variable it also lists the :root variables whose value paints the sample's text colour, so you change
-// the right token instead of guessing.
+// With --find-variable it also lists the variables of the root element (:root, html, a theme class on it) whose value
+// paints the sample's text colour, so you change the right token instead of guessing.
 // Fonts: put `@import url(https://fonts.googleapis.com/css2?family=<Family>:wght@<w>&display=block);` FIRST in the
 // CSS (an @import after other rules is ignored). Files of the page's own host and of the Google Fonts hosts load;
 // --allow-hosts adds others. Exit 1 also when a stylesheet of another host was blocked (MISSING CSS).
@@ -41,9 +41,23 @@ function sample({ focus }) {
   const family = style.fontFamily.split(",")[0].replace(/["']/g, "").trim();
   const webFont = [...document.fonts].some((face) => face.family.replace(/["']/g, "") === family && face.status === "loaded");
   const same = (one, two) => one && two && ["r", "g", "b", "a"].every((channel) => Math.abs(one[channel] - two[channel]) < 1.5);
-  const variables = [];
-  for (const sheet of document.styleSheets) { try { for (const rule of sheet.cssRules) if (rule.selectorText && /:root|html/.test(rule.selectorText)) for (const name of rule.style) if (name.startsWith("--")) { const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim(); if (/^(#|rgb|hsl|oklch|oklab|lab|lch|color)/i.test(value) && same(toRgb(value), raw)) variables.push(name); } } catch { /* cross-origin sheet */ } }
-  return { text: element.textContent.trim().slice(0, 40), css: style.color, colour: foreground ? hex(foreground) : style.color, background: background ? hex(background) : "a photo or gradient", contrast: foreground ? Number(ratio(foreground, background).toFixed(2)) : null, font: `${family} ${style.fontWeight} ${style.fontSize} (${webFont ? "web font loaded" : "no loaded web font of that name: system font or fallback"})`, variables: [...new Set(variables)], top: element.getBoundingClientRect().top + window.scrollY };
+  // The variables of every rule that applies to the root element, also inside @layer, @media, @supports, nesting and
+  // @import. The computed value says whether one holds now, so no condition of a grouping rule is checked here.
+  const names = new Set();
+  let unread = 0;
+  const rulesOf = (sheet) => { try { return sheet.cssRules; } catch { if (!sheet.href?.startsWith("https://fonts.googleapis.com/")) unread++; return []; } }; // another host
+  const onRoot = (selector) => { try { return document.documentElement.matches(selector); } catch { return false; } };
+  const walk = (rules, inRoot) => {
+    for (const rule of rules) {
+      const applies = rule.selectorText ? onRoot(rule.selectorText) : inRoot; // a block nested in a rule has no selector
+      if (applies && rule.style) for (const name of rule.style) if (name.startsWith("--")) names.add(name);
+      if (rule.styleSheet) walk(rulesOf(rule.styleSheet), false);
+      else if (rule.cssRules) walk(rule.cssRules, applies);
+    }
+  };
+  for (const sheet of document.styleSheets) walk(rulesOf(sheet), false);
+  const variables = [...names].filter((name) => { const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim(); return /^(#|rgb|hsl|oklch|oklab|lab|lch|color)/i.test(value) && same(toRgb(value), raw); });
+  return { text: element.textContent.trim().slice(0, 40), css: style.color, colour: foreground ? hex(foreground) : style.color, background: background ? hex(background) : "a photo or gradient", contrast: foreground ? Number(ratio(foreground, background).toFixed(2)) : null, font: `${family} ${style.fontWeight} ${style.fontSize} (${webFont ? "web font loaded" : "no loaded web font of that name: system font or fallback"})`, variables, unread, top: element.getBoundingClientRect().top + window.scrollY };
 }
 
 const describe = (state) => `"${state.text}" ${state.colour} (css ${state.css}) on ${state.background} = ${state.contrast === null ? "not judged" : state.contrast + ":1"}; font ${state.font}`;
@@ -65,7 +79,8 @@ try {
   await page.evaluate((y) => window.scrollTo(0, Math.max(0, y - 120)), before.top);
   await page.waitForTimeout(SETTLE_MS);
   await page.screenshot({ path: join(String(options.out), `before${suffix}.png`) });
-  console.log(`[${colorScheme}] before: ${describe(before)}${options["find-variable"] ? `; variables with this colour: ${before.variables.join(", ") || "none"}` : ""}`);
+  const unread = before.unread ? ` (could not read ${before.unread} stylesheet${before.unread === 1 ? "" : "s"} of other hosts)` : "";
+  console.log(`[${colorScheme}] before: ${describe(before)}${options["find-variable"] ? `; variables with this colour: ${before.variables.join(", ") || "none"}${unread}` : ""}`);
   const pageBlocked = new Map(blocked); // the page's own files; what the added CSS asks for has its own note
   if (css) {
     // A style tag reports an error when an @import cannot load (host not allowed, offline): say so, keep going.

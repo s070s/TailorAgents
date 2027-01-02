@@ -760,6 +760,41 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  claudeRenderTest('preview-css --find-variable lists the variables of the root element also inside grouping rules, nesting and @import, and counts the sheets of other hosts it cannot read', async (t) => {
+    const cdnRoot = makeFolder('variables-cdn');
+    fs.writeFileSync(path.join(cdnRoot, 'far.css'), ':root{--far:#777777}');
+    const cdn = await startServeStatic(cdnRoot);
+    const root = makeFolder('variables-site');
+    fs.writeFileSync(path.join(root, 'imported.css'), ':root{--imported:#777777}');
+    const styles = [
+      '@import url("imported.css") layer(base);',
+      ':root{--plain:#777777}',
+      '@layer theme{:root,:host{--layered:#777777}}',
+      '@media (prefers-color-scheme:dark){:root{--scheme:#777777}}',
+      '@layer theme{@supports (color:red){@media (min-width:1px){html{--deep:#777777}}}}',
+      'html{@media (min-width:1px){--nested:#777777}}',
+      '.dark{--classed:#777777}',
+      '@media (min-width:99999px){:root{--inactive:#777777}}',
+      '.other{--other:#777777}',
+      'main p{color:var(--plain)}',
+    ].join('\n');
+    const head = `<link rel="stylesheet" href="${cdn.base.replace('127.0.0.1', 'localhost')}/far.css"><style>${styles}</style>`;
+    fs.writeFileSync(path.join(root, 'themed.html'), plainPage(`${head}<main><p>A paragraph that is long enough to be the sample of the preview.</p></main>`).replace('<!doctype html>', '<!doctype html><html class="dark">'));
+    const server = await startServeStatic(root);
+    try {
+      const result = auditScript('preview-css.mjs', '--url', `${server.base}/themed`, '--find-variable', '--color-scheme', 'dark', '--allow-hosts', 'localhost', '--out', path.join(root, 'shots'));
+      if (noBrowserHere(result)) return t.skip('no playwright-core or Chrome here');
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      const found = /variables with this colour: ([^(\r\n]*?)(?: \(could not read 1 stylesheet of other hosts\))?$/m.exec(result.stdout);
+      assert.ok(found, result.stdout);
+      assert.deepEqual(found[1].split(', ').sort(), ['--classed', '--deep', '--imported', '--layered', '--nested', '--plain', '--scheme']);
+      assert.match(result.stdout, /\(could not read 1 stylesheet of other hosts\)$/m);
+    } finally {
+      server.stop();
+      cdn.stop();
+    }
+  });
+
   claudeRenderTest('contrast-scan measures text that fades in on scroll when the fade has ended, by CSS or by script', async (t) => {
     const root = makeFolder('fading-site');
     fs.writeFileSync(path.join(root, 'index.html'), plainPage(`<style>.late{opacity:0;color:#000}#css{transition:opacity .8s}#pulse{animation:pulse 2s infinite}@keyframes pulse{50%{transform:scale(1.1)}}</style>
