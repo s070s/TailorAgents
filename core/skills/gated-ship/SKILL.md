@@ -28,8 +28,9 @@ whether you may push after green checks; known flaky CI errors (or none). Write 
    site), stop and use visual-safe-deploy: unit checks do not show what visitors will see. Otherwise go ahead only with
    the profile's standing go for this repo and branch or the user's go for this job ("merge and push" is that go; it
    never skips the gate); else ask once ("All checks pass on <sha>. Push to <branch>?").
-   A push that deploys or publishes and holds a migration (database structure or stored data): first make sure the old
-   code runs on the new structure, a backup's restore was tried and the way back names both; otherwise stop and ask.
+   **Database check** (a push that deploys or publishes and holds a migration: database structure or stored data): go on
+   only when the old code still runs on the new structure (tech-guides `databases/sql`, migrations), a backup exists and
+   its restore was tried, and the way back names the code and the data step; otherwise stop and ask.
    **Push review** (the `workflow:` line's `review_push`, default `agent`; `review=off`: none; `review_push=off`: none unless `review_at=push`):
    before `land.mjs` or any push, run `node "{{agents:config-dir-home}}/scripts/workflow.mjs" review-kind --range <upstream>..HEAD --config-dir "{{agents:config-dir-home}}"`
    (no upstream: `--range <remote default branch>..HEAD`, e.g. `origin/HEAD..HEAD`; `--range HEAD` only for a repo the remote does not have yet); it lists the commits that had only a self-review. One `reviewer` pass over that range

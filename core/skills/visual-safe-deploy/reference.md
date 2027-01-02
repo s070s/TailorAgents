@@ -56,6 +56,8 @@ The "If yes" line is fixed: every go question carries it word for word, also the
 identical in <modes>, after <fix>; put it live?") and a question that lists changes. For a look or content change,
 replace the first line with each changed page and its before/after shots. A go answers this exact result; any later
 failed or changed run voids it (SKILL.md step 6).
+A release with a migration: the revert alone is no way back (SKILL.md step 10), so add one sentence after the "If yes"
+line that names the data step of the undo (the tried restore or the down migration).
 
 ## After a deploy (always, in this order)
 1. `wait-live.mjs` for the pushed SHA (cache-busting; no version file: SKILL.md step 8). Timeout → tell the Owner; do not push again.

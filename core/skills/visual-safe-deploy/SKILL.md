@@ -23,9 +23,8 @@ profile's deploy-method script (e.g. the read-tree upgrade) is missing, stop and
 1. **Prepare in a worktree**, never in the production checkout (the profile's worktree command, or
    `node "{{agents:skills-dir}}/parallel-helpers/scripts/worktree.mjs" add … --node-modules copy`). Apply the change
    (or the engine upgrade by the profile's method). Run the project's checks.
-   Does the change alter the database structure or stored data (a migration in the diff)? Then, before it goes live:
-   the old code still runs on the new structure (tech-guides `databases/sql`, migrations), a backup exists and its
-   restore was tried, and the way back names both; otherwise stop and ask.
+   A migration in the diff (database structure or stored data): do the database check of gated-ship step 1 before it
+   goes live.
 2. **Build** (profile command). No server to start: step 3 serves the output folder itself while it runs.
 3. **Compare** every sitemap page at the profile widths (default 1280 and 390):
    ```
