@@ -13,6 +13,6 @@ List these with exact clicks or commands, say why (elevation, reboot or GUI), an
 
 When the report names no cause. A dump holds memory of the PC: never upload, attach or print it; copy only the stop code and the module names.
 
-- Dump (owner, elevated): `Get-ChildItem $env:SystemRoot\Minidump` lists them; `Copy-Item $env:SystemRoot\Minidump\<newest>.dmp $env:TEMP` copies one out. None there: no small dump was written (`$env:SystemRoot\MEMORY.DMP` may hold the last crash). The owner deletes the copy afterwards.
-- Driver: WinDbg is the optional toolkit item `windbg` (skill fresh-pc-setup): ask before installing it. Open the copy (File, Open dump file), run `!analyze -v`; `MODULE_NAME` and `IMAGE_NAME` name the suspect.
+- Dump (owner, elevated): `Get-ChildItem $env:SystemRoot\Minidump` lists them; `Copy-Item $env:SystemRoot\Minidump\<newest>.dmp "<folder of the first report>"` copies one out, that path written out (an elevated prompt's `$env:TEMP` can be another account's). None there: no small dump was written (`$env:SystemRoot\MEMORY.DMP` may hold the last crash). The owner deletes the copy afterwards.
+- Driver: WinDbg is the optional toolkit item `windbg` (skill fresh-pc-setup): ask before installing it. Open the copy (File, Open dump file), run `!analyze -v`; `MODULE_NAME` and `IMAGE_NAME` name the suspect. `nt` or `ntkrnlmp.exe` (Windows itself) or a processor name (`GenuineIntel`, `AuthenticAMD`) there names no driver: look in `STACK_TEXT` for a driver that is not from Windows and compare further dumps; when none shows, do the memory test.
 - Memory test (owner): save the work, Win+R, `mdsched`, Restart now and check for problems. The result shows after sign-in, and in the System log under the source MemoryDiagnostics-Results.
