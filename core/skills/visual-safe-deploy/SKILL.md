@@ -23,6 +23,9 @@ profile's deploy-method script (e.g. the read-tree upgrade) is missing, stop and
 1. **Prepare in a worktree**, never in the production checkout (the profile's worktree command, or
    `node "{{agents:skills-dir}}/parallel-helpers/scripts/worktree.mjs" add … --node-modules copy`). Apply the change
    (or the engine upgrade by the profile's method). Run the project's checks.
+   Does the change alter the database structure or stored data (a migration in the diff)? Then, before it goes live:
+   the old code still runs on the new structure (tech-guides `databases/sql`, migrations), a backup exists and its
+   restore was tried, and the way back names both; otherwise stop and ask.
 2. **Build** (profile command). No server to start: step 3 serves the output folder itself while it runs.
 3. **Compare** every sitemap page at the profile widths (default 1280 and 390):
    ```
@@ -98,7 +101,8 @@ profile's deploy-method script (e.g. the read-tree upgrade) is missing, stop and
    step 5 pictures stay) and look at them: `-before.png` is now the live site and must show the approved "after". Do not
    click on the live site; never submit forms or press call/booking buttons.
 10. **Roll back if live is wrong** (not identical or broken): tell the Owner at once with the differing pages and
-    recommend `git revert -m 1 <merge sha>` (or the profile's rollback method). Prepare the revert commit right away, but
+    recommend `git revert -m 1 <merge sha>` (or the profile's rollback method). A migration ran: the revert alone is no
+    way back, name the data step too. Prepare the revert commit right away, but
     push it only with the Owner's go; ask at once, marked urgent when the site is down or shows wrong medical, legal or
     price facts. Exception: with a standing rollback go in the profile for the case at hand, push the revert (only back
     to the last version verified live) and tell the Owner right after. Then wait-live and re-compare against the last
