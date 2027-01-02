@@ -13,6 +13,7 @@ Plan: `PLAN.md`. Task: `OAP-AUD6-AUDIT`. Base commit `e0fc6a5`, branch `claude/b
 | 4 Further rounds | not started. Owner's limit of 2027-01-02: at most one more round (task `OAP-AUD6-R2`), in place of the limit of 5 in `PLAN.md` section 9. |
 | Close-out | not started (tasks `OAP-AUD6-FOLLOW`, `OAP-AUD6-EVAL`, `OAP-AUD6-CLOSE`) |
 | Owner's limits | 2027-01-02: the rest is stored as tasks; at most one more audit round; the session stops cleanly at 30% of total usage. |
+| Notes for the next audit | `../AUDIT-HOWTO.md`: what is special to this repo and what audits 4 and 6 learned. |
 
 ## Round 1 in numbers
 - Raw findings 443: confirmed 395, severity changed 35, unverified 1, wrong 6, duplicate 6. The duplicate check across units found no further duplicate and 34 pairs of fixes that conflict; each has its resolution in the batch notes.
