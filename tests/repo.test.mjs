@@ -37,9 +37,9 @@ const NEUTRAL_ACCOUNTS = ['me', 'x', 'test', 'longse~1', 'runner~1'];
 // Names of private projects, clients, people and places, one per line (# starts a comment); kept outside the tracked files.
 const PRIVATE_NAMES_FILE = 'info/private-names';
 // Hardware and network name of a real PC: a CPU model (also one that ends in a letter and a digit) and the name Windows
-// gives a PC on its own.
+// gives a PC on its own, 15 characters in all.
 const CPU_MODEL = /\bi[3579]-\d{4,5}[A-Z]*\d*\b|\bRyzen \d/;
-const DEFAULT_PC_NAME = /\b(?:DESKTOP|LAPTOP)-[A-Z0-9]{7}\b/;
+const DEFAULT_PC_NAME = /\b(?:DESKTOP-[A-Z0-9]{7}|LAPTOP-[A-Z0-9]{8})\b/;
 
 function trackedFiles() {
   const listing = spawnSync('git', ['-C', REPO_DIR, 'ls-files', '-z'], { encoding: 'utf8', timeout: CHECK_TIMEOUT_MS });
@@ -133,8 +133,8 @@ test('skills ship only invented example adapters, and no skill or client file na
 // the project records under .claude/project are public too
 test('no tracked file outside tests/ names a CPU model or the network name Windows gave a PC', () => {
   for (const sample of ['a laptop with an i7-1234X5', 'i5-12345K, 8 GB', 'Ryzen 9']) assert.match(sample, CPU_MODEL);
-  for (const sample of ['DESKTOP-ABC1234 is off', 'LAPTOP-9Z8Y7X6']) assert.match(sample, DEFAULT_PC_NAME);
-  for (const sample of ['desktop-app-1', 'DESKTOP-WINDOW', 'LAPTOP-9Z8Y7X6W']) assert.doesNotMatch(sample, DEFAULT_PC_NAME);
+  for (const sample of ['DESKTOP-ABC1234 is off', 'LAPTOP-9Z8Y7X6W']) assert.match(sample, DEFAULT_PC_NAME);
+  for (const sample of ['desktop-app-1', 'DESKTOP-WINDOW', 'DESKTOP-9Z8Y7X6W', 'LAPTOP-9Z8Y7X6']) assert.doesNotMatch(sample, DEFAULT_PC_NAME);
   const found = [];
   for (const name of trackedFiles().filter(file => !file.startsWith('tests/'))) {
     const text = fs.readFileSync(path.join(REPO_DIR, name), 'utf8');
