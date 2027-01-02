@@ -5,7 +5,7 @@ The owner's catalog of 14 domains, with its numbering: name an area as `3.7` (do
 - `running app`: checked live (browser or desktop automation, headless game tests); when none can run, the report marks the area "not checked live" with the reason.
 - `owner data`: audited only from files or exports the owner supplies; without them the area is listed as "needs input: <what>", and no number is invented.
 
-`auto` picks domains from the stack and scope: domain 1 for any code, 8 when tests exist, 2 for a game engine project, 3, 4 and 6 for a user interface, 10 when locale files exist. From domains 5, 9, 11, 12, 13 and 14 it picks only the areas whose evidence lists `code`, `config`, `docs and content` or `git history`. It never picks domain 7, nor any other area whose only evidence is `owner data`. Print which domains and areas it left out, and why.
+`auto` picks domains from the stack and scope: domain 1 for any code, 8 when tests exist, 2 for a game engine project, 3, 4 and 6 for a user interface, 10 when locale files exist (10.9 for any public website). From domains 5, 9, 11, 12, 13 and 14 it picks only the areas whose evidence lists `code`, `config`, `docs and content` or `git history`. It never picks domain 7, nor any other area whose only evidence is `owner data`. Print which domains and areas it left out, and why.
 
 Load runs (1.6, 8.8) need the owner's OK. `plan.mjs <project folder> --roles load` of skill performance-engineering names a tool for .NET, Python, Node and SQL; for another stack without a load tool on the PC the area is "not checked live".
 
@@ -226,6 +226,7 @@ Load runs (1.6, 8.8) need the owner's OK. `plan.mjs <project folder> --roles loa
 | 10.6 | Right-to-left language support | running app | playwright-e2e with an RTL locale |
 | 10.7 | Legal and age-appropriate content | docs and content, owner data | model on content and supplied rules |
 | 10.8 | Content freshness (outdated information) | docs and content | model on content and locale files |
+| 10.9 | Found by search engines: indexing, titles, descriptions, canonical and language links, structured data | running app, config | tech-guides full-stack/html-css "Found by search engines" over every page, lighthouse (seo), role card technical-seo (skill orchestrator) |
 
 ## 11. Business and Product
 

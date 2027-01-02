@@ -62,7 +62,7 @@ in place of `find`). Choosing a tech: skill tech-stack-architect.
 | [Node.js](full-stack/node.md) | event loop, streams, errors, process lifetime |
 | [React](full-stack/react.md) | rendering rules, hooks, keys, effects, state |
 | [Next.js](full-stack/nextjs.md) | server and client components, caching, routing, data fetching |
-| [HTML and CSS](full-stack/html-css.md) | semantics, forms, layout, loading, Core Web Vitals |
+| [HTML and CSS](full-stack/html-css.md) | semantics, forms, layout, loading, Core Web Vitals, search engines (SEO) |
 
 ## Low level
 | Guide | Covers |

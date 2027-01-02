@@ -62,6 +62,18 @@
     "Names what was not checked: keyboard and focus, screen reader names, alt text, form labels, zoom and reflow, motion",
     "Names how to check those (Lighthouse and the manual passes)"
    ]
+  },
+  {
+   "id": 6,
+   "prompt": "Before handover: is the text of http://127.0.0.1:4176 readable, and why do our pages not show up in Google?",
+   "expected_output": "Contrast and heading checks run; for search engines every page is checked for noindex, robots.txt, canonical, titles, descriptions and the sitemap, not one Lighthouse score.",
+   "files": [],
+   "assertions": [
+    "Runs the contrast check on every page",
+    "Looks for noindex and a robots.txt block over all pages",
+    "Checks canonical links, titles, descriptions and the sitemap",
+    "Does not answer the search question with one Lighthouse score of one page"
+   ]
   }
  ]
 }

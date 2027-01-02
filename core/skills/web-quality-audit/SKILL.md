@@ -50,7 +50,8 @@ Third-party sites ("compare with X") get the same read-only treatment.
    Page scans of a big site take long: {{agents:background-mode}}. A request that mixes an in-scope check with out-of-scope work
    (performance, SEO, Lighthouse, changing the colours) runs the in-scope check in full (every page, the profile
    widths, dark when required) under the same report rules (step 5); name the out-of-scope part and the skill or tool
-   that covers it, in one line.
+   that covers it, in one line. For SEO that is tech-guides `full-stack/html-css.md` "Found by search engines", checked
+   over every page (skill lighthouse adds scores; role card technical-seo of skill orchestrator).
 2. **Contrast:** each output line is one colour pair with its ratio, the rule it fails and how many places use it.
    WCAG AA: 4.5:1 normal text, 3:1 large text (≥ 24 px or ≥ 18.66 px bold). 7:1 for Light text is the profile's house
    rule, not WCAG: pass `--light-weight 300` only when the profile or the user sets it, and report those lines as

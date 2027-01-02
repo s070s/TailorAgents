@@ -32,6 +32,15 @@ Applies to: current MDN reference (HTML living standard, CSS), web.dev Core Web 
 - `dvh` resizes while the user scrolls, which MDN notes can hurt UI stability and performance; prefer `svh` for elements that should not jump. [MDN length][mdn-length]
 - Use `@media print` for print-only rules (for example hide `#nav`) and `@page` for page size, orientation and margins; a separate sheet can be loaded with `media="print"`. [MDN printing][mdn-printing]
 
+### Found by search engines
+- Give every page its own descriptive `<title>` and meta description; the same text on many pages tells a searcher nothing. [Google title links][google-title], [Google snippets][google-snippet]
+- Name one canonical address per page in `rel="canonical"`, absolute, and the same one in the sitemap; robots.txt and `noindex` are not ways to choose it. [Google canonical][google-canonical]
+- With `hreflang`, each language version lists itself and all the others; links that do not point both ways are ignored. [Google localized versions][google-hreflang]
+- `noindex` works only on a page that may be crawled: a robots.txt block hides it, and the address can still be listed. Look for both left over from a test site. [Google block indexing][google-noindex]
+- The sitemap lists the canonical, absolute addresses that should be found, and no dead or redirected ones. [Google sitemaps][google-sitemap]
+- Structured data describes only what a visitor sees on the page. [Google structured data][google-structured-data]
+- A changed address gets a permanent server-side redirect (301 or 308). [Google redirects][google-redirects]
+
 ## Performance
 - Core Web Vitals "good" thresholds, measured at the 75th percentile of page loads, separately for mobile and desktop: LCP 2.5 s or less, INP 200 ms or less, CLS 0.1 or less. [web.dev Core Web Vitals][web-dev-core-web-vitals]
 - INP: good is 200 ms or less, poor above 500 ms; it covers clicks, taps and key presses (not scroll, hover or zoom) and reports roughly the worst interaction. [web.dev INP][web-dev-inp]
@@ -107,6 +116,7 @@ Applies to: current MDN reference (HTML living standard, CSS), web.dev Core Web 
 - Test with emulated `prefers-reduced-motion: reduce` and print preview.
 - Resize to a phone viewport with the browser toolbars both shown and hidden to confirm `dvh`/`svh` layouts.
 - Network panel: confirm preloads are used (no duplicate font download) and the LCP image has high priority.
+- Search engines: check every page of the sitemap, not one address (status, title, description, canonical, `hreflang`, `noindex`), then robots.txt; Search Console shows what is indexed.
 
 [mdn-html-accessibility]: https://developer.mozilla.org/en-US/docs/Learn_web_development/Core/Accessibility/HTML
 [mdn-label]: https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/label
@@ -125,3 +135,11 @@ Applies to: current MDN reference (HTML living standard, CSS), web.dev Core Web 
 [web-dev-inp]: https://web.dev/articles/inp
 [web-dev-optimize-cls]: https://web.dev/articles/optimize-cls
 [mdn-font-display]: https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/font-display
+[google-title]: https://developers.google.com/search/docs/appearance/title-link
+[google-snippet]: https://developers.google.com/search/docs/appearance/snippet
+[google-canonical]: https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls
+[google-hreflang]: https://developers.google.com/search/docs/specialty/international/localized-versions
+[google-noindex]: https://developers.google.com/search/docs/crawling-indexing/block-indexing
+[google-sitemap]: https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap
+[google-structured-data]: https://developers.google.com/search/docs/appearance/structured-data/sd-policies
+[google-redirects]: https://developers.google.com/search/docs/crawling-indexing/301-redirects
