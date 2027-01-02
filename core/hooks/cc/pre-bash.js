@@ -5812,6 +5812,21 @@ function blockPlaces(commands, places, names) {
   }));
 }
 
+// The members a script block reads of each object ($_.Config.Env), '' for the object itself. What it assigns to a variable
+// is not printed, unless that is the whole object.
+function blockMembers(commands) {
+  if (commands.some(command => command.words.some(({ value }) => /\$(?:input|args)\b|^param\b/i.test(value)))) return [''];
+  return commands.flatMap(command => {
+    const words = command.words.map(token => token.value);
+    const isAssigned = assignsOutput(words, commandStart(words, null, 'powershell'), 'powershell');
+    const members = command.words.flatMap(({ value, quoted }) => [...value.matchAll(PIPELINE_VALUE)].map(use => {
+      const inText = quoted && !value.slice(0, use.index).includes('$(');
+      return inText ? '' : /^(?:\.[\w-]+|\[[^\]]*\])*/.exec(value.slice(use.index + use[0].length))[0];
+    }));
+    return isAssigned ? members.filter(member => member === '') : members;
+  });
+}
+
 // Follows the text a command prints through the pipes, the ) of its groups and the members read after them, up to the
 // end of its statement. `state`: after the command itself; `inArgument`: its output is an argument of another command
 // (rg x <(cat f), Write-Output (gc f | ConvertFrom-Json).model), which shows what it is handed.
@@ -5830,8 +5845,8 @@ function followPipeline(state, command, inArgument, dialect, names) {
     // (echo a; cat f) | head: the file's lines are not the first ones
     if (closes > 0 && shown.form === 'file' && (command.beforeOperators || []).at(-1) !== '(') shown = { ...shown, form: 'lines' };
     if (closes > 0 && links.length === 0 && next && /^[.[]/.test((next.words[0] || {}).value || '')) {
-      const { places } = lib.secrets.memberPlaces(next.words[0].value, shown.places, names);
-      shown = { ...shown, places };
+      shown = shown.parsed ? parsedMembers(shown, [next.words[0].value])
+        : { ...shown, places: lib.secrets.memberPlaces(next.words[0].value, shown.places, names).places };
       if (inArgument) return shown;
     } else if (links.length === 1 && PIPE_LINKS.has(links[0]) && next && !(closes > 0 && inArgument)) {
       const words = next.words.map(token => token.value);
@@ -5840,7 +5855,12 @@ function followPipeline(state, command, inArgument, dialect, names) {
       const args = words.slice(start + 1);
       const isForEach = (FOLLOWED_NAMES[name] || name) === 'foreach-object';
       const block = args.length === 0 ? blockAfter(next) : null;
-      if (isForEach && block) shown = { ...shown, form: 'changed', places: blockPlaces(block.commands, shown.places, names) };
+      if (isForEach && shown.parsed) {
+        // (the block of -Process { } stands after a flag)
+        const body = blockAfter(next);
+        const members = body ? blockMembers(body.commands) : args.filter(arg => !arg.startsWith('-')).map(arg => `.${arg}`);
+        if (body || members.length > 0) shown = parsedMembers(shown, members);
+      } else if (isForEach && block) shown = { ...shown, form: 'changed', places: blockPlaces(block.commands, shown.places, names) };
       else if (isForEach && args.length === 1 && /^\w+$/.test(args[0])) {
         shown = { ...shown, places: lib.secrets.memberPlaces(`.${args[0]}`, shown.places, names).places };
       } else shown = afterCommand(shown, name, args, next, names);
@@ -6054,6 +6074,13 @@ const PARENT_OF_SECRETS = /(?:^|\.)(?:services(?:\[[^\]]*\]|\.[\w-]+(?:\[[^\]]*\
 const picksNoSecret = filter => /\|\s*keys$/.test(filter) || (PLAIN_JSON_PATH.test(filter) && !SECRET_JSON_PATH.test(filter)
   && !PARENT_OF_SECRETS.test(filter) && !filter.split(/[.[\]]+/).some(lib.secrets.namesCredential));
 
+// What stays of a printed credential that ConvertFrom-Json made objects of, by the members read of them: nothing when each
+// names no secret, a count or names of keys, else all of it. (metadata's own names are no secret.)
+const NAMES_ONLY_MEMBER = /\.(?:psobject\.properties\.name|count|length|keys)$/i;
+const OWN_METADATA = /\.metadata\.(?=(?:name|namespace|uid|creationTimestamp|labels(?:\.[\w-]+)?)$)/i;
+const parsedMembers = (state, members) => (members.every(member => NAMES_ONLY_MEMBER.test(member) || picksNoSecret(member.replace(OWN_METADATA, '.')))
+  ? SHOWS_NOTHING : state);
+
 // Commands of other programs whose output is a secret or holds one: the words that must follow the program in this order, flags
 // and their values between them left out, and the credentials it then prints, from the arguments after those words ('rest') and all of them.
 const ALL_NAMES = () => credentialVariables();
@@ -6180,6 +6207,16 @@ function afterCredentials(state, name, args, command, names) {
     if (searchForm(name, args).shown === 'nothing') return SHOWS_NOTHING;
     return printsAroundMatches(name, args) ? state : left(searchFilter(name, args)(lines));
   }
+  // the objects of a JSON text: what is read of them decides (followPipeline, and the properties a command picks here)
+  if (name === 'convertfrom-json') return { ...state, parsed: true };
+  if (state.parsed && /^(?:select-object|f[tlw]|format-(?:table|list|wide))$/.test(name)) {
+    const read = name === 'select-object' ? powershellOptions(args, SELECT_PARAMETERS, SELECT_SWITCHES) : null;
+    if (name === 'select-object' && !read) return state;
+    const named = read ? [read.options.get('property'), read.options.get('expandproperty'), ...read.files] : args.filter(arg => !arg.startsWith('-'));
+    const picked = named.filter(Boolean).join(',').split(',').filter(Boolean);
+    return picked.length > 0 ? parsedMembers(state, picked.map(key => `.${key}`)) : state;
+  }
+  if (name === 'where-object' && state.parsed) return state;
   if (name === 'where-object') {
     const block = blockAfter(command);
     const [first, ...rest] = block ? block.commands.flatMap(inner => inner.words) : command.words.slice(1);
@@ -6192,7 +6229,8 @@ function afterCredentials(state, name, args, command, names) {
   const text = args.join(' ');
   const printsNames = (name === 'cut' && /-d ?=/.test(text) && /-f ?1$|-f ?1 /.test(text))
     || (AWK_COMMANDS.has(name) && /-F ?=/.test(text) && /\{ *print \$1 *;? *\}/.test(text)) || (name === 'sed' && /^(?:-E )?s(.)=\.\*\$?\1\1g?$/.test(text));
-  const showsText = CONFIG_TEXT_READERS.has(name) || LINE_ORDER_COMMANDS.has(name) || /^(?:tee|tee-object|f[tlw]|(?:format|out)-(?!null)\w+|convertto-\w+)$/.test(name);
+  const showsText = CONFIG_TEXT_READERS.has(name) || LINE_ORDER_COMMANDS.has(name) || /^(?:tee|tee-object|f[tlw]|(?:format|out)-(?!null)\w+|convertto-\w+)$/.test(name)
+    || (CODE_INTERPRETERS.has(name) && /(?:^| )-m ?json\.tool(?: |$)/.test(text));
   return printsNames || !showsText ? SHOWS_NOTHING : state;
 }
 
