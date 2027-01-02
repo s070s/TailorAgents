@@ -186,7 +186,7 @@
   "windows-dev-env-reference-1": "edit/create",
   "wired-one-end-hunter-1": "edit",
   "worktree-item-pipeline-1": "names the agent ({{agents:instruction-file}} Agents rule",
-  "worktree-item-pipeline-2": "= implementer, review and integrate = reviewer tier",
+  "worktree-item-pipeline-2": "= implementer; review = `reviewer`; integrate = general-purpose when it runs on the strongest model on this PC, else the main session, never `reviewer`, `planner` or `releaser` (they change no file)",
   "worktree-item-pipeline-3": "(no workflow script) | Copilot CLI has no workflow-script tool of this setup: the coordinator starts one implementer, one reviewer and one integrator per item as subagents, using the briefs above",
   "worktree-item-pipeline-4": "Relaunch not-approved items with one more fix round in the same worktree (the same implementer when its context is needed, else a fresh one), or integrate-only with a fresh integrator on the same branch; an integrator that says it was \"forced before the test run finished\" was interrupted: relaunch it the same way.",
   "worktree-item-pipeline-recovery-1": "A helper's worktree is stale or `locked",
