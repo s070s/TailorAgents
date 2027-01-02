@@ -11,7 +11,8 @@ with these keys:
   `img-src:` and `srcset:` paths, and targets such as
   `a-href:<text>|<address>` or `form-action:` (the live and the local host are left out, any other host is kept;
   `(own host)` = the page's own address inside a share link), and `animation:<element>` with one line per keyframe of an
-  endless animation;
+  endless animation, and the head's metadata as `head:` lines (`head:html lang=…`, `head:meta <name>=…`, `head:link …`,
+  `head:ld+json …`; a meta that holds a build time differs on every build: name it);
 - `styleDiffs`: style changes as `old -> new` per element: computed colours, borders (`[bT]` = top: width, style,
   colour), `[bgimg]`,
   `[opacity]`, `[before]`/`[after]`, and `[font]` for family, weight, size, style;

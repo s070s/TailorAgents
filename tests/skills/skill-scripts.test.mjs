@@ -981,6 +981,28 @@ describeEachClient(ALL_CLIENTS, target => {
   const noBrowserHere = (result) => /playwright-core not found|no Chrome\/Edge found/.test(result.stderr);
   const plainPage = (body) => `<!doctype html><meta charset="utf-8"><title>Page</title><body style="margin:0;background:#fff">${body}`;
 
+  claudeRenderTest('page-compare: a change of the language, the robots or canonical tag or the JSON-LD is a difference; build stamps and the order of head tags are not', async (t) => {
+    const page = (head, lang = 'el') => `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><title>Page</title>${head}</head><body style="margin:0;background:#fff"><p>Same text</p>`;
+    const meta = (name, content) => `<meta name="${name}" content="${content}">`;
+    const data = (value, space) => `<script type="application/ld+json">${JSON.stringify(value, null, space)}</script>`;
+    const tags = (build, own) => [meta('robots', 'index,follow'), meta('description', 'About us'), `<link rel="canonical" href="${own}/a">`, `<meta property="og:url" content="${own}/a">`, data({ name: 'Clinic', url: `${own}/a` }, build === 'one' ? 0 : 2), meta('generator', `Engine ${build}`), meta('csrf-token', build), meta('build-time', build)];
+    const sites = { live: {}, local: {} };
+    await withTwoSites('head', sites, async ({ servers, roots, out, compareSites }) => {
+      for (const [index, side] of ['live', 'local'].entries()) {
+        const list = tags(index ? 'two' : 'one', servers[index].base);
+        fs.writeFileSync(path.join(roots[side], 'clean.html'), page((index ? list.reverse() : list).join('')));
+        fs.writeFileSync(path.join(roots[side], 'changed.html'), index ? page([meta('robots', 'noindex'), data({ name: 'Other' })].join(''), 'en') : page([meta('robots', 'index,follow'), '<link rel="canonical" href="/changed">', data({ name: 'Clinic' })].join('')));
+      }
+      const result = compareSites('--paths', '/clean,/changed');
+      if (noBrowserHere(result)) return t.skip('no playwright-core or Chrome here');
+      const [clean, changed] = JSON.parse(fs.readFileSync(path.join(out, 'compare-light.json'), 'utf8'));
+      assert.equal(clean.identical, true, JSON.stringify(clean, null, 1) + result.stdout);
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.deepEqual(changed.attrOnlyLive, ['head:html lang=el dir=', 'head:ld+json {"name":"Clinic"}', 'head:link canonical  /changed', 'head:meta robots=index,follow']);
+      assert.deepEqual(changed.attrOnlyLocal, ['head:html lang=en dir=', 'head:ld+json {"name":"Other"}', 'head:meta robots=noindex']);
+    });
+  });
+
   claudeRenderTest('page-compare --shot-paths takes fresh pictures of the named pages also when they are identical', async (t) => {
     const same = { 'same.html': plainPage('<p>Same text</p>'), 'other.html': plainPage('<p>Other text</p>') };
     await withTwoSites('shot-paths', { live: same, local: same }, async ({ compareSites }) => {

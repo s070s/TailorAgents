@@ -1,7 +1,7 @@
 // Compares every page of a local build with the live site, at each width: visible text lines, accessibility
 // attributes (aria-label/alt/title/placeholder), link and form targets, image, video and iframe sources (with srcset), the
-// bytes of the site's own pictures (or that one failed to load), form values, page title, :root CSS variables, the page's
-// own background (colour and image) and opacity, the computed colours (text, background, SVG fill/stroke, shadows, outlines,
+// bytes of the site's own pictures (or that one failed to load), form values, page title, the head's metadata (html lang and
+// dir, meta name/property, canonical, alternate and icon links, JSON-LD), :root CSS variables, the page's own background (colour and image) and opacity, the computed colours (text, background, SVG fill/stroke, shadows, outlines,
 // underlines), borders, background images, opacity, ::before/::after and fonts (family, weight, size/line-height, style,
 // alignment) of every meaningful element, and a layout signal (each visible element's left edge, top edge, width and
 // height, plus the page height), and the keyframes of endless animations. Each page is scrolled once first, so text that fades
@@ -38,7 +38,7 @@ const SETTLE_MIN_MS = 300; // always wait this long after the fonts are ready: a
 const SETTLE_STEP_MS = 150; // the page is settled when its layout and text are the same at two checks this far apart
 const TEXT_SETTLE_MS = 3000; // most a page may take when scrolling changed its text: a number that counts up runs 1 to 3 s
 const TEXT_STILL_MS = 1200; // such a text must stand still this long: a slow count to a small number rests between two steps
-const SCHEMA = 10; // bump when what is read changes, so older live caches are fetched again (10: blocked files, the host of a redirect)
+const SCHEMA = 11; // bump when what is read changes, so older live caches are fetched again (11: the head's metadata)
 const MIN_SCROLL_STEP = 400; // px; a step is one viewport less 100 px, as in web-quality-audit contrast-scan.mjs
 const SCROLL_WAIT_MS = 120;
 const MAX_SCROLL_STEPS = 100; // an endless feed must not keep the compare scrolling
@@ -182,10 +182,29 @@ function collect({ ownHosts, stamp }) {
     const name = `animation:${effect.target.tagName.toLowerCase()}|${ownText(effect.target).slice(0, 40)}${effect.pseudoElement ?? ""} ${duration}ms delay ${delay} ${direction}${held ? " paused" : ""}`;
     return effect.getKeyframes().map(({ offset, computedOffset, easing, composite, ...props }) => `${name} at ${computedOffset} ${easing}: ${Object.keys(props).sort().map((prop) => `${prop} ${plainUrls(String(props[prop]))}`).join("; ")}`);
   }).sort();
+  // What the head tells a search engine and the browser, none of it on the screen. Stamps that a build or a session changes
+  // stay out; the order of these tags means nothing.
+  const stamps = /csrf|xsrf|nonce|generator|build|version|revision|commit/i;
+  const { lang, dir } = document.documentElement;
+  const head = lang || dir ? [`head:html lang=${lang} dir=${dir}`] : [];
+  for (const meta of document.querySelectorAll("meta[name], meta[property]")) {
+    const name = meta.getAttribute("name") ?? meta.getAttribute("property");
+    if (!stamps.test(name)) head.push(`head:meta ${name}=${shorten(neutral(meta.getAttribute("content") ?? ""))}`);
+  }
+  for (const link of document.querySelectorAll("link[rel][href]")) {
+    const rel = link.getAttribute("rel").toLowerCase().trim().split(/\s+/);
+    if (rel.includes("stylesheet") || !rel.some((type) => ["canonical", "alternate", "icon"].includes(type))) continue;
+    head.push(`head:link ${rel.join(" ")} ${link.getAttribute("hreflang") ?? ""} ${shorten(addressOf(link.getAttribute("href").trim()))}`);
+  }
+  for (const script of document.querySelectorAll('script[type="application/ld+json" i]')) {
+    let data = script.textContent;
+    try { data = JSON.stringify(JSON.parse(data)); } catch { data = normalise(data); }
+    head.push(`head:ld+json ${shorten(neutral(data))}`);
+  }
   const rootVariables = {}; const rootStyle = getComputedStyle(document.documentElement);
   for (const sheet of document.styleSheets) { try { for (const rule of sheet.cssRules) if (rule.selectorText === ":root" || rule.selectorText === "html") for (const name of rule.style) if (name.startsWith("--")) rootVariables[name] = rootStyle.getPropertyValue(name).trim(); } catch { /* cross-origin sheet */ } }
   const pageBackground = (element, style) => [style.opacity === "1" ? "" : `opacity ${style.opacity}`, style.backgroundColor, style.backgroundImage === "none" ? "" : backgroundImage(style), ...["before", "after"].map((name) => { const { look } = pseudoOf(element, name); return look && `${name} ${look}`; })].filter(Boolean).join(" ");
-  const reading = { rows, lines, attributes: [...attributes, ...images, ...srcsets, ...targets, ...values, ...animations], title: document.title, rootVariables, bodyBg: pageBackground(document.body, getComputedStyle(document.body)), htmlBg: pageBackground(document.documentElement, rootStyle), height: document.documentElement.scrollHeight };
+  const reading = { rows, lines, attributes: [...attributes, ...images, ...srcsets, ...targets, ...values, ...animations, ...head.sort()], title: document.title, rootVariables, bodyBg: pageBackground(document.body, getComputedStyle(document.body)), htmlBg: pageBackground(document.documentElement, rootStyle), height: document.documentElement.scrollHeight };
   for (const { animation, held } of endlessAnimations) if (!held) try { animation.play(); } catch { /* left as it is */ } // a second reading must not take it for one the page holds
   return reading;
 }
