@@ -1514,6 +1514,32 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.equal(docsOnly.stdout.trim(), 'checked 1 text files, 0 with problems');
   });
 
+  test('text_health --staged checks a renamed and edited file and a file whose type changed', (t) => {
+    if (!pythonPath) return t.skip('python is not available');
+    const repo = makeFolder('staged-renamed');
+    const git = (...args) => run('git', args, { cwd: repo });
+    assert.equal(git('init', '-q').status, 0);
+    fs.writeFileSync(path.join(repo, 'a.md'), 'a line that stays\n'.repeat(60));
+    assert.equal(git('add', 'a.md').status, 0);
+    // a link entry written into the index alone, so the test needs no link on disk
+    fs.writeFileSync(path.join(repo, 'link-target'), 'a.md');
+    const linkBlob = git('hash-object', '-w', 'link-target').stdout.trim();
+    assert.equal(git('update-index', '--add', '--cacheinfo', `120000,${linkBlob},was-link.md`).status, 0);
+    assert.equal(git('-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'base').status, 0);
+    assert.equal(git('mv', 'a.md', 'b.md').status, 0);
+    fs.appendFileSync(path.join(repo, 'b.md'), MOJIBAKE_TEXT);
+    assert.equal(git('add', 'b.md').status, 0);
+    fs.writeFileSync(path.join(repo, 'broken'), MOJIBAKE_TEXT);
+    const fileBlob = git('hash-object', '-w', 'broken').stdout.trim();
+    assert.equal(git('update-index', '--cacheinfo', `100644,${fileBlob},was-link.md`).status, 0);
+    const status = git('diff', '--cached', '--name-status', '-M').stdout;
+    assert.match(status, /^R\d+\ta\.md\tb\.md$/m, status);
+    assert.match(status, /^T\twas-link\.md$/m, status);
+    const result = runPython([TEXT_HEALTH, '--staged'], { cwd: repo });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    for (const name of ['b.md', 'was-link.md']) assert.ok(result.stdout.includes(`(index) ${name} MOJIBAKE`), result.stdout);
+  });
+
   // a run that checked nothing must not read as "the files are fine"
   test('text_health exits 2 when it could check nothing: git fails, an unknown option, no file for --ext', (t) => {
     if (!pythonPath) return t.skip('python is not available');

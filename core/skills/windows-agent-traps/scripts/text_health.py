@@ -121,8 +121,9 @@ def parse_arguments(argv):
 
 def staged_files(paths):
     """Staged file names (only those under the given paths, when there are any), NUL-separated so spaces and
-    non-ASCII names (which git quotes) survive."""
-    command = ["git", "diff", "--cached", "--name-only", "--diff-filter=ACM", "-z"]
+    non-ASCII names (which git quotes) survive. Without rename detection a renamed file is listed as added; T is a
+    type change (a link that became a file)."""
+    command = ["git", "diff", "--cached", "--name-only", "--no-renames", "--diff-filter=ACMT", "-z"]
     if paths:
         command += ["--", *paths]
     listing = subprocess.run(command, capture_output=True)
