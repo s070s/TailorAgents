@@ -2,6 +2,11 @@
 
 New sessions open in the project's own repo and work on the repo `C:\Users\me\Desktop\Dev\TailorAgents` (GitHub `s070s/TailorAgents`, branch `main`; GitHub shows it public on 2026-12-20, notes before called it private). On another PC: clone it there, run `install.ps1` for the clients you use, and adjust `repository_root` only in your head (task files keep this PC's path). Recommended: Opus 5.5, effort high.
 
+## 2027-01-02 10:20: repos get the set-up for all four clients, new spec template and task plans: main e0fc6a5 pushed
+- `install.ps1` and `uninstall.ps1` also set up repos (`-Scope`, `-Repo`, `-Packs`, `-Workflow`, `-Git`, a list of this PC's repos, commit and push of the set-up's own files). The per-repo installer proposes a repo's packs and covers Copilot, OpenCode and Codex besides Claude Code: docs/MANUAL.md "Repos".
+- `project-spec` has a spec template for any software, with more sections for games. `project-task-list` sizes tasks by size, number or deadline and writes large lists in batches with a `TASK-PLAN.md`, which `tasks.mjs` counts in coverage.
+- Test runs, installs on a PC and a try in a real cloud session for these commits: not recorded (docs/MANUAL.md says Copilot's repo hooks were not tried in one).
+
 ## 2027-01-01 12:50: the finished audit files are removed
 - Owner request. Kept for the open tasks OAP-AUD4-WIN and -OWN: `docs/audit4/` PLAN.md, STATUS.md, decisions.md, windows-checks.md, verdict-changes.md, `scripts/adapters.mjs`, and `docs/audit3/baseline.md`.
 - Every other `docs/audit*` file that a note below or a done task names is in git history, commit 2594715d: `git show 2594715d:<path>`.
