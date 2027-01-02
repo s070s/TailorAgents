@@ -59,6 +59,18 @@ test('each gap in a plan is named and exits 1', () => {
   }
 });
 
+test('a plan row with another number of cells is named instead of skipped, and other tables stay ignored', () => {
+  const split = MANUAL_ROW.replace('the list is there after a restart', 'a || b is refused');
+  const broken = check(UNIT_ROW + split);
+  assert.equal(broken.status, 1, broken.output);
+  assert.match(broken.output, /^row 2: 8 cells instead of 6; write \| inside a cell as \\\|$/m);
+  assert.doesNotMatch(broken.output, /no row in the plan/);
+  assert.match(check(UNIT_ROW + MANUAL_ROW + '\n| FR-001 | short | unit |\n').output, /^row 3: 3 cells instead of 6$/m);
+  assert.equal(check(UNIT_ROW + split.replace('a || b', 'a \\|\\| b')).status, 0);
+  const other = '\n## Levels\n\n| Level | Command |\n|---|---|\n| unit | npm test || exit |\n';
+  assert.equal(check(UNIT_ROW + MANUAL_ROW + other).status, 0);
+});
+
 test('several requirements in one row, and a plan without a requirements file', () => {
   assert.equal(check(UNIT_ROW.replace('FR-001', 'FR-001, FR-002')).status, 0);
   const alone = spawnSync(process.execPath, [SCRIPT_PATH, path.join(SCRATCH_BASE, 'no.md')], { encoding: 'utf8' });

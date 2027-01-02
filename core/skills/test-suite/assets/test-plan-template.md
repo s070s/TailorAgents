@@ -4,6 +4,8 @@ As of <date>, commit <short commit>. Source: <REQUIREMENTS.md, a specification, 
 
 Levels left out: <level: why, in a few words>.
 
+A `|` inside a cell is written `\|`.
+
 | Requirement | Behaviour | Level | Test | Seen failing | Result |
 |---|---|---|---|---|---|
 | <FR-001, or - without ids> | <what must happen, risky ones first> | <unit, integration, contract, smoke, e2e, headless, live, uat or none> | `<test file>` :: <exact test name> | <planted fault: the message it gave> | <pass, fail or not tested: why> |

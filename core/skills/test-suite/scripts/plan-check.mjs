@@ -37,27 +37,35 @@ function readText(filePath) {
   return fs.readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n');
 }
 
-// The cells of every table row, without the header and the line below it. "\|" is a "|" inside a cell.
+// Every table row but the header and the line below it, each with its table's header. "\|" is a "|" inside a cell.
 function tableRows(text) {
-  const rows = text.split('\n').filter((line) => line.trim().startsWith('|'))
+  const lines = text.split('\n').filter((line) => line.trim().startsWith('|'))
     .map((line) => line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, '|')));
-  return rows.filter((cells, index) => {
-    const isDivider = cells.every((cell) => /^:?-{3,}:?$/.test(cell));
-    const isHeader = (rows[index + 1] ?? []).length > 0 && rows[index + 1].every((cell) => /^:?-{3,}:?$/.test(cell));
-    return !isDivider && !isHeader;
+  const isDivider = (cells) => (cells ?? []).length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+  const rows = [];
+  let header = [];
+  lines.forEach((cells, index) => {
+    if (isDivider(cells)) return;
+    if (isDivider(lines[index + 1])) header = cells;
+    else rows.push({ header, cells });
   });
+  return rows;
 }
 
+// The rows of the tables headed "Requirement | Behaviour | Level | ...". A row with another number of cells stays in:
+// skipped, its test would never be checked.
 function planRows(text) {
-  const rows = tableRows(text).filter((cells) => cells.length === COLUMN_COUNT);
-  if (rows.length === 0) throw new FailedError('no rows with six columns in the plan');
-  return rows.map(([requirement, behaviour, level, testName, seenFailing, result]) => (
-    { ids: requirement.match(REQUIREMENT_ID) ?? [], behaviour, level: level.toLowerCase(), testName, seenFailing, result }));
+  const rows = tableRows(text).filter(({ header }) => /^requirement/i.test(header[0]) && /^level$/i.test(header[2]));
+  if (rows.length === 0) throw new FailedError('no rows under a "| Requirement | Behaviour | Level | Test | Seen failing | Result |" header in the plan');
+  return rows.map(({ cells }) => {
+    const [requirement, behaviour, level = '', testName, seenFailing, result] = cells;
+    return { cellCount: cells.length, ids: requirement.match(REQUIREMENT_ID) ?? [], behaviour, level: level.toLowerCase(), testName, seenFailing, result };
+  });
 }
 
 // The ids of REQUIREMENTS.md that still count: a row whose last cell starts with "dropped:" does not.
 function liveRequirements(text) {
-  return tableRows(text).filter((cells) => !cells.at(-1).startsWith('dropped:'))
+  return tableRows(text).map(({ cells }) => cells).filter((cells) => !cells.at(-1).startsWith('dropped:'))
     .map((cells) => cells[0].match(REQUIREMENT_ID)?.[0]).filter(Boolean);
 }
 
@@ -72,6 +80,10 @@ function testProblem(testName, root) {
 }
 
 function rowProblem(row, root) {
+  if (row.cellCount !== COLUMN_COUNT) {
+    const hint = row.cellCount > COLUMN_COUNT ? '; write | inside a cell as \\|' : '';
+    return `${row.cellCount} cells instead of ${COLUMN_COUNT}${hint}`;
+  }
   if (!LEVELS.includes(row.level)) return `unknown level "${row.level}"; known: ${LEVELS.join(', ')}`;
   if (row.result.startsWith(NOT_TESTED)) return row.result === NOT_TESTED ? 'say why it is not tested' : null;
   if (row.level === 'none') return `level none needs the result "${NOT_TESTED} <why>"`;
@@ -90,7 +102,8 @@ function requirementProblems(rows, requirements) {
   return [...missing, ...unknown];
 }
 
-function summaryLines(rows) {
+function summaryLines(allRows) {
+  const rows = allRows.filter((row) => row.cellCount === COLUMN_COUNT);
   const isTested = (row) => !row.result.startsWith(NOT_TESTED);
   const counts = LEVELS.map((level) => [level, rows.filter((row) => row.level === level && isTested(row)).length]);
   const levelText = counts.filter(([, count]) => count > 0).map(([level, count]) => `${level} ${count}`).join(', ');
