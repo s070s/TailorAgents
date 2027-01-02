@@ -817,7 +817,9 @@ function modelNotes(values) {
   if (values.ultracode === 'on') notes.push(`ultracode: every substantive task runs ${SESSION_SWITCHES_ITSELF ? 'as a Workflow' : 'with several helpers at once, skill parallel-helpers'}`);
   if (values.model_fit === 'on') notes.push('model_fit: before each task skill model-fit picks what the other model keys leave open');
   const helpers = HELPER_KEYS.filter((key) => values[key] !== 'auto');
-  if (helpers.length > 0) notes.push(`${helpers.join(', ')}: every call of that helper passes this model and effort`);
+  // outside Claude Code the names are steps of that client's own models, which only the reference says
+  const helperAction = SESSION_SWITCHES_ITSELF ? 'passes this model and effort' : 'follows this step: skill workflow, references/models.md';
+  if (helpers.length > 0) notes.push(`${helpers.join(', ')}: every call of that helper ${helperAction}`);
   return notes.map((note) => ` (${note})`).join('');
 }
 

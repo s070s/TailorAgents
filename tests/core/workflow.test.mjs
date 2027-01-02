@@ -283,6 +283,11 @@ describeEachClient(ALL_CLIENTS, (target) => {
     const models = fs.readFileSync(path.join(target.treeDir, 'skills', 'workflow', 'references', 'models.md'), 'utf8');
     assert.match(models, /## Helpers: `searcher`, `implementer`, `reviewer`/);
     if (!switchesItself) assert.match(models, /\| `haiku` \| the smallest/);
+    // a helper key alone: outside Claude Code the names are steps, so the line sends the agent to the reference
+    assert.equal(run('reset').status, 0);
+    assert.equal(run('set', 'implementer=sonnet/high').status, 0);
+    assert.match(run('line').stdout, switchesItself ? /\(implementer: every call of that helper passes this model and effort\)\n$/
+      : /\(implementer: every call of that helper follows this step: skill workflow, references\/models\.md\)\n$/);
   });
 });
 
