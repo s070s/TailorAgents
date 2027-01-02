@@ -30,8 +30,8 @@ posting's keywords in English, with the original term beside a name (licence, de
 Scratch folder for this run (page pictures, conversion checks): `{{agents:temp}}/tailor-cv/<company>-<yyyyMMdd-HHmm>/`;
 create it. Each time pages are drawn, use a new subfolder (`master`, `converted`, `cv-1`, `cv-2`, …): an old one can
 still hold a page the shorter PDF no longer has.
-A `.pdf` master needs Word to become a `.docx`: once it is there, convert it (step 7) into scratch before the interview;
-no Word → ask in the same message for the master's `.docx`.
+A CV built from a `.pdf` master needs Word: convert the master now (step 7) into scratch, before the interview. Exit 1
+because Word is missing → ask for the master's `.docx`, in the message above.
 `<Company>` in file names is as the posting names it; `<Role>` is the posting's title without a team suffix ("Data
 Analyst - Retail Insights" → "Data Analyst"); drop characters a file name cannot hold.
 
