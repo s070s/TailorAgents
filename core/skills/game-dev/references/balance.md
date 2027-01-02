@@ -9,7 +9,8 @@ Read when checking or tuning combat, economy, progression, loot or difficulty nu
 3. Compare each value with something: target HP, the alternative options, the acquisition rate, the price. A number alone is neither high nor low.
 4. If editor-set or runtime-modified values may differ from the tables, read them from the running game and report the drift.
 5. Run the domain checks below. A missing target, table or doc is reported as "not assessed: <what is missing>", never guessed; zero findings come with what was searched and how many entries were compared.
-6. After a change, rerun the related tests and recompute the changed value and every mode that derives from it.
+6. Report (section 7) with the ranked fixes. Change a value only when the request asked for a change or the owner picked a fix.
+7. After a change, rerun the related tests and recompute the changed value and every mode that derives from it.
 
 ## 2. Formulas
 
