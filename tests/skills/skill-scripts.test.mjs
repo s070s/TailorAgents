@@ -1011,10 +1011,42 @@ describeEachClient(ALL_CLIENTS, target => {
       for (const extra of [['--refresh-live'], []]) {
         const result = compareSites('--paths', '/gone,/stays', ...extra);
         assert.equal(result.status, 1, result.stdout + result.stderr);
-        assert.match(result.stdout, /^FAIL  \/gone@800  NOT LOADED: live=404/m);
-        assert.match(result.stdout, /^1\/2 identical, 1 NOT LOADED/m);
+        assert.match(result.stdout, /^NEW PAGE  \/gone@800 \(not live yet\)$/m);
+        assert.match(result.stdout, /^1\/1 identical, 1 NEW PAGE/m);
       }
     });
+  });
+
+  claudeRenderTest('page-compare: a page only the build has is a NEW PAGE with its own picture, and a live error stays NOT LOADED', async (t) => {
+    // The live site answers while page-compare runs, so it is spawned without blocking this process.
+    const live = http.createServer((request, response) => {
+      const { pathname } = new URL(request.url, 'http://local');
+      const status = pathname === '/broken' ? 500 : pathname === '/new' ? 404 : 200;
+      response.writeHead(status, { 'content-type': 'text/html' });
+      response.end(plainPage(status === 200 ? '<p>Same text</p>' : '<p>Error</p>'));
+    });
+    await new Promise((resolve) => live.listen(0, '127.0.0.1', resolve));
+    const root = makeFolder('new-page-local');
+    for (const name of ['same', 'broken', 'new']) fs.writeFileSync(path.join(root, `${name}.html`), plainPage('<p>Same text</p>'));
+    const local = await startServeStatic(root);
+    try {
+      const shots = path.join(scratchDir, 'new-page-shots');
+      const child = spawn(process.execPath, [path.join(SAFE_DEPLOY_SCRIPTS, 'page-compare.mjs'), '--live', `http://127.0.0.1:${live.address().port}`, '--local', local.base, '--out', path.join(scratchDir, 'new-page-out'), '--widths', '800', '--paths', '/same,/new,/broken', '--shots', shots], { env: { ...process.env, TEMP: scratchDir, TMP: scratchDir }, timeout: RUN_TIMEOUT_MS });
+      let stdout = ''; let stderr = '';
+      child.stdout.on('data', (chunk) => { stdout += chunk; });
+      child.stderr.on('data', (chunk) => { stderr += chunk; });
+      const status = await new Promise((resolve) => child.on('close', resolve));
+      if (noBrowserHere({ stderr })) return t.skip('no playwright-core or Chrome here');
+      assert.equal(status, 1, stdout + stderr);
+      assert.match(stdout, /^NEW PAGE  \/new@800 \(not live yet\)$/m);
+      assert.match(stdout, /^FAIL  \/broken@800  NOT LOADED: live=500/m);
+      assert.match(stdout, /^1\/2 identical, 1 NOT LOADED \(not a pass\), 1 NEW PAGE \(not live yet; not a pass\) /m);
+      assert.deepEqual(fs.readdirSync(shots).map((file) => file.replace(/-[0-9a-f]{8}-800-light/, '')), ['_new-after.png']);
+    } finally {
+      local.stop();
+      live.closeAllConnections();
+      live.close();
+    }
   });
 
   claudeRenderTest('page-compare: a page of the live sitemap that the build no longer lists is named and fails', async (t) => {

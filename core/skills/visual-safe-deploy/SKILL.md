@@ -44,7 +44,7 @@ profile's deploy-method script (e.g. the read-tree upgrade) is missing, stop and
    allowed, iframe, video, canvas and SVG drawings, corner radius, shadows, filters, picture crop, masks, `clip-path`,
    stacking, transforms, letter spacing, list markers, one-time or scroll-tied animations, script motion and long timers.
    When the change may touch one of these, read `references/compare-coverage.md`, look at it yourself and say so.
-   Exit 1 = a difference, `FAIL … NOT LOADED`, `MISSING CSS`, `LIVE CSS`, `ONLY LIVE`, or no pages (sitemap missing or empty).
+   Exit 1 = a difference, `FAIL … NOT LOADED`, `NEW PAGE`, `MISSING CSS`, `LIVE CSS`, `ONLY LIVE`, or no pages (sitemap missing or empty).
    `ONLY LIVE` = pages of the live sitemap that the build's does not list: a removed page is a content change and needs
    the explicit OK like any other (step 6). `live sitemap not read` = dropped pages were not looked for: compare the two
    page lists yourself and say what you found.
@@ -55,7 +55,9 @@ profile's deploy-method script (e.g. the read-tree upgrade) is missing, stop and
    **NOT LOADED is never a pass**, however "basically identical" the rest: rerun the same command once without
    `--refresh-live` (of the live pages only the failed ones load again); still NOT LOADED → stop, find out why (live
    down? local server or build broken?) and tell the Owner: no deploy. `local=404`: the build folder is incomplete or
-   changed during the run; rebuild, rerun. Every other difference is counted on its page's line and written in the
+   changed during the run; rebuild, rerun. `NEW PAGE` (live answers 404, the build's page loads) is no failed load but a
+   content change, allowed only when the page is on the approved list: name it with its `-after.png` (`--shots`; it has
+   no before) in the go question; it is not counted in N/N. Every other difference is counted on its page's line and written in the
    details file the summary line names (how to read each kind: `reference.md` → "Reading differences") and is either the
    intended change or a regression to fix before going further.
 5. **Screenshots for the Owner.** For every changed page `--shots` saved

@@ -21,8 +21,9 @@
 // they are identical (layout work, the check of the live site after a deploy).
 // Pictures and the details file carry the color scheme in their names, so a dark run keeps those of the light run (the details
 // file only without --label).
-// Prints one line per page×width and "N/N identical". Exit 0 only when every page loaded on both sides and is
-// identical; exit 1 on any difference, a page that did not load (status 0 or 4xx/5xx) or whose content could not be read,
+// Prints one line per page×width and "N/N identical". A page the build has and the live site answers with 404 is a NEW PAGE:
+// not counted in N/N, and --shots saves its local picture alone. Exit 0 only when every page loaded on both sides and is
+// identical; exit 1 on any difference, a NEW PAGE, a page that did not load (status 0 or 4xx/5xx) or whose content could not be read,
 // CSS of another host that was not loaded (MISSING CSS names it), CSS the local build links from the live site (LIVE CSS),
 // a page only the live sitemap lists (ONLY LIVE), or an empty page list. A live sitemap that cannot be read is said, and
 // does not change the exit code.
@@ -388,23 +389,28 @@ try {
     for (const [url, type] of before.blocked) blockedFiles.set(url, type);
     for (const [url, type] of after.blocked) (liveSites.includes(siteOf(hostOf(url))) ? liveFiles : blockedFiles).set(url, type);
     const result = compare(path, width, before, after, { layout, imageBytes });
-    if (options.shots && result.loaded && (!result.identical || shotPaths.includes(path))) {
+    const newPage = before.status === 404 && loaded(after.status); // only the build has it: a content change, not a failed load
+    if (newPage) result.newPage = true;
+    if (options.shots && (newPage || (result.loaded && (!result.identical || shotPaths.includes(path))))) {
       const shotBase = join(String(options.shots), `${safeName(path)}-${width}-${scheme}`);
-      await grab(browser, live, path, width, { shotFile: `${shotBase}-before.png` }); // a fresh live grab, not the cached one
+      if (!newPage) await grab(browser, live, path, width, { shotFile: `${shotBase}-before.png` }); // a fresh live grab, not the cached one
       await grab(browser, local, path, width, { liveHost, shotFile: `${shotBase}-after.png` });
     }
     report.push(result);
+    if (newPage) { console.log(`NEW PAGE  ${path}@${width} (not live yet)`); continue; }
     const failed = (side, data) => (loaded(data.status) ? "" : ` ${side}=${data.status || data.error || "no answer"}`);
     const loadNote = result.loaded ? "" : `  NOT LOADED:${failed("live", before)}${failed("local", after)}`;
     const statusNote = result.loaded && result.status !== "same" ? `  HTTP live=${before.status} local=${after.status}` : "";
     const missingNote = after.status === 404 ? " (page missing in the build — is the output folder complete?)" : "";
     console.log(`${result.identical ? "same" : result.loaded ? "DIFF" : "FAIL"}  ${path}@${width}${loadNote}${statusNote}${missingNote}  text=${result.textOnlyLive.length}/${result.textOnlyLocal.length} attr=${result.attrOnlyLive.length}/${result.attrOnlyLocal.length} styles=${result.styleDiffs.length} elements=${result.unmatchedLiveVisible}/${result.unmatchedLocalVisible} layout=${result.layoutDiffs.length} pictures=${result.imageDiffs.length} vars=${result.variableDiffs.length} sets=${Object.keys(result.styleSetDiff).join(",") || "-"}${result.background === "same" ? "" : " background=changed"}`);
   }
-  const identical = report.filter((result) => result.identical).length;
-  const notLoaded = report.filter((result) => !result.loaded).length;
+  const compared = report.filter((result) => !result.newPage);
+  const newPages = report.length - compared.length;
+  const identical = compared.filter((result) => result.identical).length;
+  const notLoaded = compared.filter((result) => !result.loaded).length;
   const detailFile = join(out, `${options.label ?? `compare-${scheme}`}.json`);
   writeFileSync(detailFile, JSON.stringify(report, null, 1));
-  console.log(`${identical}/${report.length} identical${notLoaded ? `, ${notLoaded} NOT LOADED (not a pass)` : ""}${onlyLive.pages.length ? `, ${onlyLive.pages.length} only on the live site (not a pass)` : ""} (${paths.length} pages × ${widths.length} widths, ${scheme}${layout ? "" : ", layout not compared"}${imageBytes ? "" : ", picture bytes not compared"}); details: ${detailFile}`);
+  console.log(`${identical}/${compared.length} identical${notLoaded ? `, ${notLoaded} NOT LOADED (not a pass)` : ""}${newPages ? `, ${newPages} NEW PAGE (not live yet; not a pass)` : ""}${onlyLive.pages.length ? `, ${onlyLive.pages.length} only on the live site (not a pass)` : ""} (${paths.length} pages × ${widths.length} widths, ${scheme}${layout ? "" : ", layout not compared"}${imageBytes ? "" : ", picture bytes not compared"}); details: ${detailFile}`);
   const missingCss = reportBlocked(blockedFiles, allowHosts);
   const liveCss = [...liveFiles.values()].includes("stylesheet");
   if (liveCss) console.log(`LIVE CSS (not a pass): the local build links files of the live site, which it never loads here: ${countByHost(liveFiles)}. Its own CSS was not read. Build it with the local address (or relative links) and compare again`);

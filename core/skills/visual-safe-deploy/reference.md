@@ -38,7 +38,8 @@ One driven by a shorter timer or frame by frame (`requestAnimationFrame`) can st
 change from run to run. Layout only: rerun with `--no-layout` and say so in the report. Text, styles or elements too:
 compare its slides on both pages yourself and name it in the report; the result stays "not identical".
 
-`NOT LOADED` = status 0 or 4xx/5xx on one side; it is never a pass (SKILL.md step 4).
+`NOT LOADED` = status 0 or 4xx/5xx on one side; it is never a pass. The one exception is `NEW PAGE`, a live 404 for a
+page the build loads (SKILL.md step 4).
 
 ## Asking for the go
 Write the question after the run, with the numbers from its summary line: `<N>/<N>` counts checks, one per page and
