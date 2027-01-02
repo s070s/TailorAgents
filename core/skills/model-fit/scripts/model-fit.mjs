@@ -34,7 +34,7 @@ const LOW_EFFORT_KINDS = ['search', 'mechanical'];
 const FIXED_STARTS = { search: 'haiku/low', mechanical: 'haiku/low', docs: 'haiku/medium', design: 'opus/high' };
 const KINDS = ['search', 'mechanical', 'docs', 'implement', 'debug', 'design', ...SAFE_KINDS];
 
-// Each signal with its values and what a left-out one counts as: the harder case, so it never picks too small.
+// Each signal with its values and what a left-out one counts as: size as m, the others as the harder case.
 const SIGNALS = {
   size: { values: ['s', 'm', 'l'], fallback: 'm' },
   spec: { values: ['exact', 'clear', 'open'], fallback: 'open' },
