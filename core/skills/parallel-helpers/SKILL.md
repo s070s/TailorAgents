@@ -10,7 +10,7 @@ builds and git state), with the lead (you) planning, merging and checking.
 
 Use worktree-item-pipeline instead when items arrive in batches over a long program, each needing its own adversarial
 review and merging as soon as approved. Related: audit (audit → batches), usage-pacing-and-stable-stop (budget before
-launching), gated-ship (every push).
+launching), gated-ship (every push). Parts of several specialities, with roles and approvals: orchestrator.
 
 Script paths are in this skill's folder: `node "{{agents:skills-dir}}/parallel-helpers/scripts/worktree.mjs" …`
 (the quoted `$HOME` form works in PowerShell and Git Bash; a quoted `~` is not expanded).
