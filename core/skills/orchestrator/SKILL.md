@@ -31,7 +31,7 @@ You, the main session, are the manager: you talk to the owner, pick the roles, s
    A card longer than a screen prints as an outline: name the part the task needs (`O show <role id> <words of its heading>`). A helper without a shell cannot run `O`: put the card's text into its brief.
 6. **Handle requests**: a helper that needs another field ends with `REQUEST: <helper or role> | <what> | <inputs> | <done when>`. Judge it (in scope, not already done), give it to the right helper as a new part, and hand the result back to the one who asked. Helpers never start each other.
 7. **Approve**: `references/authority.md` says who approves, stops, changes and releases what. No part counts as done by its maker's word: check every criterion's evidence. Rejected → one fix round with the exact findings, then a stronger model or a new brief, then the owner.
-8. **Release** only through the `releaser`, with in its brief: each approval (who, the verdict, the commit or file), the `push` level and the owner's yes where it needs one, and each stop: fixed, or lifted by whom.
+8. **Release** only through the `releaser`, with in its brief: each approval (who, the verdict, the commit or file), the `push` level and the owner's yes where it needs one, each stop: fixed, or lifted by whom, and any server's address and the push review's result. You merge the parts' branches into the job's branch; it does only the landing merge and push (or deploy, publish) that the brief names.
 9. **Report** the result against the criteria, what was not verified, and what only the owner can do.
 
 ## Which skill wins

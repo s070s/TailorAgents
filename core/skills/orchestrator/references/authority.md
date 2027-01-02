@@ -14,7 +14,7 @@
 | reviewer | verdicts | nothing | - | work of any other helper | by "fail" |
 | security-reviewer | security verdicts | nothing | - | the security side only | yes, in its field |
 | legal-reviewer | legal verdicts | nothing | - | the legal side only | yes, in its field |
-| releaser | merges, pushes, deploys, publishes | remote branches, live sites, stores | owner's workflow setting | - | when an approval is missing |
+| releaser | the landing merge and push, deploys, publishes | remote branches, live sites, stores | owner's workflow setting | - | when an approval is missing |
 
 - Nobody approves work they made or changed. A reviewer that wrote a fix is a maker: a fresh one approves.
 - A director, manager or chief card plans and judges within its helper's rights; its title gives it no more.

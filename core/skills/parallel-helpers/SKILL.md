@@ -99,7 +99,7 @@ For each finished helper, in the plan's merge order (none given: producers befor
    conflict: `node "{{agents:config-dir-home}}/scripts/tasks.mjs" build` in that worktree, then add both.
 4. **Push only through gated-ship**, after the full check chain + e2e pass on the merged commit. "Merge and push when
    done" (or the profile's standing go for this repo and branch) is the go to push without asking again, not a waiver of
-   the gate. With neither, ask once.
+   the gate. With neither, ask once. In a job run by skill orchestrator you merge the parts; the push goes to the `releaser`.
 5. Reply to the helper's open questions or record them for the user.
 
 ## 5. Clean up

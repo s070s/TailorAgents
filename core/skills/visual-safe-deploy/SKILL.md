@@ -80,7 +80,7 @@ profile's deploy-method script (e.g. the read-tree upgrade) is missing, stop and
    line word for word** (never "then the full chain above"). Compare-only jobs ("is it identical? don't deploy") stop
    here: report and clean up.
 7. **Deploy** by the profile's method (usually `git merge --no-ff` into the production branch + push, from the lead
-   session, through gated-ship when the repo has a check chain). Push a production branch only with an explicit go for
+   session or the `releaser`, through gated-ship when the repo has a check chain). Push a production branch only with an explicit go for
    this deploy, or a standing go the profile grants for that exact kind. Note the merge and pushed SHAs. Steps 8-11
    always follow a deploy; any plan or answer that includes a deploy names them (wait live, re-compare live, rollback if
    different, baseline), and messages report numbers only from runs already done, never "N/N identical" typed before the
