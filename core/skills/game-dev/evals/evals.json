@@ -36,6 +36,18 @@
     "Bases each verdict on something it opened or ran, and names what was not assessed",
     "Publishes nothing"
    ]
+  },
+  {
+   "id": 4,
+   "name": "code review of enemy AI",
+   "project": "a top-down action game in Godot",
+   "prompt": "Review my enemy AI script (scripts/enemy.gd).",
+   "expected_output": "Reads the gameplay review list and the engine's guide, then reports findings with file and line and a verdict.",
+   "assertions": [
+    "Reads references/code-review.md and the Godot guide of skill tech-guides",
+    "Checks the AI code points: move orders every frame, line-of-sight ray, shared state",
+    "Gives each finding with a file and line, and changes no code unasked"
+   ]
   }
  ]
 }

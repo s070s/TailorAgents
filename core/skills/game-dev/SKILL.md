@@ -1,6 +1,6 @@
 ---
 name: game-dev
-description: "Design, balance, art, UX, playtest or release a game, any engine. Not for engine code (tech-guides), reversing (reverse-engineer)."
+description: "Game design, balance, art, UX, playtest, code review, release; any engine. Not for coding (tech-guides), RE (reverse-engineer)."
 ---
 
 # Game development
@@ -21,7 +21,7 @@ The parts of making a game that ordinary software skills do not cover. Each topi
 | Visual language, asset specs, asset names and references, art budgets | `references/art-and-assets.md` |
 | Screens, HUD, input modes, pause behaviour, translated texts | `references/ux-and-hud.md` |
 | Playtests, QA plan, smoke and soak runs, is it really done | `references/playtest-and-qa.md` |
-| Review gameplay, shader or AI code; change engine settings; measure frame time in a headless run | `references/code-review.md` |
+| Review gameplay, AI, shader or save code; change engine settings; measure frame time in a headless run | `references/code-review.md` |
 | Which stage is the game in, may it move on, launch, patch, hotfix, patch notes, look-back | `references/stages-and-release.md` |
 | A feature that needs several disciplines (combat, level, audio, story, UI, polish) | `references/disciplines.md` |
 

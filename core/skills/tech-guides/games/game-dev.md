@@ -1,6 +1,6 @@
 # Game development
 
-Applies to: engine-neutral rules; engine behaviour checked against Godot 4 stable docs, Unity 6 docs and current MDN pages (web canvas games). Related: [Godot](godot.md), [Unity](unity.md), [performance](../cross-cutting/performance.md), [testing](../cross-cutting/testing.md), [concurrency](../cross-cutting/concurrency.md), [reliability and observability](../cross-cutting/reliability-observability.md), [UX, UI and accessibility](../cross-cutting/ux-ui-accessibility.md), [security](../cross-cutting/security.md)
+Applies to: engine-neutral rules; engine behaviour checked against Godot 4 stable docs, Unity 6 docs and current MDN pages (web canvas games). Related: [Godot](godot.md), [Unity](unity.md), [performance](../cross-cutting/performance.md), [testing](../cross-cutting/testing.md), [concurrency](../cross-cutting/concurrency.md), [reliability and observability](../cross-cutting/reliability-observability.md), [UX, UI and accessibility](../cross-cutting/ux-ui-accessibility.md), [security](../cross-cutting/security.md). Reviewing gameplay, AI, shader or save code: also skill game-dev, `references/code-review.md`.
 
 ## Correctness
 - Drive the loop from the platform's frame callback and measure elapsed time from its timestamp, not from `Date`; `Date` is imprecise and can be changed by the system clock. [MDN Anatomy of a video game][mdn-anatomy-of-a-video-game]
