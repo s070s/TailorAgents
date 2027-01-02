@@ -50,6 +50,13 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(repeating, []);
   });
 
+  test('an open blocker or a check left unrun is never hidden by the order of a verdict', () => {
+    const topic = fileName => fs.readFileSync(path.join(skillFolder, 'references', fileName), 'utf8').replace(/\r\n/g, '\n');
+    const signOff = topic('playtest-and-qa.md').split('\n').find(line => line.startsWith('Sign-off, first match:'));
+    assert.ok(signOff.indexOf('not approved') > 0 && signOff.indexOf('not approved') < signOff.indexOf('not assessed'), signOff);
+    assert.match(topic('stages-and-release.md'), /`\[\?\]`[^\n]*never READY/);
+  });
+
   for (const fileName of topicFiles) {
     test(`${fileName}: has a title and gotchas, names only skills that exist and no client-only tool`, () => {
       const text = fs.readFileSync(path.join(skillFolder, 'references', fileName), 'utf8').replace(/\r\n/g, '\n');

@@ -37,7 +37,7 @@ Resolve the scope (task, system, recent changes) first. No items found → say s
 
 Priority = severity (S1 crash, save or data loss, progression blocker, security; S2 major feature broken; S3 minor; S4 polish) × frequency (F1 always; F2 over 50%; F3 10-50%; F4 rare):
 P0 = any S1, or S2+F1; P1 = S2+F2, S3+F1; P2 = S2+F3, S2+F4, S3+F2; P3 = S3+F3, S4+F1; P4 = the rest.
-Sign-off, first match: anything in scope blocked or unrun → not assessed; any P0 or P1 open → not approved; only P2-P4 → approved with conditions; none → approved.
+Sign-off, first match: any P0 or P1 open → not approved; anything in scope blocked or unrun → not assessed; only P2-P4 → approved with conditions; none → approved.
 
 ## Headless smoke suites
 The pass rule is skill gate-and-ci-verdict (exit code AND no error marker AND within timeout AND tests actually ran). Game specifics:

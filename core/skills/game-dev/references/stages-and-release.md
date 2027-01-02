@@ -60,7 +60,7 @@ Report: target stage, checklist with evidence per line, blockers (each with what
 | Support | Who answers players, known-issues page, crash and feedback route; monitoring if online |
 | Day one | Known-issues list split into "fixed in day-one patch" and "accepted"; patch scope frozen before launch |
 
-End with READY, NOT READY or CONDITIONAL (state the unmet condition), blockers and accepted risks listed apart. A high-likelihood, high-impact risk blocks unless accepted with a reason.
+End with READY, NOT READY or CONDITIONAL (state the unmet condition), blockers and accepted risks listed apart. A high-likelihood, high-impact risk blocks unless accepted with a reason. With an item left `[?]` the verdict is never READY (CONDITIONAL at best), and the item is named.
 
 State rollback: how to revert build or listing, who decides, what triggers it, and whether it was ever exercised. Solo developers keep the sign-offs as one checklist per area.
 
