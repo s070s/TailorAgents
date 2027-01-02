@@ -1,6 +1,6 @@
 # Console platforms: CPU, Ghidra, debugger, where the code sits
 
-Only images dumped from media you own; never download images or BIOS files. Identify the image with `triage.py` (`parts/triage.md`), analyse code with `parts/native.md`. Ghidra ships many processor modules; entries marked community need an extension from its project page, so confirm what is installed before relying on it (`check_tools.py`; Ghidra's import dialog lists loaders). With no loader, import the code as a raw binary with the language and base address below. The emulator's debugger is ground truth for behaviour; record measurements as `measured`.
+Only images dumped from media you own; never download images or BIOS files. Identify the image with `triage.py` (`parts/triage.md`), analyse code with `parts/native.md`. Ghidra ships many processor modules; entries marked community need an extension from its project page, so confirm what is installed before relying on it (`check_tools.py`; Ghidra's import dialog lists loaders). With no loader, import the code as a raw binary with the language and base address below (options: `references/ghidra-headless.md`). The emulator's debugger is ground truth for behaviour; record measurements as `measured`.
 
 | Platform | CPU | Ghidra language / loader | Emulator with debugger | Where the executable sits |
 |---|---|---|---|---|

@@ -1497,6 +1497,19 @@ test('the Ghidra set-up starts with the toolkit item, and a download by hand nam
   assert.match(reference, /GHIDRA_INSTALL_DIR/);
 });
 
+test('the Ghidra reference says how to import a raw image, and the two raw-image routes name it', () => {
+  const read = (...parts) => fs.readFileSync(path.join(RE_DIR, ...parts), 'utf8');
+  const reference = read('references', 'ghidra-headless.md');
+  for (const option of ['-processor <language id>', '-loader BinaryLoader', '-loader-baseAddr', '-loader-fileOffset', '-loader-length']) {
+    assert.ok(reference.includes(option), `ghidra-headless.md lacks ${option}`);
+  }
+  // Ghidra reads the base address as hex without 0x, unlike the file offset and the length
+  assert.match(reference, /-loader-baseAddr 08000000/);
+  assert.doesNotMatch(reference, /-loader-baseAddr 0x/);
+  assert.match(read('parts', 'firmware.md').split('## 4. Raw images')[1].split('## 5.')[0], /`references\/ghidra-headless\.md`/);
+  assert.match(read('references', 'consoles.md').split('| Platform |')[0], /`references\/ghidra-headless\.md`/);
+});
+
 test('both Ghidra export scripts say when the entry point list is cut (R4-SKREB-21)', () => {
   const java = fs.readFileSync(path.join(NATIVE_SCRIPTS, 'DecompileExport.java'), 'utf8');
   const python = fs.readFileSync(path.join(NATIVE_SCRIPTS, 'decompile_export.py'), 'utf8');
