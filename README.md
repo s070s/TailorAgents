@@ -161,7 +161,7 @@ Full step-by-step guide: [docs/MANUAL.md](docs/MANUAL.md) (install, every option
 | `core/policy/shell-policy.json` | List of commands that need your approval first, such as `git push`. The guard asks nothing for a test run that sends nothing (`git push --dry-run` or `-n`, `npm publish --dry-run`); Codex's ask rules still ask for those. OpenCode's ask rules count only while Node.js is missing; its dialog comes from the guard. |
 | `core/scripts/` | Helper scripts that agents run. |
 | `core/project/` | Guide and task template for a project's `.agents/project/` folder. |
-| `core/skills/` | The skills, one folder each, and their index (`SKILLS-INDEX.md`). |
+| `core/skills/` | The skills, one folder each, and `SKILLS-INDEX.md`, which compares some engineering skills (triggers, what each prevents), not all. |
 
 Hooks (`core/hooks/cc/`):
 
@@ -193,7 +193,7 @@ Skills (`core/skills/<name>/SKILL.md`):
 
 | Group | Skills |
 |---|---|
-| Start and plan | `orient`, `find-and-search`, `clarify-form`, `task-decompose`, `estimate-deadline`, `workflow` |
+| Start and plan | `orient`, `find-and-search`, `exact-enumeration`, `clarify-form`, `task-decompose`, `estimate-deadline`, `workflow` |
 | Project set-up | `project-init`, `project-conventions`, `project-requirements`, `project-spec`, `system-design`, `tech-stack-architect`, `project-task-list`, `project-tasks`, `project-docs` |
 | Code and quality | `maintainable-code`, `tdd`, `tech-guides`, `code-health`, `debug-protocol`, `test-suite`, `test-coverage`, `playwright-e2e`, `flake-triage`, `dependency-upgrades`, `audit`, `security-audit`, `wired-one-end-hunter`, `finish-checklist` |
 | Speed | `measure`, `performance-engineering`, `lighthouse` |
@@ -232,9 +232,13 @@ Some skills also have `scripts/`, `references/`, `evals/` (test prompts with the
 | `installer/common.ps1` | Shared install functions. |
 | `installer/apps.ps1` | Finds and installs client programs. |
 | `installer/remove.ps1` | Uninstall functions. |
+| `installer/repos.ps1` | The set-up inside repos for `install.ps1` and `uninstall.ps1` (`-Repo`): the questions, this PC's list of repos, the Git step. |
+| `installer/toml-unset.mjs` | Lists the keys a TOML file sets no value at (the Codex install asks for them). |
 | `tools/render.mjs` | Builds one client's tree. |
 | `tools/generators.mjs` | Creates some text during the build, such as approval rules. |
 | `tools/install-repo.mjs` | Writes, updates, removes and commits the set-up inside a repo (behind `install.ps1 -Repo`); its packs and toolchain steps are in `clients/claude/repo/`. |
+| `tools/repo-git.mjs` | Commits the set-up's own files in a repo, never a file of yours, and never pushes. |
+| `tools/repo-settings.mjs` | Merges the shared files of a repo (`.claude/settings.json`, `.mcp.json`) so its own values win. |
 | `tools/repo-clients.mjs` | Where each client's files go inside a repo; its rules preface is in `clients/<client>/repo/`, the hook launcher in `tools/repo-launcher/`. |
 | `tools/detect-packs.mjs` | Proposes a repo's technology packs from its files. |
 | `tools/run-tests.mjs` | Runs the tests to fit the free memory. |

@@ -73,6 +73,26 @@ test('every skill evals.json has the form and at least three scenarios', () => {
   }
 });
 
+// README is the map of the repo: a new skill, installer file or tool needs its row
+test('the README tables name every skill and every file of installer/ and tools/', () => {
+  const lines = readLines(path.join(REPO_DIR, 'README.md'));
+  const tableAfter = heading => {
+    const start = lines.findIndex(line => line.startsWith(heading));
+    assert.ok(start >= 0, `README has no line "${heading}"`);
+    const first = lines.findIndex((line, index) => index > start && line.startsWith('|'));
+    const end = lines.findIndex((line, index) => index > first && !line.startsWith('|'));
+    return lines.slice(first, end).join('\n');
+  };
+  const tracked = trackedFiles();
+  const namesUnder = folder => [...new Set(tracked.filter(name => name.startsWith(`${folder}/`)).map(name => name.slice(folder.length + 1).split('/')[0]))];
+  const skills = namesUnder('core/skills').filter(name => name !== 'SKILLS-INDEX.md');
+  const skillTable = tableAfter('Skills (`core/skills/');
+  assert.deepEqual(skills.filter(name => !skillTable.includes(`\`${name}\``)), []);
+  const fileTable = tableAfter('### `installer/` and `tools/`');
+  const files = ['installer', 'tools'].flatMap(folder => namesUnder(folder).map(name => `${folder}/${name}`));
+  assert.deepEqual(files.filter(name => !fileTable.includes(name)), []);
+});
+
 // a review of work nobody did through the implementer (a docs change, the main session's own diff) has no table
 test('the reviewer checks an evidence table when its brief holds one, and says when an implementer\'s is missing', () => {
   const reviewer = fs.readFileSync(path.join(REPO_DIR, 'core', 'agents', 'reviewer.md'), 'utf8');
