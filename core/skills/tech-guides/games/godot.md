@@ -49,7 +49,6 @@ Applies to: Godot 4.x, rules checked against the stable (4.x) manual and class r
 - Save to `user://`, which is writable in exported projects; `res://` is read-only at runtime. On HTML5 `user://` is a virtual filesystem in IndexedDB. [Data paths][data-paths]
 - Before loading, check `FileAccess.file_exists()`; check each `JSON.parse()` result against `OK` and skip bad lines; free existing persistent nodes before restoring so objects are not duplicated. [Saving games][saving-games]
 - Seed `RandomNumberGenerator` explicitly for reproducible sequences and save its `state`; the algorithm is an implementation detail. [RandomNumberGenerator](https://docs.godotengine.org/en/stable/classes/class_randomnumbergenerator.html)
-- Change project settings with `ProjectSettings` or the editor dialog, never in `project.godot` while the editor is open. [ProjectSettings][projectsettings]
 
 ## Performance
 - Typed GDScript uses optimized opcodes when types are known at compile time; annotate variables, parameters and returns. [Static typing in GDScript][static-typing-in-gdscript]
@@ -144,7 +143,6 @@ Applies to: Godot 4.x, rules checked against the stable (4.x) manual and class r
 [thread-safe-apis]: https://docs.godotengine.org/en/stable/tutorials/performance/thread_safe_apis.html
 [exporting-projects]: https://docs.godotengine.org/en/stable/tutorials/export/exporting_projects.html
 [refcounted]: https://docs.godotengine.org/en/stable/classes/class_refcounted.html
-[projectsettings]: https://docs.godotengine.org/en/stable/classes/class_projectsettings.html
 [os]: https://docs.godotengine.org/en/stable/classes/class_os.html
 [command-line-tutorial]: https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html
 [renderers]: https://docs.godotengine.org/en/stable/tutorials/rendering/renderers.html
