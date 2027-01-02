@@ -10,9 +10,10 @@ have they done it with results, will they fit, what is the risk, is it easy to s
 rewords, reorders, selects and quantifies facts from the master CV or confirmed by the user in this run. `reference.md`
 (this folder) holds the HR know-how; read it before step 2.
 
-Only a letter, recruiter messages or interview prep asked: steps 0 to 5 and the matching part of step 9, as text; no CV
-is built. The user wants a file: one, in the folder of step 0 (ask for it only then), and step 10 reports that file only.
-No posting: ask for one, or for the kind of job as the yardstick (it then stands in file names for the company).
+Only a letter, recruiter messages or interview prep asked: steps 0 to 5, the matching part of step 9 as text, and the
+clean-up of step 10; no CV is built. The user wants a file: one, in the folder of step 0 (ask for it only then), and
+step 10 reports that file only. No posting: ask for one, or for the kind of job as the yardstick (it then stands in file
+names for the company).
 
 ## 0. Inputs (ask once, in one message, for whatever is missing)
 - The job posting, pasted as text (company, title, description, requirements; "about us" too if there is one). Only a
