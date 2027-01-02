@@ -14,7 +14,7 @@
 // and it is answered when it is struck through, ticked [x], holds an answer in an Answer column (or a Decision column
 // beside a Question, Topic or Title column), or says "Answered <date>: ..." (also decided, resolved, dropped; without a
 // date only where a sentence or cell starts and not in a question). The same ID in
-// two places is one decision; answered in one of them is answered.
+// two places is one decision, answered in one of them is answered; one Q-### over two different questions stays two.
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -52,6 +52,11 @@ const DATED_ANSWER = /\b(?:answered|answer|decided|resolved|dropped)\b\s*\(?\d{4
 const PLAIN_ANSWER = /(?:^|[.!?;]\s|\):\s|[|([]|\s(?:[-\u2013\u2014]|->|\u2192)\s)[\s*_]*(?:answered|answer|decided|resolved|dropped)\b[*_]*\s*:[*_]*\s*\S/gim;
 const SENTENCE_END = /[.!?](?=\s|\||$)|\|/;
 const ID_PREFIX = /^[\s*_]*[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*-\d+\b[\s*_]*:?\s*/;
+const QUESTION_ID = /^Q-\d+$/;
+const SMALL_WORDS = new Set(('a an and are as at be been by can could do does for from how if in into is it its may might must of on or our per shall '
+  + 'should than that the their them then there these they this those to was we were what when where which who whom why will with would you your').split(' '));
+// one Q-### in two places is one question when this share of the shorter one's words is in the other
+const SAME_QUESTION_SHARE = 0.6;
 const LEADING_ID = /^[\s*~`[\]x]*([A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*-\d+)\b/;
 const ID_IN_TEXT = /\b[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*-\d+\b/g;
 
@@ -140,12 +145,25 @@ function isAnswered(text, block) {
   return Boolean(block.cells) && block.cells.some((cell, index) => isAnswerColumn(block, index) && !NO_ANSWER.test(cell.replace(/^[\s*_]+|[\s*_.]+$/g, '')));
 }
 
-// One marked block as { id, text, source, isAnswered }.
+// What the entry asks, without its answer: the words that tell two questions with one ID apart.
+function askedWords(text) {
+  const plain = text.replace(/~~|\[x\]/gi, '').replace(LIST_ITEM, '').replace(ID_PREFIX, '');
+  const words = plain.slice(0, answerAt(plain)).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  return new Set(words.filter(word => !SMALL_WORDS.has(word)).map(word => (word.length > 3 ? word.replace(/s$/, '') : word)));
+}
+
+function isSameQuestion(first, second) {
+  const [fewer, more] = first.size <= second.size ? [first, second] : [second, first];
+  return fewer.size === 0 || [...fewer].filter(word => more.has(word)).length / fewer.size >= SAME_QUESTION_SHARE;
+}
+
+// One marked block as { id, text, asked, source, isAnswered }.
 function decisionFromBlock(block, source) {
   const ledger = LEDGER_MARK.exec(block.text);
   const text = ledger?.[0] ?? (block.cells ? block.cells.filter(Boolean).join(' | ') : block.text.replace(LIST_ITEM, ''));
   const id = ledger?.[1] ?? LEADING_ID.exec(text)?.[1] ?? null;
-  return { id, text: oneLine(text), source: `${source}:${block.line}`, isAnswered: isAnswered(block.text, block) };
+  const asked = block.cells ? block.cells.filter((cell, index) => cell !== '' && !isAnswerColumn(block, index)).join(' | ') : text;
+  return { id, text: oneLine(text), asked: askedWords(asked), source: `${source}:${block.line}`, isAnswered: isAnswered(block.text, block) };
 }
 
 function markdownBelow(folder) {
@@ -177,22 +195,27 @@ function decisionsInFile(repo, filePath) {
 function decisionFromTask(repo, { file, filePath }) {
   const { reason, action_required: action } = file.tracking.human_intervention ?? {};
   const text = [file.task?.title, reason, action].filter(Boolean).join(' | ');
-  return { id: file.task_id, text: oneLine(text), source: shortPath(repo, filePath), isAnswered: false };
+  return { id: file.task_id, text: oneLine(text), asked: askedWords(text), source: shortPath(repo, filePath), isAnswered: false };
 }
 
 // ---------- one list ----------
 
-// Entries with the same ID, or the same words, are one decision; it is answered when one of them is.
+// Entries with the same ID, or the same words, are one decision; it is answered when one of them is. Each document numbers
+// its Q-### by itself, so one such ID over different words is another question and keeps `otherWords`.
 function mergeEntries(entries) {
   const byKey = new Map();
   for (const entry of entries) {
     const key = entry.id ?? entry.text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ');
-    const merged = byKey.get(key) ?? { id: entry.id, text: entry.text, sources: [], isAnswered: false };
+    const sameKey = byKey.get(key) ?? [];
+    byKey.set(key, sameKey);
+    let merged = sameKey.find(({ asked }) => !QUESTION_ID.test(key) || asked.some(words => isSameQuestion(words, entry.asked)));
+    if (!merged) sameKey.push(merged = { id: entry.id, text: entry.text, asked: [], sources: [], isAnswered: false });
+    merged.asked.push(entry.asked);
     merged.sources.push(entry.source);
     merged.isAnswered ||= entry.isAnswered;
-    byKey.set(key, merged);
   }
-  return [...byKey.values()].filter(decision => !decision.isAnswered);
+  return [...byKey.values()].flatMap(sameKey => sameKey.filter(decision => !decision.isAnswered)
+    .map(decision => ({ ...decision, otherWords: sameKey.length > 1 })));
 }
 
 // The open tasks that name one of the IDs in their text.
@@ -219,9 +242,9 @@ function gatherDecisions(options) {
   const documentIds = inDocuments.map(decision => decision.id).filter(Boolean);
   const ownerTasks = openTasks.filter(({ file, words }) => file.tracking.status === 'blocked_owner' && !documentIds.some(id => words.has(id)));
   const inTasks = mergeEntries(ownerTasks.map(entry => decisionFromTask(options.repo, entry)));
-  const decisions = [...inDocuments, ...inTasks].map(({ id, text, sources }) => {
+  const decisions = [...inDocuments, ...inTasks].map(({ id, text, sources, otherWords }) => {
     const named = id === null ? [] : tasksNaming(openTasks, id).filter(taskId => documentIds.includes(id) || taskId === id);
-    return { id, text, sources, waits: withDependents(openTasks, named) };
+    return { id, text, sources, waits: withDependents(openTasks, named), ...(otherWords && { otherWords }) };
   });
   const dependencies = Object.fromEntries(openTasks.map(({ file }) => [file.task_id, file.tracking.depends_on ?? []]));
   return { decisions, dependencies, documents: files.length, tasks: openTasks.length };
@@ -244,12 +267,15 @@ function readEarlier(filePath) {
 // What is answered since the earlier run and which tasks no longer wait for a decision, each with the open tasks it
 // still comes after.
 function changesSince(earlier, current) {
-  const openNames = new Set(current.decisions.map(nameOf));
-  const answered = earlier.decisions.filter(decision => !openNames.has(nameOf(decision)));
+  const isSame = (first, second) => nameOf(first) === nameOf(second)
+    && (!QUESTION_ID.test(first.id ?? '') || isSameQuestion(askedWords(first.text), askedWords(second.text)));
+  const answered = earlier.decisions.filter(decision => !current.decisions.some(open => isSame(decision, open)));
+  // an ID that is still open elsewhere needs the place to say which one is answered
+  const answeredName = decision => (current.decisions.some(open => nameOf(open) === nameOf(decision)) ? `${nameOf(decision)} (${decision.sources[0]})` : nameOf(decision));
   const stillWaiting = new Set(current.decisions.flatMap(decision => decision.waits));
   const unblocked = [...new Set(answered.flatMap(decision => decision.waits))].filter(id => id in current.dependencies && !stillWaiting.has(id));
   return {
-    answered: answered.map(nameOf),
+    answered: answered.map(answeredName),
     unblocked: unblocked.map(id => ({ id, after: current.dependencies[id].filter(dependency => dependency in current.dependencies) })),
   };
 }
@@ -259,7 +285,8 @@ function changesSince(earlier, current) {
 function decisionLines(decision, index) {
   const text = decision.id && !decision.text.startsWith(decision.id) ? `${decision.id} ${decision.text}` : decision.text;
   const waits = decision.waits.length > 0 ? decision.waits.join(', ') : 'nothing marked';
-  return [`${index + 1}. ${text}`, `   source: ${decision.sources.join(', ')}; waits: ${waits}`];
+  const hint = decision.otherWords ? ['   same ID, other words: one question or two?'] : [];
+  return [`${index + 1}. ${text}`, `   source: ${decision.sources.join(', ')}; waits: ${waits}`, ...hint];
 }
 
 function changeLines({ answered, unblocked }) {

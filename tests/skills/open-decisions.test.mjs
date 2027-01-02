@@ -134,6 +134,26 @@ describeEachClient([FULL_RUN_CLIENT], target => {
     assert.deepEqual(byId['P-3'].sources, ['plans/move.ledger.md:3']);
   });
 
+  test('two questions with one Q- number stay two; the same question in two places stays one', () => {
+    const project = projectWith({
+      '.agents/project/REQUIREMENTS.md': '## Open questions\n- Q-001: How long are orders kept?\n',
+      '.agents/project/SPEC.md': '## Open questions\n- Q-001: Which payment provider do we use?\n',
+      '.agents/project/STACK-EVALUATION.md': '## Open questions\n- Q-001: How long are the orders kept for?\n',
+      'docs/DESIGN.md': '## Open questions\n- ~~Q-001: How are orders paid?~~\n',
+    });
+    const decisions = gather(project);
+    assert.deepEqual(decisions.map(item => [item.id, item.sources.length, item.otherWords]), [['Q-001', 2, true], ['Q-001', 1, true]]);
+    assert.match(decisions[1].text, /payment provider/);
+    assert.match(run(project).stdout, /^ {3}same ID, other words: one question or two\?$/m);
+    const earlier = path.join(path.dirname(project.root), 'decisions.json');
+    fs.writeFileSync(earlier, run(project, ['--json']).stdout);
+    const requirements = path.join(project.root, '.agents', 'project', 'REQUIREMENTS.md');
+    fs.appendFileSync(requirements, '  Answered 2026-12-10: two years.\n');
+    const { stdout } = run(project, ['--since', earlier]);
+    assert.match(stdout, /^answered now: Q-001 \(\.agents\/project\/REQUIREMENTS\.md:2\)$/m);
+    assert.match(stdout, /^1 open decisions/m);
+  });
+
   test('a placeholder answer and an answer word inside a question leave it open', () => {
     const rows = [['Q-001', ''], ['Q-002', '-'], ['Q-003', 'TBD'], ['Q-004', 'open'], ['Q-005', 'decided (2026-12-02): yes'], ['Q-006', 'none yet'], ['Q-007', '?']];
     const project = projectWith({
