@@ -194,6 +194,27 @@ describeEachClient(ALL_CLIENTS, target => {
     }
   });
 
+  test('pair_scan.py reads "./" and the --root folder in front of a --tests value, names the test files and warns for a value without a match', { skip: noPython() }, () => {
+    const root = scanTree('scan-tests-forms', { 'pkg/tests/t.ts': 'bus.on("k")\n', 'pkg/main.ts': 'bus.emit("k")\n' });
+    const scan = (...extra) => runPython(PAIR_SCAN, ['--root', root, '--preset', 'js-events', ...extra]);
+    for (const value of ['./tests', './pkg/tests/', path.join(root, 'pkg', 'tests'), './pkg/tests/*.ts', path.join(root, 'pkg', 'tests', '*.ts')]) {
+      const result = scan('--tests', value);
+      assert.match(result.out, /TEST-ONLY-CONSUMER\s+k /, `${value}: ${result.out}`);
+      assert.match(result.out, /\(2 files scanned\); 1 test file$/m, value);
+      assert.equal(result.err, '', value);
+    }
+    const typo = scan('--tests', 'tets', '--tests', 'tests');
+    assert.match(typo.out, /TEST-ONLY-CONSUMER\s+k /, typo.out);
+    assert.equal(typo.err.trim(), 'pair_scan.py: warning: --tests tets matches no scanned file');
+    const nothing = scan('--tests', 'tets', '--json');
+    assert.equal(nothing.code, 0, nothing.err);
+    assert.deepEqual(JSON.parse(nothing.out), []);
+    assert.match(nothing.err, /--tests tets matches no scanned file/);
+    assert.match(scan('--tests', 'tets').out, /; 0 test files$/m);
+    const defaults = runPython(PAIR_SCAN, ['--root', scanTree('scan-no-tests', { 'a.ts': 'bus.emit("k"); bus.on("k")\n' }), '--preset', 'js-events']);
+    assert.equal(defaults.err, '');
+  });
+
   test('pair_scan.py reports the right line for matches late in a file', { skip: noPython() }, () => {
     const root = scanTree('scan-lines', { 'a.ts': `${'// filler\n'.repeat(41)}bus.emit("late")\r\nbus.emit("later")\n` });
     const result = runPython(PAIR_SCAN, ['--root', root, '--preset', 'js-events']);

@@ -9,6 +9,8 @@ Each REGEX's first non-empty capture group is the channel key. Several --produce
 Globs: "**/" means any number of folders (also none), "*" stays inside one folder; a glob with a "/" must match the whole
 relative path, a glob without one matches the file name anywhere; "\" counts as "/". --tests: a value without glob
 characters is a folder name matched at any depth ("tests" and "tests/" both mean pkg/tests/x.ts too) or one exact file path.
+A leading "./" and the --root folder in front of a --tests value are dropped. A --tests value that matches no scanned file
+gets one warning line on stderr, and the summary names the number of test files.
 --skip-dir adds a folder name to the skipped ones (SKIP_DIRS below); --include-dir scans one of them after all (addons: Godot plugins).
 Binary files (images, audio, archives, fonts) are never read.
 A hit inside a --tests path counts separately: a key whose only consumer (or producer) is a test is reported as
@@ -27,6 +29,7 @@ import bisect
 import functools
 import json
 import os
+import posixpath
 import re
 import sys
 
@@ -114,6 +117,20 @@ def walk(root, globs, skip_dirs):
                 yield rel
 
 
+def tests_value(value, root):
+    """A --tests value as the scanned paths are written: relative to root, without "./" and doubled slashes."""
+    value = posixpath.normpath(value.replace("\\", "/"))
+    base = os.path.abspath(root).replace("\\", "/").rstrip("/") + "/"
+    return value[len(base):] if fold_name(value).startswith(fold_name(base)) else value
+
+
+def matches_tests(rel, value):
+    if any(c in value for c in GLOB_CHARS):
+        return glob_match(rel, value)
+    folder = fold_name(value.strip("/"))
+    return fold_name(rel) == folder or ("/" + folder + "/") in ("/" + fold_name(rel))
+
+
 def keys_of(match):
     for g in match.groups():
         if g:
@@ -158,18 +175,7 @@ def main():
                 stop(f"bad --{k} regex {x!r}: {error}")
     if not pats["produce"] or not pats["consume"]:
         sys.exit("need --preset or both --produce and --consume")
-    tests = [t.replace("\\", "/") for t in a.tests] or ["tests", "test", "**/*.test.*", "**/*.spec.*", "**/__tests__/**"]
-
-    def is_test(rel):
-        for t in tests:
-            if any(c in t for c in GLOB_CHARS):
-                if glob_match(rel, t):
-                    return True
-                continue
-            folder = fold_name(t.strip("/"))
-            if fold_name(rel) == folder or ("/" + folder + "/") in ("/" + fold_name(rel)):
-                return True
-        return False
+    tests = [tests_value(t, a.root) for t in a.tests] or ["tests", "test", "**/*.test.*", "**/*.spec.*", "**/__tests__/**"]
 
     # A scan of nothing must never read as a clean one.
     if not os.path.isdir(a.root):
@@ -177,7 +183,8 @@ def main():
     if a.allow is not None and not os.path.isfile(a.allow):
         stop(f"--allow {a.allow} is not a file")
 
-    scanned = 0
+    scanned = test_files = 0
+    matched_values = set()
     hits = {}  # key -> role -> {"real": [...], "test": [...]}
     for rel in walk(a.root, src, skip_dirs):
         try:
@@ -185,7 +192,10 @@ def main():
         except OSError:
             continue
         scanned += 1
-        side = "test" if is_test(rel) else "real"
+        matched = [value for value in tests if matches_tests(rel, value)]
+        matched_values.update(matched)
+        test_files += 1 if matched else 0
+        side = "test" if matched else "real"
         line_starts = [0] + [m.end() for m in re.finditer("\n", text)]  # one pass per file; bisect gives each match's line
         for role, rx_list in pats.items():
             for rx in rx_list:
@@ -201,6 +211,11 @@ def main():
 
     if not scanned:
         stop(f"no file under {a.root} matches {', '.join(src)} (skipped folders: {', '.join(sorted(skip_dirs))})")
+
+    # a value with a typo would count the test code as real code without a word
+    for given, value in zip(a.tests, tests):
+        if value not in matched_values:
+            print(f"pair_scan.py: warning: --tests {given} matches no scanned file", file=sys.stderr)
 
     allow = set()
     if a.allow:
@@ -237,7 +252,8 @@ def main():
         for r in rows:
             counts[r["kind"]] = counts.get(r["kind"], 0) + 1
         found = ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "nothing one-ended found"
-        print(f"summary: {found} ({scanned} file{'' if scanned == 1 else 's'} scanned)")
+        print(f"summary: {found} ({scanned} file{'' if scanned == 1 else 's'} scanned); "
+              f"{test_files} test file{'' if test_files == 1 else 's'}")
     if a.gate and any(r["kind"] != "ALLOWED" for r in rows):
         sys.exit(1)
 
