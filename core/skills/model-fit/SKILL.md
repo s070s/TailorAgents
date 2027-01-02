@@ -16,7 +16,7 @@ Script: `node "{{agents:skills-dir}}/model-fit/scripts/model-fit.mjs" <pick|next
 
 ## Steps
 1. **Write down what correct means**: each acceptance criterion with the command, test or observation that shows it. Unclear criteria are a question to the user, not a reason for a bigger model.
-2. **Pick**: `pick --kind <kind> --size <s|m|l> --spec <exact|clear|open> --check <auto|manual> --risk <low|high>`, plus `--parts <n> --exhaustive` when the task has many independent parts that must all be covered. A signal left out counts as the harder case.
+2. **Pick**: `pick --kind <kind> --size <s|m|l> --spec <exact|clear|open> --check <auto|manual> --risk <low|high>`, plus `--parts <n> --exhaustive` when the task has many independent parts that must all be covered. A left-out size counts as `m`, spec as `open`, check as `manual`; give `--risk` always (only design, review, security and release may leave it out, as `high`).
 
    | Signal | Values |
    |---|---|

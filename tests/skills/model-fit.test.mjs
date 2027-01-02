@@ -26,7 +26,7 @@ describeEachClient(ALL_CLIENTS, (target) => {
       body({ run, ok, pick, recordFile: path.join(configDir, 'model-fit.json') });
     };
   }
-  const SMALL = ['--kind', 'implement', '--size', 's', '--spec', 'clear', '--check', 'auto'];
+  const SMALL = ['--kind', 'implement', '--size', 's', '--spec', 'clear', '--check', 'auto', '--risk', 'low'];
 
   test('without --config-dir the record lies in the config dir the skill is installed for', () => {
     const home = fs.mkdtempSync(path.join(SCRATCH_BASE, 'fit-home-'));
@@ -48,22 +48,39 @@ describeEachClient(ALL_CLIENTS, (target) => {
   });
 
   test('pick: the start pair follows kind, size, spec, check and risk', withRecord(({ pick }) => {
-    assert.equal(pick('--kind', 'search'), 'haiku/low');
-    assert.equal(pick('--kind', 'mechanical'), 'haiku/low');
-    assert.equal(pick('--kind', 'docs'), 'haiku/medium');
+    assert.equal(pick('--kind', 'search', '--risk', 'low'), 'haiku/low');
+    assert.equal(pick('--kind', 'mechanical', '--risk', 'low'), 'haiku/low');
+    assert.equal(pick('--kind', 'docs', '--risk', 'low'), 'haiku/medium');
     assert.equal(pick(...SMALL), 'haiku/medium');
-    assert.equal(pick('--kind', 'implement', '--size', 's', '--spec', 'clear', '--check', 'manual'), 'haiku/high');
-    assert.equal(pick('--kind', 'implement', '--size', 'm', '--spec', 'clear', '--check', 'auto'), 'sonnet/medium');
-    assert.equal(pick('--kind', 'implement', '--size', 'l', '--spec', 'clear', '--check', 'auto'), 'sonnet/high');
-    assert.equal(pick('--kind', 'implement', '--size', 's', '--spec', 'open', '--check', 'auto'), 'opus/medium');
-    assert.equal(pick('--kind', 'debug', '--check', 'auto'), 'sonnet/high');
+    assert.equal(pick('--kind', 'implement', '--size', 's', '--spec', 'clear', '--check', 'manual', '--risk', 'low'), 'haiku/high');
+    assert.equal(pick('--kind', 'implement', '--size', 'm', '--spec', 'clear', '--check', 'auto', '--risk', 'low'), 'sonnet/medium');
+    assert.equal(pick('--kind', 'implement', '--size', 'l', '--spec', 'clear', '--check', 'auto', '--risk', 'low'), 'sonnet/high');
+    assert.equal(pick('--kind', 'implement', '--size', 's', '--spec', 'open', '--check', 'auto', '--risk', 'low'), 'opus/medium');
+    assert.equal(pick('--kind', 'debug', '--check', 'auto', '--risk', 'low'), 'sonnet/high');
     assert.equal(pick('--kind', 'design'), 'opus/high');
     for (const kind of ['review', 'security', 'release']) assert.equal(pick('--kind', kind), 'opus/high', kind);
     assert.equal(pick(...SMALL, '--risk', 'high'), 'opus/high');
   }));
 
   test('pick: signals left out count as the harder case', withRecord(({ pick }) => {
-    assert.equal(pick('--kind', 'implement'), pick('--kind', 'implement', '--size', 'm', '--spec', 'open', '--check', 'manual'));
+    assert.equal(pick('--kind', 'implement', '--risk', 'low'), pick('--kind', 'implement', '--size', 'm', '--spec', 'open', '--check', 'manual', '--risk', 'low'));
+    assert.equal(pick('--kind', 'design'), pick('--kind', 'design', '--risk', 'high'));
+  }));
+
+  test('pick and record: --risk is asked for where it changes the floor, never taken as low', withRecord(({ run, ok }) => {
+    for (const kind of ['search', 'mechanical', 'docs', 'implement', 'debug']) {
+      for (const args of [['pick', '--kind', kind], ['record', '--kind', kind, '--pair', 'haiku/medium', '--outcome', 'first']]) {
+        const result = run(...args);
+        assert.equal(result.status, 2, args.join(' '));
+        assert.match(result.stderr, /--risk must be low\|high/, args.join(' '));
+      }
+    }
+    for (const kind of ['review', 'security', 'release', 'design']) ok('pick', '--kind', kind);
+  }));
+
+  test('record: a design whose risk was left out never falls below opus/high', withRecord(({ ok, pick }) => {
+    for (let index = 0; index < 3; index += 1) ok('record', '--kind', 'design', '--pair', 'opus/high', '--outcome', 'first');
+    assert.equal(pick('--kind', 'design'), 'opus/high');
   }));
 
   test('pick: ultracode only for many independent parts that must all be covered', withRecord(({ ok }) => {
@@ -97,13 +114,13 @@ describeEachClient(ALL_CLIENTS, (target) => {
     record('failed');
     assert.equal(pick(...SMALL), 'haiku/high');
     // another kind of task keeps its own record
-    assert.equal(pick('--kind', 'docs'), 'haiku/medium');
+    assert.equal(pick('--kind', 'docs', '--risk', 'low'), 'haiku/medium');
     for (let index = 0; index < 4; index += 1) record('first');
     assert.equal(pick(...SMALL), 'haiku/medium');
   }));
 
   test('record: three clean first tries in a row try one rung lower, unless that rung failed or a floor holds', withRecord(({ ok, pick }) => {
-    const MEDIUM = ['--kind', 'implement', '--size', 'm', '--spec', 'clear', '--check', 'auto'];
+    const MEDIUM = ['--kind', 'implement', '--size', 'm', '--spec', 'clear', '--check', 'auto', '--risk', 'low'];
     const record = (signals, pair, outcome) => ok('record', ...signals, '--pair', pair, '--outcome', outcome);
     for (let index = 0; index < 3; index += 1) record(MEDIUM, 'sonnet/medium', 'first');
     assert.equal(pick(...MEDIUM), 'haiku/high');
@@ -142,9 +159,9 @@ describeEachClient(ALL_CLIENTS, (target) => {
   }));
 
   test('bad input exits 2 and names what is allowed', withRecord(({ run, recordFile }) => {
-    const bad = [[], ['guess'], ['pick'], ['pick', '--kind', 'magic'], ['pick', '--kind', 'docs', '--size', 'xl'], ['pick', '--kind', 'docs', '--parts', '0'],
+    const bad = [[], ['guess'], ['pick'], ['pick', '--kind', 'magic'], ['pick', '--kind', 'docs', '--size', 'xl'], ['pick', '--kind', 'docs', '--risk', 'low', '--parts', '0'],
       ['pick', '--kind', 'docs', '--colour', 'red'], ['next'], ['next', '--from', 'gpt/high'], ['next', '--from', 'opus/high', '--failed-pairs', 'x'],
-      ['record', '--kind', 'docs', '--pair', 'opus/high'], ['record', '--kind', 'docs', '--pair', 'opus', '--outcome', 'first'], ['pick', '--kind']];
+      ['record', '--kind', 'docs', '--risk', 'low', '--pair', 'opus/high'], ['record', '--kind', 'docs', '--risk', 'low', '--pair', 'opus', '--outcome', 'first'], ['pick', '--kind']];
     for (const args of bad) assert.equal(run(...args).status, 2, args.join(' '));
     assert.match(run('pick', '--kind', 'magic').stderr, /search\|mechanical\|docs\|implement\|debug\|design\|review\|security\|release/);
     assert.equal(fs.existsSync(recordFile), false);

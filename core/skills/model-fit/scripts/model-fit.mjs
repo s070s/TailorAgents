@@ -1,6 +1,6 @@
 // Picks the smallest model and effort that should do a task, and the next pair after one fell short. Usage:
-//   node model-fit.mjs pick --kind <kind> [--size s|m|l] [--spec exact|clear|open] [--check auto|manual] [--risk low|high]
-//                           [--parts <n>] [--exhaustive]
+//   node model-fit.mjs pick --kind <kind> --risk low|high [--size s|m|l] [--spec exact|clear|open] [--check auto|manual]
+//                           [--parts <n>] [--exhaustive]        (design, review, security and release may leave --risk out)
 //   node model-fit.mjs next --from <model>/<effort> [--failed-pairs <n>]
 //   node model-fit.mjs record --kind <kind> [same signals as pick] --pair <model>/<effort> --outcome first|fixed|failed
 //   node model-fit.mjs stats
@@ -33,13 +33,15 @@ const LOW_EFFORT_KINDS = ['search', 'mechanical'];
 const FIXED_STARTS = { search: 'haiku/low', mechanical: 'haiku/low', docs: 'haiku/medium', design: 'opus/high' };
 const KINDS = ['search', 'mechanical', 'docs', 'implement', 'debug', 'design', ...SAFE_KINDS];
 
-// Each signal with its values; the default is the harder case, so a forgotten signal never picks too small.
+// Each signal with its values and what a left-out one counts as: the harder case, so it never picks too small.
 const SIGNALS = {
   size: { values: ['s', 'm', 'l'], fallback: 'm' },
   spec: { values: ['exact', 'clear', 'open'], fallback: 'open' },
   check: { values: ['auto', 'manual'], fallback: 'manual' },
-  risk: { values: ['low', 'high'], fallback: 'low' },
+  risk: { values: ['low', 'high'], fallback: 'high' },
 };
+// Only these start at opus/high whatever the risk, so only they may leave it out; elsewhere nobody guesses it.
+const RISK_OPTIONAL_KINDS = [...SAFE_KINDS, 'design'];
 const OUTCOMES = ['first', 'fixed', 'failed'];
 
 const WORKFLOW_SCRIPT = path.join('scripts', 'workflow.mjs');
@@ -101,6 +103,9 @@ function requirePair(name, value) {
 
 function readSignals(options) {
   const task = { kind: requireOneOf('kind', options.kind, KINDS) };
+  if (options.risk === undefined && !RISK_OPTIONAL_KINDS.includes(task.kind)) {
+    throw new UsageError(`--risk must be low|high (only ${RISK_OPTIONAL_KINDS.join(', ')} may leave it out)`);
+  }
   for (const [name, { values, fallback }] of Object.entries(SIGNALS)) task[name] = requireOneOf(name, options[name] ?? fallback, values);
   return task;
 }
@@ -164,7 +169,7 @@ function startFromSignals(task) {
   if (SAFE_KINDS.includes(task.kind)) return { rung: rungOf(SAFE_PAIR), reason: `${task.kind} never runs below ${SAFE_PAIR}` };
   if (task.kind in FIXED_STARTS) {
     const rung = Math.max(rungOf(FIXED_STARTS[task.kind]), rungOf(floorPair(task)));
-    return { rung, reason: task.risk === 'high' ? 'high risk' : `start for ${task.kind}` };
+    return { rung, reason: rung > rungOf(FIXED_STARTS[task.kind]) ? 'high risk' : `start for ${task.kind}` };
   }
   let rung = rungOf(task.kind === 'debug' ? 'sonnet/high' : implementStart(task));
   const reasons = [`${task.kind}, size ${task.size}, spec ${task.spec}`];
