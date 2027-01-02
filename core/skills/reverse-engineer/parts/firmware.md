@@ -3,7 +3,7 @@
 Scope, guardrails and evidence rules: `SKILL.md`. Work on a copy in `<temp>/re/<target>/`; never write into the repo.
 
 ## 1. Identify
-`triage.py <image>` (`parts/triage.md`) reads the magic number at the start of the file; of an image it does not know, and of a firmware image, it also prints each part it finds inside with its offset (first 64 MiB): U-Boot uImage (`27 05 19 56`), FDT/device tree (`d0 0d fe ed`), UBI (`UBI#`), SquashFS (`hsqs`, `sqsh`), JFFS2 (`85 19`), plus gzip, LZMA, XZ, cpio, ZIP. Note each hit with its offset (`measured`); no hit is no proof (a changed magic, an encrypted payload). A container header (uImage, FIT) gives architecture, OS, compression, load address and entry point: read them with a tool (`rizin -q -c "iI" <file>`, ImHex), never by hand.
+`triage.py <image>` (`parts/triage.md`) reads the magic number at the start of the file; of an image it does not know, and of a firmware image, it also prints each part it finds inside with its offset (first 64 MiB): U-Boot uImage (`27 05 19 56`), FDT/device tree (`d0 0d fe ed`), UBI (`UBI#`), SquashFS (`hsqs`, `sqsh`), JFFS2 (`85 19`), plus gzip, LZMA, XZ, cpio, ZIP. Note each hit with its offset (`measured`); no hit is no proof (a changed magic, an encrypted payload). A container header (uImage, FIT) gives architecture, OS, compression, load address and entry point: read them with a tool (`wsl dumpimage -l <file>`, package u-boot-tools; without WSL a short struct script), never by hand.
 
 ## 2. Extract
 1. binwalk (v3): `binwalk -e -C "<temp>/re/<target>/extract" <image>`. It has no Windows build: run it under WSL (`wsl binwalk ...`, image at `/mnt/c/...`).
