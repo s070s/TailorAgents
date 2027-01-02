@@ -29,6 +29,12 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual(names.filter(name => !skillExists(name)), []);
   });
 
+  test('no topic file keeps engine rules under an engine heading: they are in the engine guides of tech-guides', () => {
+    const engineHeadings = topicFiles.flatMap(fileName => fs.readFileSync(path.join(skillFolder, 'references', fileName), 'utf8')
+      .split(/\r?\n/).filter(line => /^#+ .*\b(Godot|Unity|Unreal)\b/.test(line)).map(line => `${fileName}: ${line}`));
+    assert.deepEqual(engineHeadings, []);
+  });
+
   for (const fileName of topicFiles) {
     test(`${fileName}: has a title and gotchas, names only skills that exist and no client-only tool`, () => {
       const text = fs.readFileSync(path.join(skillFolder, 'references', fileName), 'utf8').replace(/\r\n/g, '\n');

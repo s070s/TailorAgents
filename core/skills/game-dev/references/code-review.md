@@ -1,7 +1,7 @@
 # Gameplay code review
 Read when reviewing gameplay, AI, shader or save code, changing engine settings, or measuring game performance.
 
-Engine rules on delta time, fixed step, input, saves and pooling are in skill tech-guides (games/game-dev.md and the engine file): apply them, then the checks below.
+Engine rules and engine traps (delta time, fixed step, input, saves, pooling, freed objects, renderer limits, headless runs) are in skill tech-guides (games/game-dev.md and the engine file): open them, apply them, then the checks below.
 
 ## Review order
 1. Read the changed files in full, the project's conventions, decisions log and known-traps list. A missing input is `not assessed: <what>`, never a clean pass; zero findings come with what was searched.
@@ -55,25 +55,12 @@ Loss or corruption of player progress is High at least.
 
 ## Measuring performance of headless runs
 Method: skill performance-engineering. Game traps:
-- A headless or unfocused run may sleep between frames; you measure the sleep. Disable the pacing.
+- A headless or unfocused run may sleep between frames; you measure the sleep. Disable the pacing (setting: the engine guide).
 - Engine time monitors can be wrong in script-driven runs (seen larger than the whole frame): trust wall time.
 - A paused or modal screen spins an uncapped loop: you measure the probe, not the game.
 - Headless gives CPU cost only; GPU numbers need a windowed run.
 - Report average, median, p95, max and spikes (over 2× the median), node and memory change, against a recorded baseline on the same machine.
 - Attribute before fixing: switch off just the suspected system mid-run and see the frame time move.
-
-## Godot
-- A lambda that captured a freed object logs "Lambda capture ... was freed" and receives `null`; a check inside the body cannot prevent the error. Connect a method of that object, or capture `weakref()`.
-- `RefCounted` has no cycle collector: a helper holding its `RefCounted` owner leaks both. A headless run with `--verbose` lists leaked instances at exit.
-- Autoload names do not resolve in scripts compiled by a `-s` run: use `get_node_or_null("/root/Name")` there, and keep gameplay class names out of autoload scripts that would close a cycle.
-- `set_process(false)` before the node is ready does not stick: entering ready re-enables it for scripts that override the callback.
-- `set_meta()` rejects names that are not identifiers (a dot, for one): only an error line, nothing stored.
-- Hand-written `Transform3D(...)` in a scene file lists the basis by rows: check the loaded transform, not the text.
-- Change project settings with `ProjectSettings` or the editor dialog, never in `project.godot` while the editor is open.
-- Headless frames sleep `OS.low_processor_usage_mode_sleep_usec` (default 6900): set it to 0 when measuring.
-- Headless uses a dummy renderer: it proves nothing about a shader; run windowed and read the log for shader errors.
-- Compatibility renderer: no compute shaders or compositor effects, and several Forward+ environment effects are missing; screen effects use a shader reading `hint_screen_texture`. Check the renderer feature table of the pinned version.
-- A `CPUParticles3D` with no mesh draws nothing.
 
 ## Report shape
 Scope and files read; findings by severity (file:line, evidence, verified or unverified claim); decisions: compliant / drift / violation / none recorded / not assessed; required changes; suggestions; verdict: not assessed / approved / approved with suggestions / changes required.

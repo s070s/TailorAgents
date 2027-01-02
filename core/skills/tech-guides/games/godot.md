@@ -8,6 +8,7 @@ Applies to: Godot 4.x, rules checked against the stable (4.x) manual and class r
 - Multiply speed values by `delta`; `move_and_slide()` already applies the timestep, so do not multiply `velocity` by `delta` for it, but still multiply accelerations such as gravity. [Physics introduction][physics-introduction]
 - Order on entering the tree: parent `_enter_tree()`, children `_enter_tree()`, children `_ready()`, then parent `_ready()`; a child is ready before its parent. [Node][node]
 - `_ready()` is called once per node; removing and re-adding a node does not call it again unless you call `request_ready()`. [Node][node]
+- `set_process(false)` before the node is ready does not stick: a script that overrides `_process()` gets processing enabled again before `_ready()`. [Node][node]
 - Member initialization order is: type default, initializers top to bottom, `_init()`, exported values (scenes and resources), `@onready` variables, then `_ready()`. [GDScript reference][gdscript-reference]
 - Use `_init()` only for setup that does not need the SceneTree; use `_ready()` for work that needs children or the tree. [Godot notifications][godot-notifications]
 - Do not combine `@onready` with `@export` on one variable; the `@onready` value overrides the exported one (`ONREADY_WITH_EXPORT` is an error by default). [GDScript reference][gdscript-reference]
@@ -23,6 +24,9 @@ Applies to: Godot 4.x, rules checked against the stable (4.x) manual and class r
 - `CONNECT_ONE_SHOT` disconnects after the first emission; `CONNECT_DEFERRED` runs the callable at idle time instead of immediately. [Object][object]
 - If the connected Callable's object is freed, the connection is lost; you do not need to disconnect before freeing it. [Object][object]
 - A lambda copies captured locals once at creation; later changes to the outer variable are not seen, and assigning to it inside the lambda only shadows it. Arrays, dictionaries and objects are shared by reference. [GDScript reference][gdscript-reference]
+- A lambda that captured a freed object logs "Lambda capture ... was freed" and receives `null`; a check inside the body cannot prevent the error. Connect a method of that object, or capture `weakref()`. [GDScript lambda source (4.5)][gdscript-lambda-source]
+- `RefCounted` has no cycle collector: a helper holding its `RefCounted` owner leaks both; make one of the two references weak. A headless run with `--verbose` lists leaked instances at exit. [RefCounted][refcounted], [exit leak list source (4.5)][object-source]
+- `set_meta()` rejects names that are not identifiers (a dot, for one): only an error line, nothing stored. [Object][object]
 - `await` turns the function into a coroutine; callers that need its result must `await` it too. Awaiting a non-signal, non-coroutine returns immediately. [GDScript reference][gdscript-reference]
 - Signals up, calls down: a child emits signals; the parent calls methods on the child or injects references. A child should not reach into parents or siblings with `get_node`. [Scene organization][scene-organization]
 - Use an autoload only for systems that track their own data, need global access and can run in isolation; autoloads load top to bottom in the listed order and sit before the current scene under root. [Scene organization][scene-organization], [Singletons (autoload)][singletons-autoload]
@@ -45,6 +49,7 @@ Applies to: Godot 4.x, rules checked against the stable (4.x) manual and class r
 - Save to `user://`, which is writable in exported projects; `res://` is read-only at runtime. On HTML5 `user://` is a virtual filesystem in IndexedDB. [Data paths][data-paths]
 - Before loading, check `FileAccess.file_exists()`; check each `JSON.parse()` result against `OK` and skip bad lines; free existing persistent nodes before restoring so objects are not duplicated. [Saving games][saving-games]
 - Seed `RandomNumberGenerator` explicitly for reproducible sequences and save its `state`; the algorithm is an implementation detail. [RandomNumberGenerator](https://docs.godotengine.org/en/stable/classes/class_randomnumbergenerator.html)
+- Change project settings with `ProjectSettings` or the editor dialog, never in `project.godot` while the editor is open. [ProjectSettings][projectsettings]
 
 ## Performance
 - Typed GDScript uses optimized opcodes when types are known at compile time; annotate variables, parameters and returns. [Static typing in GDScript][static-typing-in-gdscript]
@@ -103,6 +108,10 @@ Applies to: Godot 4.x, rules checked against the stable (4.x) manual and class r
 - Functional: `set_deferred()` keeps the old value until the end of the frame. [Object][object]
 - Functional: `duplicate()` fails for custom resources whose `_init()` has required parameters. [Resource][resource]
 - Functional: a failed cast to a built-in type raises an error, while `as` to an object type yields `null`. [Static typing in GDScript][static-typing-in-gdscript]
+- Functional: autoload names do not resolve in scripts compiled by a `-s` run: use `get_node_or_null("/root/Name")` there, and keep gameplay class names out of autoload scripts that would close a cycle. [engine start source (4.5)][main-source]
+- Functional: hand-written `Transform3D(...)` in a scene file lists the basis by rows: check the loaded transform, not the text. [scene value parser source (4.5)][variant-parser-source]
+- Functional: the Compatibility renderer has no compute shaders or compositor effects, and several Forward+ environment effects are missing; screen effects use a shader reading `hint_screen_texture`. Check the renderer feature table of the pinned version. [Renderers][renderers], [Screen-reading shaders][screen-reading-shaders]
+- Functional: a `CPUParticles3D` with no mesh draws nothing. [CPUParticles3D source (4.5)][cpuparticles-source]
 - Non-functional: only one thread should build or load a scene chunk, and no thread may modify one resource while others use it; resizing arrays or dictionaries across threads needs a mutex. [Thread-safe APIs][thread-safe-apis]
 - Non-functional: `AStar2D`, `AStar3D` and `AStarGrid2D` are not thread-safe; give each thread its own object. [Thread-safe APIs][thread-safe-apis]
 - Non-functional: exports need export templates installed; files starting with a period are never exported. [Exporting projects][exporting-projects]
@@ -114,6 +123,8 @@ Applies to: Godot 4.x, rules checked against the stable (4.x) manual and class r
 - Debugger: breakpoints, Remote scene view, Visible Collision Shapes in the running game. [Overview of debugging tools](https://docs.godotengine.org/en/stable/tutorials/scripting/debug/overview_of_debugging_tools.html)
 - Profiler: Start in the Profiler tab, pause on a spike, compare Self time. [The profiler][the-profiler]
 - Export: run `--export-release` / `--export-debug` from the command line with a preset name and test the exported build, not only the editor run. [Exporting projects][exporting-projects]
+- Headless frames sleep `OS.low_processor_usage_mode_sleep_usec` (default 6900): set it to 0 when measuring. [OS][os], [frame delay source (4.5)][os-source]
+- Headless uses a dummy renderer: it proves nothing about a shader; run windowed and read the log for shader errors. [Command line tutorial][command-line-tutorial]
 
 [using-characterbody2d]: https://docs.godotengine.org/en/stable/tutorials/physics/using_character_body_2d.html
 [physics-introduction]: https://docs.godotengine.org/en/stable/tutorials/physics/physics_introduction.html
@@ -132,3 +143,15 @@ Applies to: Godot 4.x, rules checked against the stable (4.x) manual and class r
 [the-profiler]: https://docs.godotengine.org/en/stable/tutorials/scripting/debug/the_profiler.html
 [thread-safe-apis]: https://docs.godotengine.org/en/stable/tutorials/performance/thread_safe_apis.html
 [exporting-projects]: https://docs.godotengine.org/en/stable/tutorials/export/exporting_projects.html
+[refcounted]: https://docs.godotengine.org/en/stable/classes/class_refcounted.html
+[projectsettings]: https://docs.godotengine.org/en/stable/classes/class_projectsettings.html
+[os]: https://docs.godotengine.org/en/stable/classes/class_os.html
+[command-line-tutorial]: https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html
+[renderers]: https://docs.godotengine.org/en/stable/tutorials/rendering/renderers.html
+[screen-reading-shaders]: https://docs.godotengine.org/en/stable/tutorials/shaders/screen-reading_shaders.html
+[gdscript-lambda-source]: https://github.com/godotengine/godot/blob/4.5-stable/modules/gdscript/gdscript_lambda_callable.cpp
+[object-source]: https://github.com/godotengine/godot/blob/4.5-stable/core/object/object.cpp
+[main-source]: https://github.com/godotengine/godot/blob/4.5-stable/main/main.cpp
+[variant-parser-source]: https://github.com/godotengine/godot/blob/4.5-stable/core/variant/variant_parser.cpp
+[cpuparticles-source]: https://github.com/godotengine/godot/blob/4.5-stable/scene/3d/cpu_particles_3d.cpp
+[os-source]: https://github.com/godotengine/godot/blob/4.5-stable/core/os/os.cpp
