@@ -1058,6 +1058,26 @@ test('toolkit: a Node version the user wrote into mise\'s config stays without -
   assert.deepEqual(used(pinned.calls), ['mise use -g node@24']);
 });
 
+test('toolkit: an own lts or latest replaces the version mise\'s config names, and a fixed one without a choice is named', { skip: noPwsh }, () => {
+  const listing = '{"npm:pnpm":[{"installed":true,"requested_version":"9"}],"node":[{"installed":true,"requested_version":"24.21.0"}]}';
+  const fakeMise = layout => writeFakeProgram(layout, 'mise', ['echo mise %* >> "%FAKE_LOG%"', `if /i "%1"=="ls" echo ${listing}`]);
+  const tools = "$tools = @(@{ id = 'pnpm'; kind = 'mise'; package = 'npm:pnpm' }, @{ id = 'node'; kind = 'mise'; package = 'node@lts'; versionLine = @{ package = 'node@{line}' } })";
+  const used = calls => calls.filter(call => call.includes('use -g')).map(call => call.trim());
+  const install = (name, versions) => setupRun(name, [tools, `Resolve-SelectedRuntime $tools 'Lts' ${versions}`, 'Install-MiseToolList $tools'], { fakes: fakeMise });
+  const latest = install('mise-own-latest', "@{ pnpm = 'latest'; node = 'latest' }");
+  assert.equal(latest.status, 0, latest.output);
+  assert.deepEqual(used(latest.calls), ['mise use -g npm:pnpm@latest', 'mise use -g node@latest']);
+  assert.match(latest.output, /^note: npm:pnpm 9, your version in mise's global config, is replaced by npm:pnpm@latest/m);
+  const lts = install('mise-own-lts', "@{ node = 'lts' }");
+  assert.equal(lts.status, 0, lts.output);
+  assert.deepEqual(used(lts.calls), ['mise use -g node@lts']);
+  const none = install('mise-own-none', '@{}');
+  assert.equal(none.status, 0, none.output);
+  assert.deepEqual(used(none.calls), []);
+  assert.match(none.output, /^note: npm:pnpm stays at 9, .*-SetVersions pnpm=latest/m);
+  assert.match(none.output, /^note: node stays at 24\.21\.0, /m);
+});
+
 test('toolkit: the GitHub credential helper prints no ok line after its step failed or was skipped (R4-SKFRESH-10)', { skip: noPwsh }, () => {
   const run = (name, setupGitExit) => runSetupHarness('claude', name, [
     'function Test-ToolPresent([string]$Name) { $true }',

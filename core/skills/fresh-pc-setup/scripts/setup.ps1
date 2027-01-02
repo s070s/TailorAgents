@@ -286,6 +286,11 @@ function Resolve-SelectedRuntime {
             if ($IsDryRun) { Write-Output "DRY RUN: $($tool['id']) at version $own" }
             continue
         }
+        # an own lts or latest names this tool: it also replaces a fixed version in mise's global config
+        if ($own -and $tool['kind'] -eq 'mise') {
+            $tool['ownChoice'] = $true
+            if (-not $tool.Contains('versionLine')) { Add-ToolVersion $tool $own }
+        }
         if (-not $tool.Contains('versionLine')) { continue }
         $versionLine = $tool['versionLine']
         if ($IsDryRun -and $versionLine.Contains('feed')) {
@@ -620,12 +625,12 @@ function Install-WingetTool {
 }
 
 # A runtime line must not quietly replace the version the user wrote into mise's global config (node = "22"): without
-# -RuntimeVersion it stays. Returns whether it stays; either way one line says so.
+# -RuntimeVersion or an own choice for the tool it stays. Returns whether it stays; either way one line says so.
 function Test-UserPinKept {
     param([string]$ToolName, [string]$InstalledVersion, [string]$RequestedVersion, [bool]$ReplacePins)
     if ($InstalledVersion -in @('', 'lts', 'latest') -or $RequestedVersion -notin @('lts', 'latest')) { return $false }
     if ($ReplacePins) {
-        Write-Information "note: $ToolName $InstalledVersion, your version in mise's global config, is replaced by $ToolName@$RequestedVersion (-RuntimeVersion); mise use -g $ToolName@$InstalledVersion puts yours back" -InformationAction Continue
+        Write-Information "note: $ToolName $InstalledVersion, your version in mise's global config, is replaced by $ToolName@$RequestedVersion (your version choice); mise use -g $ToolName@$InstalledVersion puts yours back" -InformationAction Continue
         return $false
     }
     Write-Information "note: $ToolName stays at $InstalledVersion, your version in mise's global config (-RuntimeVersion replaces it)" -InformationAction Continue
@@ -644,9 +649,15 @@ function Install-MiseToolList {
         foreach ($tool in $Tools) {
             $toolName = Get-MiseToolName $tool['package']
             $requestedVersion = if ($tool['package'].Length -gt $toolName.Length) { $tool['package'].Substring($toolName.Length + 1) } else { '' }
-            if ($installedTools.ContainsKey($toolName) -and (-not $requestedVersion -or $installedTools[$toolName] -eq $requestedVersion)) { continue }
-            $isLinePinned = $tool.Contains('versionLine') -and $installedTools.ContainsKey($toolName)
-            if ($isLinePinned -and (Test-UserPinKept $toolName $installedTools[$toolName] $requestedVersion $ReplacePins)) { continue }
+            if ($installedTools.ContainsKey($toolName) -and (-not $requestedVersion -or $installedTools[$toolName] -eq $requestedVersion)) {
+                # no version chosen: the tool stays, and a fixed one (an earlier choice, or the user's own) is named
+                if (-not $requestedVersion -and $installedTools[$toolName] -notin @('', 'lts', 'latest')) {
+                    Write-Information "note: $toolName stays at $($installedTools[$toolName]), the version in mise's global config (after setup.ps1 -SetVersions $($tool['id'])=latest a run moves it)" -InformationAction Continue
+                }
+                continue
+            }
+            $isPinned = $installedTools.ContainsKey($toolName) -and ($tool.Contains('versionLine') -or $tool['ownChoice'])
+            if ($isPinned -and (Test-UserPinKept $toolName $installedTools[$toolName] $requestedVersion ($ReplacePins -or $tool['ownChoice']))) { continue }
             Install-MiseTool $tool['package']
             $installedAny = $true
         }
