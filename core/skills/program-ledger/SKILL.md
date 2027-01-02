@@ -18,7 +18,7 @@ Run long programs from two files outside the repo: a **plan** (the spec, stable)
 
 A repo with `.agents/project/tasks/`: specs and statuses stay there (skill project-tasks; batches: `TASK-PLAN.md`). The plan then has no item blocks and its reconciliation map names those tasks by ID; the ledger holds only the in-flight table, owner quotes, decisions, usage and the RESUME line.
 
-Outside the repo: no commit churn, survives worktree resets, parallel sessions can read it. Agents working on items **never edit either file**: the coordinator owns them. Never rename a file or memory entry that a program prompt cites by name; add a pointer instead. Templates: `assets/ledger-template.md`, `assets/plan-skeleton.md`.
+Outside the repo: no commit churn, survives worktree resets, parallel sessions can read it. Without a `plans_dir`: `<folder above the main checkout>/plans/`; put the ledger's path in backticks into `wip.md`. A cloud session loses everything outside the repo: there both files go into `.agents/project/` of the working branch, committed and pushed (public repo: no private data in owner quotes). Agents working on items **never edit either file**: the coordinator owns them. Never rename a file or memory entry that a program prompt cites by name; add a pointer instead. Templates: `assets/ledger-template.md`, `assets/plan-skeleton.md`.
 
 Setting up a new program (before the first batch) -> `references/program-start.md`. Hand-off to another session, account or PC, or close-out -> `references/close-out.md`.
 
@@ -72,7 +72,7 @@ Plan table `| # | Decision | Effect |` (Effect = item/package IDs touched). Numb
 3. Reconcile: in-flight in the ledger but no worktree -> check `git log main` for the merge; merged -> record; missing -> relaunch. Held branches -> finish/review/merge before new work.
 4. Take a usage reading before launching anything (see `usage-pacing-and-stable-stop`).
 5. "resume" means continue without asking. Write an entry recording what you found.
-6. No ledger at all: look in `plans_dir` and the repo's plan/todo files and `git log` for the last program; if exactly one candidate exists, resume it and say so; ask only if two are plausible.
+6. No ledger at all: look in `plans_dir` (default `<folder above the main checkout>/plans/`; cloud session: `.agents/project/`) and the repo's plan/todo files and `git log` for the last program; if exactly one candidate exists, resume it and say so; ask only if two are plausible.
 
 When two owner instructions conflict, the most recent one wins; record both quotes and the resolution in the ledger.
 
