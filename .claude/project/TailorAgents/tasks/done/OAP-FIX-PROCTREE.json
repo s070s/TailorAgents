@@ -150,7 +150,7 @@
   },
   "implementation": {
     "guidance": [
-      "Found on the owner's laptop (i7-1065G7 4C/8T, 8 GB, about 0.7 GB free RAM during the run, C: makes no 8.3 short names, no Playwright Chromium); the repo was built and verified on the owner's desktop, where the suite passed. Treat every failure as a difference in the PC itself until shown otherwise, and verify the fix on both PCs.",
+      "Found on the owner's laptop (4 cores, 8 GB RAM, about 0.7 GB free RAM during the run, C: makes no 8.3 short names, no Playwright Chromium); the repo was built and verified on the owner's desktop, where the suite passed. Treat every failure as a difference in the PC itself until shown otherwise, and verify the fix on both PCs.",
       "Laptop vs desktop: both tests pass on the desktop; on the laptop the CPU was near 90 % and free RAM about 0.7 GB, so child creation times and taskkill lag. The fix must hold on a slow PC (wait for the condition with a bounded deadline, or compare against times the test measures), not only on a fast one.",
       "First check whether both fail on the commit before 7454552 too (a <temp> git worktree of 193423e): the 2026-11-19 change touched only pre-bash.js and its cases, so the failure is expected to be older.",
       "Under load, process creation times and the time window may not line up (the child may be created after endedAt, or taskkill may not finish before the check); measure the times the test sees before changing anything (skill debug-protocol, skill flake-triage).",

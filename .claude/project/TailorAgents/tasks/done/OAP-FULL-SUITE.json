@@ -148,9 +148,9 @@
   },
   "implementation": {
     "guidance": [
-      "Found on the owner's laptop (i7-1065G7 4C/8T, 8 GB, about 0.7 GB free RAM during the run, C: makes no 8.3 short names, no Playwright Chromium); the repo was built and verified on the owner's desktop, where the suite passed. Treat every failure as a difference in the PC itself until shown otherwise, and verify the fix on both PCs.",
+      "Found on the owner's laptop (4 cores, 8 GB RAM, about 0.7 GB free RAM during the run, C: makes no 8.3 short names, no Playwright Chromium); the repo was built and verified on the owner's desktop, where the suite passed. Treat every failure as a difference in the PC itself until shown otherwise, and verify the fix on both PCs.",
       "Laptop vs desktop: run the full suite on both PCs; it must pass (0 failures, skips only with stated reasons) on each. Record each PC's duration in Claude's project memory on that PC.",
-      "On this PC (i7-1065G7, 8 GB) the hook tests alone took about 5.5 min (pre-bash.test.mjs), the install tests about 12 min, the adapter tests about 5 min; the whole suite took 39 min (2347 s) on 2026-11-19; run it in the background.",
+      "On this PC (4 cores, 8 GB RAM) the hook tests alone took about 5.5 min (pre-bash.test.mjs), the install tests about 12 min, the adapter tests about 5 min; the whole suite took 39 min (2347 s) on 2026-11-19; run it in the background.",
       "heavy.mjs waits for 2 GB free RAM; close Chrome and other apps first, or it exits 75 after 5 min."
     ],
     "rules": [

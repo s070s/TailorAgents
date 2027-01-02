@@ -147,7 +147,7 @@
   },
   "implementation": {
     "guidance": [
-      "Found on the owner's laptop (i7-1065G7 4C/8T, 8 GB, about 0.7 GB free RAM during the run, C: makes no 8.3 short names, no Playwright Chromium); the repo was built and verified on the owner's desktop, where the suite passed. Treat every failure as a difference in the PC itself until shown otherwise, and verify the fix on both PCs.",
+      "Found on the owner's laptop (4 cores, 8 GB RAM, about 0.7 GB free RAM during the run, C: makes no 8.3 short names, no Playwright Chromium); the repo was built and verified on the owner's desktop, where the suite passed. Treat every failure as a difference in the PC itself until shown otherwise, and verify the fix on both PCs.",
       "Laptop vs desktop: the tests pass on the desktop; on the laptop rg's secret-file listing ran past pre-read's budget under load. The fix must hold on a slow PC without making the production guard less strict.",
       "The refusal is pre-read's correct fail-closed answer when rg does not finish within its budget; the test's scratch project is small, so the budget is being used up by the load of the parallel full run (free RAM about 0.7 GB, CPU near 90 %).",
       "Options to weigh: give the test's hook run an environment-set listing budget the hook already reads (check pre-read.js for one before adding any), or make the test's search target a folder small enough to list instantly; do not raise the production default.",

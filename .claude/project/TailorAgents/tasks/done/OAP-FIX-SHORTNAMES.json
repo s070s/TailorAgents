@@ -150,7 +150,7 @@
   },
   "implementation": {
     "guidance": [
-      "Found on the owner's laptop (i7-1065G7 4C/8T, 8 GB, about 0.7 GB free RAM during the run, C: makes no 8.3 short names, no Playwright Chromium); the repo was built and verified on the owner's desktop, where the suite passed. Treat every failure as a difference in the PC itself until shown otherwise, and verify the fix on both PCs.",
+      "Found on the owner's laptop (4 cores, 8 GB RAM, about 0.7 GB free RAM during the run, C: makes no 8.3 short names, no Playwright Chromium); the repo was built and verified on the owner's desktop, where the suite passed. Treat every failure as a difference in the PC itself until shown otherwise, and verify the fix on both PCs.",
       "Laptop vs desktop: the desktop's drive makes 8.3 names (the cases run and pass there), the laptop's does not (the cases must skip with the reason there).",
       "Cause found 2026-11-19 on the owner's laptop (the repo was built on the desktop, where short names are on): drive C: creates no 8.3 names. A new .env and readme-long-name.md in %TEMP%\\claude showed no short name in `cmd /c dir /x`, and install.test.mjs's short-name test skipped there with '8.3 short names are not enabled on this drive'. It is a PC setting, not a race.",
       "Fix: the precondition test at pre-edit-write.test.mjs:129 (and its twin in pre-read.test.mjs) turns into the same detection install.test.mjs uses (GetShortPathNameW on a new long-named file); when no short name is made, skip the short-name cases with the reason, else run them as today.",

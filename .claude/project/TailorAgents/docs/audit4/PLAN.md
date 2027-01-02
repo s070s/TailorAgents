@@ -80,7 +80,7 @@ Context: you approved this plan on 2026-12-26 and the work was running. The cont
 9. Git here: author "Claude <noreply@anthropic.com>", signing on. All visible commits of both repos are by "s070s", unsigned, without AI lines; both repos forbid AI attribution.
 10. Variables set here: `TMPDIR=/tmp`, `CLAUDE_CODE_REMOTE`, two GitHub token variables, `NODE_OPTIONS`, `NODE_PATH`. Node on Linux reads TMPDIR before TEMP, and the hooks take their temp folder from it.
 11. 270 install tests carry a skip for missing PowerShell. `install.ps1:63` calls a Windows-only function.
-12. Your PCs cannot be reached from here: DESKTOP-JUK1ACP offers no usable folder.
+12. Your PCs cannot be reached from here: the owner's PC offers no usable folder.
 13. TailorAgents rules: no CI, the test suite is the only check; every guard bug gets a test case in the same change; client facts are recorded before code relies on them; a check is never silenced.
 14. Budgets: skill descriptions total 7,846 of 8,000 on OpenCode and Codex; Claude and Copilot are lower. The repo rule is to stay under 7,850; the Codex AGENTS.md has 49 bytes left.
 15. handoffs: `tools/tasks.mjs` (import, split, set, build, check) is the only way to change task status. The 74 existing TailorAgents tasks are done and use orders 5 to 860.

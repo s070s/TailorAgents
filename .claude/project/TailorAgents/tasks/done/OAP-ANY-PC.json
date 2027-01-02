@@ -167,7 +167,7 @@
   },
   "implementation": {
     "guidance": [
-      "Owner's two PCs: the laptop (i7-1065G7 4C/8T, 8 GB, about 0.7 GB free RAM with the Claude app and Chrome open, C: makes no 8.3 names, no Playwright Chromium, only the Microsoft Store pwsh 7.7) and the desktop where the repo was built.",
+      "Owner's two PCs: the laptop (4 cores, 8 GB RAM, about 0.7 GB free RAM with the Claude app and Chrome open, C: makes no 8.3 names, no Playwright Chromium, only the Microsoft Store pwsh 7.7) and the desktop where the repo was built.",
       "Search the tests for fixed numbers that encode a speed: rg -n \"setTimeout|sleep|timeout|duration_ms|budget|ms\\b\" tests core; and for tools they assume: rg -n \"playwright|python|PSScriptAnalyzer|8\\.3|short name\" tests.",
       "Treat each finding like the four failure tasks: show it, then fix it in the test or the code, one commit per area."
     ],

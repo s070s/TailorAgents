@@ -36,6 +36,10 @@ const WRITTEN_HOME = /(?<![a-z0-9])[a-z](?::[\\/]+|--|(?<=\/[a-z])\/)users(?:[\\
 const NEUTRAL_ACCOUNTS = ['me', 'x', 'test', 'longse~1', 'runner~1'];
 // Names of private projects, clients, people and places, one per line (# starts a comment); kept outside the tracked files.
 const PRIVATE_NAMES_FILE = 'info/private-names';
+// Hardware and network name of a real PC: a CPU model (also one that ends in a letter and a digit) and the name Windows
+// gives a PC on its own.
+const CPU_MODEL = /\bi[3579]-\d{4,5}[A-Z]*\d*\b|\bRyzen \d/;
+const DEFAULT_PC_NAME = /\b(?:DESKTOP|LAPTOP)-[A-Z0-9]{7}\b/;
 
 function trackedFiles() {
   const listing = spawnSync('git', ['-C', REPO_DIR, 'ls-files', '-z'], { encoding: 'utf8', timeout: CHECK_TIMEOUT_MS });
@@ -102,8 +106,21 @@ test('skills ship only invented example adapters, and no skill or client file na
   const adapters = files.filter(name => /^core\/skills\/[^/]+\/adapters\//.test(name));
   assert.deepEqual(adapters.filter(name => !/\/adapters\/example-[a-z-]+\.md$/.test(name)), [], 'project facts go into the project profile of that project');
   const shipped = files.filter(name => /^(core|clients)\//.test(name));
-  const personal = /github\.com\/s070s|\bs070s\/|\bi[3579]-\d{4,5}[A-Z]*\b|\bRyzen \d/;
+  const personal = new RegExp(`github\\.com\\/s070s|\\bs070s\\/|${CPU_MODEL.source}`);
   assert.deepEqual(shipped.filter(name => personal.test(fs.readFileSync(path.join(REPO_DIR, name), 'utf8'))), []);
+});
+
+// the project records under .claude/project are public too
+test('no tracked file outside tests/ names a CPU model or the network name Windows gave a PC', () => {
+  for (const sample of ['a laptop with an i7-1234X5', 'i5-12345K, 8 GB', 'Ryzen 9']) assert.match(sample, CPU_MODEL);
+  for (const sample of ['DESKTOP-ABC1234 is off', 'LAPTOP-9Z8Y7X6']) assert.match(sample, DEFAULT_PC_NAME);
+  for (const sample of ['desktop-app-1', 'DESKTOP-WINDOW', 'LAPTOP-9Z8Y7X6W']) assert.doesNotMatch(sample, DEFAULT_PC_NAME);
+  const found = [];
+  for (const name of trackedFiles().filter(file => !file.startsWith('tests/'))) {
+    const text = fs.readFileSync(path.join(REPO_DIR, name), 'utf8');
+    for (const pattern of [CPU_MODEL, DEFAULT_PC_NAME]) if (pattern.test(text)) found.push(name);
+  }
+  assert.deepEqual(found, [], 'write the PC by what it is (cores, RAM, "the owner\'s PC")');
 });
 
 test('no tracked file holds a name of the private-names list of this clone', t => {
