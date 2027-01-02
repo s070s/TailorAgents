@@ -15,8 +15,9 @@ Every build, test and tool run below is a heavy job: `node "{{agents:config-dir-
 4. Baseline: run every analyzer, linter and type check the plan prints, and any other the project configures (beside a
    ready tool the plan names a missing one only when a manifest declares it); record the finding count per tool in
    `<temp>/code-health/before.md`.
-   The request asks only to run, check, audit or list, not to fix → change no file: report the counts and the findings
-   by `path:line` and stop (an audit by areas with a registry: skill audit).
+   The request asks only to run, check, audit or list, not to fix → change no file: report the counts, the findings by
+   `path:line` and the tools that could not run with the reason, and stop (an audit by areas with a registry: skill
+   audit).
 5. Fix findings at the root, tool by tool, and rerun the tool after each batch. Never silence a finding: no disable
    comments, no ignore entries, no lowered severities or relaxed rules. An auto-fix (`--fix`, `dotnet format`) is fine
    when its diff is reviewed.
