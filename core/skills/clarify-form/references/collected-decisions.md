@@ -7,7 +7,7 @@ Order: collect, then "The form" in SKILL.md, then write back.
 1. Run the script in the project folder and keep its output for later (create the folder `<temp>/clarify` first):
    `node "{{agents:skills-dir}}/clarify-form/scripts/open-decisions.mjs" --json > "<temp>/clarify/<short-name>-open.json"`
    The same call without `--json` prints the list to read. Add `--tasks <folder>` when the task files are not in `.agents/project/tasks/`, and `--file <file>` for each ledger, `wip.md` or handoff note outside the project folder.
-   It finds what is marked: `blocked_owner` tasks, items under "Open questions" or "Open decisions", `OPEN:`, `DECISION NEEDED:`, `TBD`, ledger items `blocked (owner)`, and audit rows routed to the owner.
+   It finds what is marked: `blocked_owner` tasks, items under "Open questions" or "Open decisions", `OPEN:`, `DECISION NEEDED:`, `TBD`, ledger items and in-flight rows `blocked (owner)`, and audit rows routed to the owner.
 2. Add what no file marks: questions this conversation left open.
 3. Clean the list. Check: every entry left is one decision that only I can take.
    - Already answered in a later document, commit or message → drop it and write that answer back (table below).
@@ -28,7 +28,7 @@ A collected decision also names in the question what waits for it, and ends with
    |---|---|
    | Task `blocked_owner` | `tasks.mjs set <id> todo --note "Owner <date>: <answer>"` (skill project-tasks). A tasks folder outside `.agents/project/`: the same fields, in the way that folder is kept |
    | `Q-###` or an entry marked open in a document | add `Answered <date>: <answer>` to the entry, then change the requirement or design line it decides (skill project-requirements or project-spec) |
-   | Ledger or `wip.md` | a decision row `D-nn` and a new entry (skill program-ledger) |
+   | Ledger or `wip.md` | a decision row `D-nn` and a new entry that names the item's new status, such as `P-3 todo` (skill program-ledger) |
    | Audit registry | the row's route: `now`, or `dropped <date>: <reason>` |
    | Only this conversation | the document that holds the project's decisions; none → the `wip.md` of this project |
 

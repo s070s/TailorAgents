@@ -10,8 +10,10 @@
 //   - a task with the status blocked_owner,
 //   - an item or table row under a heading "Open questions" or "Open decisions" (also a line of only those words in bold),
 //   - a line with OPEN:, DECISION NEEDED: or TBD,
-//   - an item "blocked (owner)" of a ledger entry, each read on its own,
-//   - a table row whose cell says "owner decision", or "owner" in a Status or Route column (an audit registry),
+//   - an item "blocked (owner)" of a ledger entry, each read on its own; in a ledger the newest entry that names its ID
+//     with a status decides,
+//   - a table row whose cell says "owner decision", "owner" in a Status or Route column (an audit registry), or
+//     "blocked (owner)" or "blocked_owner" there (a ledger's table of what is running),
 // and it is answered when it is struck through, ticked [x], holds an answer in an Answer column (or a Decision column
 // beside a Question, Topic or Title column), or says "Answered <date>: ..." (also decided, resolved, dropped; without a
 // date only where a sentence or cell starts and not in a question). An assumption (A-###) is never one. The same ID in
@@ -45,8 +47,11 @@ const BOLD_LEVEL = 7;
 const LEDGER_MARK = /\b([A-Za-z][\w.]*(?:-[\w.]+)+):?\s+(?:blocked \(owner\)|blocked_owner)/i;
 // an item of a ledger entry with its status
 const ITEM_STATE = /\b([A-Za-z][\w.]*(?:-[\w.]+)+):?\s+(blocked \(owner\)|blocked_owner|(?:todo|in-progress|in-review|done|merged|dropped|stale|wrong|blocked)\b)/gi;
-// where the text of an item ends
+// where the text of an item ends, and from where an entry quotes or plans instead of telling a state
 const ENTRY_LABEL = /\bDecisions:|\bOWNER\s*[(:]|\bIn flight:|\bRESUME:/g;
+const QUOTE_OR_PLAN = /\bOWNER\s*[(:]|\bRESUME:/;
+const LEDGER_NAME = /ledger/i;
+const RESUME_LINE = /(?:^|\n)RESUME:/;
 const BLOCKED_BY_OWNER = /^[*_~\s]*blocked(?: \(owner\)|_owner)/i;
 const DECISION_CELL = /^(?:owner decision|open decision|open question|decision needed)$/i;
 const OWNER_CELL = /^owner$/i;
@@ -130,7 +135,8 @@ function blocksOf(markdown) {
 }
 
 function isOpenRow(block) {
-  return block.cells.some((cell, index) => DECISION_CELL.test(cell) || (OWNER_CELL.test(cell) && STATE_COLUMN.test(block.columns[index] ?? '')));
+  return block.cells.some((cell, index) => DECISION_CELL.test(cell)
+    || (STATE_COLUMN.test(block.columns[index] ?? '') && (OWNER_CELL.test(cell) || BLOCKED_BY_OWNER.test(cell))));
 }
 
 function isMarkedOpen(block) {
@@ -182,21 +188,25 @@ function decisionFromBlock(block, source) {
 
 // ---------- ledger entries ----------
 
-// The items of one ledger entry that the owner blocks, with their own text. An entry can name several items, so each is
-// read up to the next one or the next label.
-function blockedItems(block, source) {
+// One ledger entry: `states`, for each item it names with a status whether the owner blocks it, and `items`, the blocked
+// ones with their own text. An entry can name several items, so each is read up to the next one or the next label.
+function ledgerEntry(block, source) {
   // inline code is blanked at the same length, so the places stay those of the text
   const masked = block.text.replace(/`[^`]*`/g, code => ' '.repeat(code.length));
   const found = [...masked.matchAll(ITEM_STATE)].map(match => ({ id: match[1], at: match.index, isBlocked: BLOCKED_BY_OWNER.test(match[2]) }));
   // "is the re-run done?" names no item
   const named = found.filter(item => item.isBlocked || /\d/.test(item.id));
+  const told = QUOTE_OR_PLAN.exec(masked)?.index ?? Infinity;
+  const states = new Map(named.filter(item => item.at < told).map(item => [item.id, item.isBlocked]));
+  for (const item of named) if (!states.has(item.id)) states.set(item.id, item.isBlocked);
   const ends = [...named.map(item => item.at), ...[...masked.matchAll(ENTRY_LABEL)].map(match => match.index)];
-  return named.filter(item => item.isBlocked).map(item => {
+  const items = named.filter(item => item.isBlocked && states.get(item.id)).map(item => {
     const text = block.text.slice(item.at, Math.min(block.text.length, ...ends.filter(end => end > item.at))).replace(/[\s;,]+$/, '');
     // a tick before the whole entry, or a strike that opened before this item, closes it too
     const isClosed = TICKED_ITEM.test(block.text) || block.text.slice(0, item.at).split('~~').length % 2 === 0;
     return { id: item.id, text: oneLine(text), asked: askedWords(text), source: `${source}:${block.line}`, isAnswered: isClosed || isAnswered(text, block) };
   });
+  return { states, items };
 }
 
 function markdownBelow(folder) {
@@ -220,10 +230,18 @@ function shortPath(repo, filePath) {
 }
 
 function decisionsInFile(repo, filePath) {
+  const blocks = blocksOf(fs.readFileSync(filePath, 'utf8'));
   const source = shortPath(repo, filePath);
-  return blocksOf(fs.readFileSync(filePath, 'utf8')).flatMap(block => {
-    if (!block.cells && LEDGER_MARK.test(withoutInlineCode(block.text))) return blockedItems(block, source);
-    return isMarkedOpen(block) ? [decisionFromBlock(block, source)] : [];
+  // newest entry first: what an entry says about an item replaces what the entries below it say
+  const isLedger = LEDGER_NAME.test(path.basename(filePath)) || blocks.some(block => RESUME_LINE.test(block.text));
+  const told = new Set();
+  return blocks.flatMap(block => {
+    const asOne = () => (isMarkedOpen(block) ? [decisionFromBlock(block, source)] : []);
+    if (block.cells) return asOne();
+    const { states, items } = ledgerEntry(block, source);
+    const current = items.filter(item => !(isLedger && told.has(item.id)));
+    for (const id of states.keys()) told.add(id);
+    return LEDGER_MARK.test(withoutInlineCode(block.text)) ? current : asOne();
   }).filter(decision => !ASSUMPTION_ID.test(decision.id ?? ''));
 }
 

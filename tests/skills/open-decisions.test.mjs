@@ -209,6 +209,25 @@ describeEachClient([FULL_RUN_CLIENT], target => {
     assert.deepEqual(idsOf(gather(closed)), ['P-4']);
   });
 
+  test('in a ledger the newest state of an item counts, and a blocked row of the in-flight table is open', () => {
+    const project = projectWith({
+      'plans/shop.ledger.md': [
+        '# Shop - ledger', '', '## In flight', '',
+        '| Task | Worktree | Branch | Agent (role, id) | State | Next step |', '|---|---|---|---|---|---|',
+        '| P-7 | ../shop-p-7 | p-7 | implementer a1 | blocked (owner) | ask |',
+        '| P-8 | ../shop-p-8 | p-8 | implementer a2 | building | review |', '',
+        '## Entries', '',
+        '- 2026-12-11 09:00 local. The owner answered P-3. Decisions: D-12. P-3 in-progress.', '  RESUME: P-3.',
+        '- 2026-12-10 10:00 local. P-3 blocked (owner): which host gets the files? P-4 blocked (owner): which price?', '  RESUME: P-4.',
+        '- 2026-12-09 10:00 local. P-4 todo; P-5 MERGED abc1234; P-6 blocked (owner): which name? Decisions: D-11. P-9 blocked (owner): which day?', '  RESUME: P-6.',
+        '- 2026-12-08 10:00 local. P-5 blocked (owner): which logo?', '  RESUME: P-5.', '',
+      ].join('\n'),
+    });
+    const decisions = gather(project, ['--file', path.join(project.root, 'plans', 'shop.ledger.md')]);
+    assert.deepEqual(idsOf(decisions), ['P-4', 'P-6', 'P-7', 'P-9']);
+    assert.match(decisions.find(item => item.id === 'P-4').text, /^P-4 blocked \(owner\): which price\?$/);
+  });
+
   test('the list is short, and says so when nothing is open', () => {
     const project = makeProject();
     const { stdout } = run(project);
