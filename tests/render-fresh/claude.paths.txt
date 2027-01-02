@@ -115,6 +115,7 @@ skills/gated-ship/references/ci-failed.md
 skills/gated-ship/scripts/ci-check.mjs
 skills/gated-ship/scripts/gated-push.mjs
 skills/git-gh/SKILL.md
+skills/git-gh/references/pull-requests.md
 skills/git-history-ops/SKILL.md
 skills/git-history-ops/references/split-staged.md
 skills/git-history-ops/scripts/split-staged.mjs
