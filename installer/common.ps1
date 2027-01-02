@@ -888,9 +888,20 @@ function Invoke-SharedPluginCommand([string]$Program, [string[]]$Arguments, [str
 
 # The chosen plugins for Codex (`codex plugin add`) or Copilot (`copilot plugin install`).
 function Install-SharedPlugin([string]$Program, [string]$InstallVerb) {
-    $pluginIds = @($Inventory['plugins'] | Where-Object { $_ -and (Get-PluginName $_['id']) -in $Selection.optional } | ForEach-Object { $_['id'] })
-    if ($pluginIds.Count -eq 0) { return }
+    $pluginIds = [System.Collections.Generic.List[string]]::new()
+    $leftOutIds = [System.Collections.Generic.List[string]]::new()
+    foreach ($item in @($Inventory['plugins'] | Where-Object { $_ -and (Get-PluginName $_['id']) -in $Selection.optional })) {
+        # a plugin Claude Code keeps off until a project enables it would load in every session here: only by its own name
+        $isOff = $item.Contains('enabled') -and -not $item['enabled']
+        if ($isOff -and (Get-PluginName $item['id']) -notin $Selection.chosen) { $leftOutIds.Add($item['id']) }
+        else { $pluginIds.Add($item['id']) }
+    }
+    if ($pluginIds.Count + $leftOutIds.Count -eq 0) { return }
     Write-Output '--- plugins'
+    foreach ($pluginId in $leftOutIds) {
+        Write-Output "left out: $pluginId (Claude Code keeps it off until a project enables it; here its skills would load in every session). Name it itself to install it: -Optional $(Get-PluginName $pluginId)"
+    }
+    if ($pluginIds.Count -eq 0) { return }
     $document = Read-JsonFile (Join-Path $RepoDir 'clients\claude\files\plugins.json')
     $sources = @{}
     foreach ($marketplace in @($document['marketplaces'])) {

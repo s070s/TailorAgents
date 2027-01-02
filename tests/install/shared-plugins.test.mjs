@@ -42,7 +42,8 @@ function runShared(layout, statements, testFlag = '') {
 
 function choose(names) {
   const items = names.map(name => `@{ id = '${name}@claude-plugins-official' }`).join(', ');
-  return [`$Inventory = [ordered]@{ plugins = @(${items}) }`, `$Selection = [ordered]@{ optional = @(${names.map(quotePwsh).join(', ')}) }`];
+  const list = names.map(quotePwsh).join(', ');
+  return [`$Inventory = [ordered]@{ plugins = @(${items}) }`, `$Selection = [ordered]@{ chosen = @(${list}); optional = @(${list}) }`];
 }
 
 test('shared plugins: codex and copilot get the marketplace once and each chosen plugin, and one failure does not stop the rest', { skip: noPwsh }, () => {
@@ -57,6 +58,35 @@ test('shared plugins: codex and copilot get the marketplace once and each chosen
     assert.match(output, new RegExp(`^issue: ${program}: ${verb} unity@claude-plugins-official failed: boom`, 'm'));
     assert.match(output, new RegExp(`^done: ${verb} playground@claude-plugins-official`, 'm'));
   }
+});
+
+test('shared plugins: one that Claude Code keeps off is installed only when chosen by its own name', { skip: noPwsh }, () => {
+  const layout = newPluginHome('kept-off');
+  const inventory = "$Inventory = [ordered]@{ plugins = @([ordered]@{ id = 'modern-web-guidance@claude-plugins-official'; enabled = $false }, [ordered]@{ id = 'playground@claude-plugins-official' }) }";
+  const pick = chosen => `$Selection = [ordered]@{ chosen = @(${chosen.map(quotePwsh).join(', ')}); optional = @('modern-web-guidance', 'playground') }`;
+  const grouped = runShared(layout, [inventory, pick(['claude-web']), "Install-SharedPlugin 'codex' 'add'"]);
+  assert.match(grouped, /^left out: modern-web-guidance@claude-plugins-official .*-Optional modern-web-guidance/m);
+  assert.doesNotMatch(grouped, /plugin add modern-web-guidance/);
+  assert.ok(calls(layout).includes('codex plugin add playground@claude-plugins-official'), grouped);
+  assert.ok(!calls(layout).some(call => call.includes('modern-web-guidance')), grouped);
+  const named = runShared(layout, [inventory, pick(['claude-web', 'modern-web-guidance']), "Install-SharedPlugin 'codex' 'add'"]);
+  assert.doesNotMatch(named, /^left out:/m);
+  assert.ok(calls(layout).includes('codex plugin add modern-web-guidance@claude-plugins-official'), named);
+});
+
+test('install codex,copilot: a group does not install a plugin that Claude Code keeps off, its own name does (dry run)', { skip: noPwsh }, () => {
+  const layout = newPluginHome('dry-run-kept-off');
+  for (const clients of ['codex,copilot', 'claude,codex']) {
+    const base = ['-Clients', clients, '-SkipToolkit', '-SkipApp', '-DryRun'];
+    const group = runInstall(layout, [...base, '-Optional', 'gamedev'], { keepSteps: true });
+    assert.equal(group.status, 0, group.output);
+    assert.match(group.output, /^left out: unity@claude-plugins-official/m);
+    assert.doesNotMatch(group.output, /codex plugin add unity@|copilot plugin install unity@/);
+    const named = runInstall(layout, [...base, '-Optional', 'unity'], { keepSteps: true });
+    assert.equal(named.status, 0, named.output);
+    assert.match(named.output, /^dry-run: codex plugin add unity@claude-plugins-official/m);
+  }
+  assert.deepEqual(calls(layout), []);
 });
 
 test('shared plugins: what copilot settings.json already names is not installed again', { skip: noPwsh }, () => {
