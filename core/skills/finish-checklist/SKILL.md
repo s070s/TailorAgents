@@ -13,7 +13,7 @@ Finish in this order (keys: the `workflow:` line):
 5. Commit as `commit` says (Git; `ask`: ask first; `off`: leave it uncommitted). `test_gate=commit`: the whole suite passes before it (with `commit=off`: once here).
 6. The audits of `audit_rounds` (`off` or not in the `workflow:` line: no audit starts, otherwise, when the task changed files: skill audit, section "Audits that start by themselves" of its `references/rounds.md`, now, before the report); their fixes are committed as step 5 says.
 7. `test_end=on`, after the last task: one run on the final tree, after the last commit, as `test_scope` says.
-8. Push (skill gated-ship) as `push` says (`auto`: a normal push of the current branch to its upstream, but force, main or a shared branch stays ask-first; `ask`: after my yes; `never`: none). First `test_gate=push` (the whole suite on the exact tree) and the push review (`review_push`; `review_at=push`: `--base "$(git merge-base HEAD <upstream>)"`; `review=off`: none), both once here also with `push=never`. A fix after step 7 → commit, then step 7 again.
+8. Push (skill gated-ship) as `push` says (`auto`: a normal push of the current branch to its upstream, but force, main or a shared branch stays ask-first; `ask`: after my yes; `never`: none). Before it, once here also with `push=never`: the push review (`review_push`; `review_at=push`: `--base "$(git merge-base HEAD <upstream>)"`; `review=off`: none), its findings fixed and committed as step 5 says, then `test_gate=push` (the whole suite on that exact tree). A fix after step 7 → commit, then step 7 again.
 9. Stop every process this session started (servers, watchers, test runners, browsers).
 10. Delete the `wip` memory, then report.
 
