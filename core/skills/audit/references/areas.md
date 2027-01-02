@@ -146,6 +146,8 @@ Method per area: skill game-dev, `references/` (balance.md 2.2; code-review.md 2
 
 ## 6. Accessibility
 
+Desktop and mobile apps: compare with tech-guides cross-cutting/ux-ui-accessibility "Desktop and mobile apps" and check as its "Verify" says (terminator-desktop reads the tree; it may not be installed).
+
 | Area | Covers | Evidence | Checked by |
 |---|---|---|---|
 | 6.1 | Screen reader support | running app | lighthouse, then the model; desktop: terminator-desktop |

@@ -1,6 +1,6 @@
 # UX, UI and accessibility
 
-Applies to: WCAG 2.2 (A and AA criteria), WAI-ARIA Authoring Practices, MDN web docs; web UI unless noted. Related: [HTML and CSS](../full-stack/html-css.md), [React](../full-stack/react.md), [security](security.md), [performance](performance.md), [testing](testing.md), [architecture and APIs](architecture-api.md).
+Applies to: WCAG 2.2 (A and AA criteria), WAI-ARIA Authoring Practices, MDN web docs, and the Microsoft, Qt, Android and Apple accessibility docs (checked 2027-01); web UI unless noted (desktop and mobile apps: the last part of Correctness). Related: [HTML and CSS](../full-stack/html-css.md), [React](../full-stack/react.md), [security](security.md), [performance](performance.md), [testing](testing.md), [architecture and APIs](architecture-api.md).
 
 ## Correctness
 ### Perceivable
@@ -54,6 +54,13 @@ Applies to: WCAG 2.2 (A and AA criteria), WAI-ARIA Authoring Practices, MDN web 
 - Right-to-left: `dir="rtl"` on `<html>` (not CSS) plus `lang`; `dir` does not follow from `lang`. [W3C i18n: dir][w3c-i18n-dir]
 - Use logical CSS (`margin-inline-start`, `text-align: start`) so layouts mirror automatically; `dir="auto"` for user-generated text of unknown direction. [W3C i18n: dir][w3c-i18n-dir]
 - Allow for text expansion: short English strings can grow to about 3x in translation (up to 300% for 10 characters or less); use flexible containers, no fixed-width labels. [W3C text size in translation][w3c-text-size-in-translation]
+
+### Desktop and mobile apps
+- Every control has a name and a role in the accessibility tree: visible text where the toolkit takes the name from it, else `AutomationProperties.Name` (WinUI, WPF), `AccessibleName` (WinForms), `setAccessibleName` (Qt), `contentDescription` (Android) or `accessibilityLabel` (iOS). An icon button without one is silent to a screen reader and cannot be found by name in UI automation. [WinUI names][winui-names], [WPF names][wpf-names], [WinForms names][winforms-names], [Qt names][qt-names], [Android names][android-names], [Apple labels][apple-labels]
+- The whole task works by keyboard: every control can be reached, the order follows the reading order and focus is visible. [Windows keyboard accessibility][windows-keyboard]
+- Windows contrast themes: take colours from the system resources, never hard-coded, and test under a contrast theme. [Windows contrast themes][windows-contrast]
+- Text follows the system text size (Windows: up to 225%): wrap and let containers grow, no fixed heights around text. [Windows text scaling][windows-text-scaling]
+- A change of status that does not move focus is announced: a live region (`AutomationProperties.LiveSetting` in WPF, `AutomationLiveSetting` on a WinForms label) and its change event. [.NET accessibility][dotnet-live-regions]
 
 ## Performance
 - Loading and layout metrics (Core Web Vitals, image sizing) are in [HTML and CSS](../full-stack/html-css.md) and [performance](performance.md); a slow action shows progress (see Forms, feedback and localization).
@@ -118,6 +125,7 @@ Applies to: WCAG 2.2 (A and AA criteria), WAI-ARIA Authoring Practices, MDN web 
 - Contrast: check text 4.5:1 / 3:1 and component borders 3:1 with a contrast checker in light and dark themes.
 - Locale tests: run the UI in a plural-rich language (Arabic, Russian), an RTL locale and a pseudo-localized string set 3x longer.
 - Emulate `prefers-reduced-motion: reduce` and confirm large motion is gone.
+- Desktop and mobile apps: read the accessibility tree (skill terminator-desktop; without it Accessibility Insights for Windows, or the name properties in the code) and list the controls without a name first; then do the task by keyboard only, under a contrast theme and at 200% text size.
 
 [wcag-1-1-1]: https://www.w3.org/TR/WCAG22/
 [mdn-viewport]: https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/meta/name/viewport
@@ -130,3 +138,13 @@ Applies to: WCAG 2.2 (A and AA criteria), WAI-ARIA Authoring Practices, MDN web 
 [mdn-intl-pluralrules]: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/PluralRules
 [w3c-i18n-dir]: https://www.w3.org/International/questions/qa-html-dir
 [w3c-text-size-in-translation]: https://www.w3.org/International/articles/article-text-size
+[winui-names]: https://learn.microsoft.com/windows/apps/design/accessibility/basic-accessibility-information
+[wpf-names]: https://learn.microsoft.com/accessibility-tools-docs/items/wpf/button_name
+[winforms-names]: https://learn.microsoft.com/dotnet/desktop/winforms/controls/provide-accessibility-information
+[qt-names]: https://doc.qt.io/qt-6/qwidget.html#accessibleName-prop
+[android-names]: https://developer.android.com/guide/topics/ui/accessibility/apps
+[apple-labels]: https://developer.apple.com/documentation/uikit/uiaccessibilityelement/accessibilitylabel
+[windows-keyboard]: https://learn.microsoft.com/windows/apps/design/accessibility/keyboard-accessibility
+[windows-contrast]: https://learn.microsoft.com/windows/apps/design/accessibility/high-contrast-themes
+[windows-text-scaling]: https://learn.microsoft.com/windows/apps/design/input/text-scaling
+[dotnet-live-regions]: https://learn.microsoft.com/dotnet/framework/whats-new/whats-new-in-accessibility
