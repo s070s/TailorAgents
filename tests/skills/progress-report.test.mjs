@@ -303,6 +303,25 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.deepEqual([progress.done, progress.total, progress.dropped, remaining.tasks], [2, 4, 1, 2]);
   });
 
+  fullTest('a ledger state counts for every ID of a list; a condition and the RESUME line state nothing', () => {
+    const project = makeProject();
+    const plans = path.join(project.base, 'plans');
+    writeText(path.join(plans, 'app.md'), ['# Plan', ...Array.from({ length: 9 }, (_, index) => `#### P-${index + 1} Item`), ''].join('\n'));
+    writeText(path.join(plans, 'app.ledger.md'), [
+      '- 2026-12-10 11:00 local. P-1, P-2 and P-3 merged abc1234. Merged P-4 (bbb2222). RESUME: once P-5 merged, rebase P-6.',
+      '- 2026-12-10 10:00 local. Gate after P-5 merged. P-6 is not merged yet: not merged P-6.',
+      '  Done: P-7 abc1234, 2 rounds; P-8 def5678 (unblocks P-9)',
+      '  RESUME: run the gate, then record',
+      '    P-9 done.',
+      '- 2026-12-09 10:00 local. P-5 in-review. P-6 in-progress. P-7 in-review.',
+      '',
+    ].join('\r\n'));
+    const ledger = path.join(plans, 'app.ledger.md');
+    const { progress } = report(project, ['--ledger', ledger]);
+    assert.deepEqual([progress.done, progress.total, progress.unstated], [6, 9, 1]);
+    assert.match(run(project, ['--ledger', ledger]).stdout, /no state in the ledger: 1 plan item/);
+  });
+
   fullTest('it changes nothing and refuses a wrong option in one line', () => {
     const project = makeProject();
     writeTasks(projectTasks(project), [task('A-1', 'todo')]);

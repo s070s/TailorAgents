@@ -36,7 +36,7 @@ Shape (copy it):
 
 Rules:
 - Take the timestamp from the machine (the time line of the session-start note or the prompt, else the shell's clock: `Get-Date -Format 'yyyy-MM-dd HH:mm zzz'` in PowerShell, `date '+%Y-%m-%d %H:%M %Z'` in Git Bash), never from your sense of time.
-- Write an entry after every state change (item started, in review, merged, stale/wrong/blocked), every gate, every usage reading and every owner instruction. Statuses: `todo, in-progress, in-review, done (SHAs), merged->OWNER_ID, dropped (D-row), stale, wrong (evidence), blocked (owner)`.
+- Write an entry after every state change (item started, in review, merged, stale/wrong/blocked), every gate, every usage reading and every owner instruction. Statuses: `todo, in-progress, in-review, done (SHAs), merged->OWNER_ID, dropped (D-row), stale, wrong (evidence), blocked (owner)`. Each ID gets its own state word (`T-1 MERGED abc; T-2 MERGED def`).
 - Owner instructions go in **verbatim with time and your interpretation**: rules change mid-program, and the next session obeys the quote.
 - The `RESUME:` line must be executable by a stranger: item IDs, order, gate, and what is parked where (branch + tip SHA + "complete-looking / in progress, 5 commits + 1 WIP").
 - Re-derive counts (open tasks, suites, findings) with a command every time; never copy a number from an older entry. Do not count tasks from headers only: include prose-only work.
@@ -52,7 +52,7 @@ The top of the ledger (and of a session's `wip.md`) is one table of what is runn
 | T-12 | ../app-t-12 | t-12-collide | implementer abd2c9... | building | review, gate, land |
 ```
 
-- Add the row in the same message as the agent launch; update it with the result; delete it when the task lands and add one `Done` line (`ID sha, rounds`).
+- Add the row in the same message as the agent launch; update it with the result; delete it when the task lands and add one line `Done: ID sha, rounds`.
 - `wip.md` keeps only the ledger's path in backticks (the session start then names it), this table, `Done`, `Next`, `Decisions`, `Blockers` and one `Updated: <time>, usage <n>%` line; history belongs in git and the handoff files, not in a growing log.
 - Size: about 300 characters per row or line, the whole file under 8 KB (the post-edit hook notes a bigger one); `Done` keeps the last 10 lines.
 

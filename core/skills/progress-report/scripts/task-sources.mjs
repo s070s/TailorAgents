@@ -18,8 +18,23 @@ const MIN_PARTS_WITH_GROUP = 3;
 // a time of exactly midnight UTC was made from a date alone
 const DATE_AS_TIME = /T00:00:00(?:\.0+)?Z$/;
 const PLAN_ITEM = /^####\s+([A-Za-z][\w.]*(?:-[\w.]+)+)\s*(.*)$/gm;
-// "P-2 MERGED abc", "P-1 done (abc)", "| P-3 | ... |" does not match: a table row is work in flight
-const LEDGER_STATE = /\b([A-Za-z][\w.]*(?:-[\w.]+)+):?\s+(merged->|merged|done|dropped|stale|wrong|blocked|todo|in-progress|in-review)/gi;
+// A state is a word after an ID or a list of IDs ("P-1, P-2 and P-3 merged"), "merged P-1", or a "Done:" line.
+// "| P-3 | ... |" does not match: a table row is work in flight
+const ITEM_ID = String.raw`[A-Za-z][\w.]*(?:-[\w.]*\w)+`;
+const ID_LIST = String.raw`${ITEM_ID}(?:\s*(?:,(?:\s*and\b)?|&|\+|\band\b)\s*${ITEM_ID})*`;
+const STATE_WORD = 'merged->|merged|done|dropped|stale|wrong|blocked|todo|in-progress|in-review';
+const STATE_AFTER_IDS = new RegExp(String.raw`\b(${ID_LIST}):?\s+(${STATE_WORD})`, 'gi');
+// "merged P-3 blocked" names the state of P-3 after it
+const MERGED_BEFORE_IDS = new RegExp(String.raw`\bmerged:?\s+(${ID_LIST})(?![\w-]|\.\w)(?!:?\s+(?:${STATE_WORD}))`, 'gi');
+const DONE_LINE = /(?:\bDone:|^[ \t]*(?:[-*+][ \t]+)?Done\b)\**(.*)$/gm;
+// on a Done line: the IDs it begins with, and each ID followed by a commit
+const DONE_IDS = new RegExp(String.raw`^[ \t:]*(${ID_LIST})|\b(${ITEM_ID})(?=[ \t]+[0-9a-f]{7,40}\b)`, 'g');
+const STATED_AFTER = new RegExp(String.raw`^:?\s+(?:${STATE_WORD})`, 'i');
+// what is still to happen, not what is: "once P-1 merged", "not merged P-1"
+const CONDITION_BEFORE = /\b(?:not|once|after|when|until|unless|if|before|needs|waits for|waiting for)\s+$/i;
+const CONDITION_MAX_CHARS = 20;
+// the RESUME line says what comes next; its indented lines belong to it
+const RESUME_PART = /\bRESUME:.*(?:\n[ \t]+(?!OWNER|Done\b)\S.*)*/g;
 const LEDGER_STATUS = { merged: 'done', done: 'done', 'merged->': 'dropped', dropped: 'dropped', stale: 'dropped', wrong: 'dropped', blocked: 'owner' };
 
 // ---------- git ----------
@@ -120,24 +135,44 @@ export function findTaskFolder(folders) {
 
 // ---------- ledger ----------
 
+const idsIn = list => list.match(new RegExp(ITEM_ID, 'g'));
+
+function doneLineIds(rest) {
+  return [...rest.matchAll(DONE_IDS)]
+    // "Done: P-9 stale" states its own word
+    .filter(match => !STATED_AFTER.test(rest.slice(match.index + match[0].length)))
+    .flatMap(match => idsIn(match[1] ?? match[2]));
+}
+
 // A ledger is written newest entry first, so the first state named for an item is its newest one.
 function ledgerStates(text) {
+  const told = text.replace(/\r\n/g, '\n').replace(RESUME_PART, '');
+  const claims = [
+    ...[...told.matchAll(STATE_AFTER_IDS)].map(match => ({ at: match.index, ids: idsIn(match[1]), word: match[2] })),
+    ...[...told.matchAll(MERGED_BEFORE_IDS)].map(match => ({ at: match.index, ids: idsIn(match[1]), word: 'merged' })),
+    ...[...told.matchAll(DONE_LINE)].map(match => ({ at: match.index, ids: doneLineIds(match[1]), word: 'done' })),
+  ];
   const states = new Map();
-  for (const [, id, word] of text.matchAll(LEDGER_STATE)) {
-    if (!states.has(id)) states.set(id, LEDGER_STATUS[word.toLowerCase()] ?? 'open');
+  for (const { at, ids, word } of claims.sort((left, right) => left.at - right.at)) {
+    if (CONDITION_BEFORE.test(told.slice(Math.max(0, at - CONDITION_MAX_CHARS), at))) continue;
+    for (const id of ids) {
+      if (!states.has(id)) states.set(id, LEDGER_STATUS[word.toLowerCase()] ?? 'open');
+    }
   }
   return states;
 }
 
-// The items of the plan beside a ledger (x.ledger.md -> x.md) with their states from the ledger; null without a plan
-// that lists items, since the total is then not known.
+// The items of the plan beside a ledger (x.ledger.md -> x.md) with their states from the ledger, as { tasks, unstated },
+// unstated counting the items the ledger states nothing about; null without a plan that lists items, since the total is
+// then not known.
 export function readLedger(ledgerPath) {
   const planPath = ledgerPath.replace(/\.ledger\.md$/i, '.md');
   if (planPath === ledgerPath || !fs.existsSync(planPath)) return null;
   const states = ledgerStates(fs.readFileSync(ledgerPath, 'utf8'));
   const items = new Map([...fs.readFileSync(planPath, 'utf8').matchAll(PLAN_ITEM)].map(match => [match[1], match[2].trim()]));
   if (items.size === 0) return null;
-  return [...items].map(([id, title]) => ({
+  const tasks = [...items].map(([id, title]) => ({
     id, title, group: groupOf(id), status: states.get(id) ?? 'open', allPassed: false, doneAt: null, doneDate: null, doneCommit: null,
   }));
+  return { tasks, unstated: tasks.filter(task => !states.has(task.id)).length };
 }

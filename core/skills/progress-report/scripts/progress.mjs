@@ -93,8 +93,8 @@ function loadTasks(options, checkouts) {
     const { tasks, unreadable } = readTaskFolder(folder);
     if (tasks.length > 0) return { source: folder, tasks, unreadable };
   }
-  const items = options.ledger && readLedger(options.ledger);
-  return items ? { source: options.ledger, tasks: items, unreadable: 0 } : null;
+  const ledger = options.ledger && readLedger(options.ledger);
+  return ledger ? { source: options.ledger, ...ledger, unreadable: 0 } : null;
 }
 
 function percentOf(part, whole) {
@@ -141,6 +141,7 @@ function progressOf(loaded, commits) {
     percent: percentOf(done, counted.length),
     dropped: loaded.tasks.length - counted.length,
     unreadable: loaded.unreadable,
+    unstated: loaded.unstated ?? 0,
     groups: groupCounts(counted),
     unmarked: unmarkedTasks(counted.filter(task => task.status !== 'done'), commits),
   };
@@ -318,6 +319,7 @@ function progressLines(progress) {
   if (progress.groups.length > 0) lines.push(`  groups: ${progress.groups.map(group => `${group.name} ${group.done}/${group.total}`).join(', ')}`);
   if (progress.dropped > 0) lines.push(`  not counted: ${progress.dropped} dropped`);
   if (progress.unreadable > 0) lines.push(`  not read: ${progress.unreadable} damaged task files`);
+  if (progress.unstated > 0) lines.push(`  no state in the ledger: ${progress.unstated} plan ${progress.unstated === 1 ? 'item' : 'items'}, counted as open`);
   if (progress.unmarked.length > 0) lines.push(`  maybe finished, not marked: ${listText(progress.unmarked.map(item => `${item.id} (${item.reason})`)).join(', ')}`);
   return lines;
 }
