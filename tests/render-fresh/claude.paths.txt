@@ -236,6 +236,7 @@ skills/tailor-cv/reference.md
 skills/tailor-cv/references/docx-cleanup.md
 skills/tailor-cv/references/without-poppler.md
 skills/tailor-cv/scripts/convert.ps1
+skills/tailor-cv/scripts/docx-hidden.ps1
 skills/task-decompose/SKILL.md
 skills/tasks-runtimes/SKILL.md
 skills/tdd/SKILL.md

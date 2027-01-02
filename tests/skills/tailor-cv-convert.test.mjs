@@ -4,7 +4,8 @@
 // with LibreOffice, and that PDF turns back into a .docx through Word; a small generated .html page becomes a .docx
 // with both engines, and that .docx a PDF; a TEMP path with a space neither hangs LibreOffice nor moves the folders
 // beside it. A conversion whose program is not on this PC (Word, LibreOffice) is skipped with the script's own
-// message as the reason.
+// message as the reason. It also checks scripts/docx-hidden.ps1: every render has it and step 8 runs it, and it names the
+// hidden parts of a generated .docx.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -35,6 +36,24 @@ const NOTES_HTML = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Job 
   '<h1>Job notes</h1><ul><li>Requirement: C# – strong</li></ul>' +
   '<table><tr><th>Keyword</th><th>Found</th></tr><tr><td>.NET</td><td>yes</td></tr></table></body></html>';
 
+// A CV with parts its pages do not show: a photo no part uses any more, a comment file, a tracked insertion, a thumbnail
+// and a relationship to a missing part. The logo the header shows is not one of them.
+const OFFICE_RELATIONSHIPS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const NAMESPACES = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="${OFFICE_RELATIONSHIPS}"`;
+const relationships = entries => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+  entries.map(([id, type, target]) => `<Relationship Id="${id}" Type="${OFFICE_RELATIONSHIPS}/${type}" Target="${target}"/>`).join('') + '</Relationships>';
+const HIDDEN_PARTS = {
+  ...DOCX_PARTS,
+  'word/document.xml': `<w:document ${NAMESPACES}><w:body><w:p><w:ins w:id="1" w:author="A"><w:r><w:t>Added</w:t></w:r></w:ins></w:p><w:sectPr><w:headerReference w:type="default" r:id="rId2"/></w:sectPr></w:body></w:document>`,
+  'word/_rels/document.xml.rels': relationships([['rId2', 'header', 'header1.xml'], ['rId3', 'image', 'media/old.png'], ['rId4', 'comments', 'comments.xml'], ['rId5', 'image', 'media/gone.png']]),
+  'word/header1.xml': `<w:hdr ${NAMESPACES}><w:p><w:r><w:pict r:id="rId1"/></w:r></w:p></w:hdr>`,
+  'word/_rels/header1.xml.rels': relationships([['rId1', 'image', 'media/logo.png']]),
+  'word/comments.xml': `<w:comments ${NAMESPACES}/>`,
+  'word/media/old.png': 'old photo',
+  'word/media/logo.png': 'logo',
+  'docProps/thumbnail.jpeg': 'thumbnail',
+};
+
 let testDir;
 let docxPath;
 let htmlPath;
@@ -59,17 +78,20 @@ function assertPdf(filePath) {
   assert.equal(fs.readFileSync(filePath).subarray(0, 5).toString('latin1'), '%PDF-', `${filePath} is a PDF`);
 }
 
-before(() => {
-  testDir = fs.mkdtempSync(path.join(SCRATCH_BASE, 'tailor-cv-'));
-  const partsDir = path.join(testDir, 'parts');
-  for (const [name, text] of Object.entries(DOCX_PARTS)) {
+function zipParts(parts, partsDir, zipPath) {
+  for (const [name, text] of Object.entries(parts)) {
     fs.mkdirSync(path.dirname(path.join(partsDir, name)), { recursive: true });
     fs.writeFileSync(path.join(partsDir, name), text);
   }
-  docxPath = path.join(testDir, 'CV.docx');
-  const zip = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command',
+  return spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command',
     '$ErrorActionPreference="Stop"; [IO.Compression.ZipFile]::CreateFromDirectory($env:FIXTURE_PARTS, $env:FIXTURE_DOCX)'],
-  { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: { ...process.env, FIXTURE_PARTS: partsDir, FIXTURE_DOCX: docxPath } });
+  { encoding: 'utf8', timeout: RUN_TIMEOUT_MS, env: { ...process.env, FIXTURE_PARTS: partsDir, FIXTURE_DOCX: zipPath } });
+}
+
+before(() => {
+  testDir = fs.mkdtempSync(path.join(SCRATCH_BASE, 'tailor-cv-'));
+  docxPath = path.join(testDir, 'CV.docx');
+  const zip = zipParts(DOCX_PARTS, path.join(testDir, 'parts'), docxPath);
   // without pwsh the tests that run the script fail by themselves; the checks of its text still run
   if (zip.error?.code !== 'ENOENT') assert.equal(zip.status, 0, zip.stderr);
   htmlPath = path.join(testDir, 'notes.html');
@@ -92,6 +114,43 @@ test('the LibreOffice profile address is made by the Uri class, never by joining
   const script = fs.readFileSync(CONVERT, 'utf8');
   assert.doesNotMatch(script, /file:\/\//);
   assert.match(script, /\$profileUrl = \[Uri\]::new\(\(Join-Path \$workFolder 'profile'\)\)\.AbsoluteUri/);
+});
+
+test('every render has docx-hidden.ps1, and step 8 of its SKILL.md runs it', () => {
+  for (const target of renderClients(ALL_CLIENTS)) {
+    const skillDir = path.join(target.treeDir, 'skills', 'tailor-cv');
+    assert.ok(fs.existsSync(path.join(skillDir, 'scripts', 'docx-hidden.ps1')), `${target.id}: no docx-hidden.ps1`);
+    const skill = fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8');
+    const checks = skill.slice(skill.indexOf('## 8. Check the CV'), skill.indexOf('## 9. Job document'));
+    assert.match(checks, /\/tailor-cv\/scripts\/docx-hidden\.ps1" -Path /, target.id);
+  }
+});
+
+test('docx-hidden.ps1 names each hidden part of a .docx, passes a clean one and changes neither', t => {
+  const script = path.join(TREE_DIR, 'skills', 'tailor-cv', 'scripts', 'docx-hidden.ps1');
+  const runHidden = target => spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-File', script, '-Path', target], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+  const hiddenDocx = path.join(testDir, 'hidden.docx');
+  const zip = zipParts(HIDDEN_PARTS, path.join(testDir, 'hidden-parts'), hiddenDocx);
+  if (zip.error?.code === 'ENOENT') return t.skip('pwsh is not installed');
+  assert.equal(zip.status, 0, zip.stderr);
+  const before = fs.readFileSync(hiddenDocx);
+
+  const found = runHidden(hiddenDocx);
+  assert.equal(found.status, 1, found.stderr);
+  assert.deepEqual(found.stdout.trim().split(/\r?\n/).sort(), [
+    'comments: word/comments.xml',
+    'picture no part uses: word/media/old.png',
+    'relationship to a missing part: word/_rels/document.xml.rels rId5 -> word/media/gone.png',
+    'thumbnail: docProps/thumbnail.jpeg',
+    'tracked changes: word/document.xml',
+  ]);
+  assert.deepEqual(fs.readFileSync(hiddenDocx), before);
+
+  const clean = runHidden(docxPath);
+  assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+  assert.match(clean.stdout, /^Nothing hidden found: /);
+  assert.equal(runHidden(path.join(testDir, 'missing.docx')).status, BAD_ARGUMENTS);
+  assert.equal(runHidden(htmlPath).status, BAD_ARGUMENTS);
 });
 
 test('a missing input file exits 2 with a message', () => {

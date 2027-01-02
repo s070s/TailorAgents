@@ -118,9 +118,10 @@ number (` (2)`). Only files this run made are replaced. Name the kept files in t
 - Fact check: every line traces to the fact inventory or a confirmed answer; remove any that does not.
 - No removed personal detail is left (header, footer, document properties: author is fine, nothing else personal).
 - Nothing hidden is left in the `.docx` (the employer gets it; neither a `word/document.xml` edit nor `convert.ps1`
-  removes parts the pages no longer show). List its zip. When it holds `word/media/`, `word/comments*.xml`,
-  `word/people.xml` or `docProps/thumbnail.*`, or the text has tracked changes (`w:del`, `w:ins`, `w:moveFrom`,
-  `w:moveTo`): `references/docx-cleanup.md`.
+  removes parts the pages no longer show):
+  `pwsh -NoProfile -NonInteractive -File "{{agents:skills-dir}}/tailor-cv/scripts/docx-hidden.ps1" -Path "<cv.docx>"`
+  Exit 0 = clean; 1 = it names what is left: take that out as `references/docx-cleanup.md` says and run it again;
+  2 = the file cannot be read.
 
 ## 9. Job document (private, not for the employer)
 `PRIVATE - <Company> - <Role> - job notes.docx` and `.pdf` in the save folder (a taken name: step 7), {{agents:tailor-cv-job-notes}}. Contents as reference.md "Job document": the employer's problem and pitch, the requirement map,
