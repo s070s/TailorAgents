@@ -6,8 +6,8 @@
 #   test count), or if the log says no tests ran (ZERO_TESTS_RE: '# tests 0', 'ℹ tests 0', 'Ran 0 tests',
 #   'collected 0 items', 'no tests found', 'No test matches the given testcase filter', cargo's '0 passed;', go's
 #   '[no tests to run]' and '[no test files]', a Jest or Vitest total of only skipped and todo tests, ...),
-#   unless another line reports a positive pass count (POSITIVE_PASS_RE, go's 'ok <package> <time>' too): a run over
-#   several packages can print "0 passed" for an empty one and "12 passed" for the rest.
+#   unless another line reports a positive pass count (POSITIVE_PASS_RE, go's 'ok <package> <time>' and cargo's
+#   'N measured;' too): a run over several packages can print "0 passed" for an empty one and "12 passed" for the rest.
 #   -z allows a run with 0 tests or only skipped tests (a command that is not a test runner, a run meant to skip all).
 # Prints one line: VERDICT PASS|FAIL (<reason>) log=<path>   and exits 0 (PASS) / 1 (FAIL) / 2 (usage, a log that
 # cannot be written, or a pattern that is not a valid regular expression; the command did not run).
@@ -18,14 +18,15 @@ set -uo pipefail
 t=${VERDICT_TIMEOUT:-300}; err=${VERDICT_ERROR_RE:-}; pass=""; log=""; allow_zero=0
 # Totals that mean "nothing ran" in common runners. cargo prints "0 passed;" for every target without tests, and go test
 # "[no tests to run]" or "[no test files]" for every package without a match: a positive count beside them clears them.
-# go names no count, so its positive form is an "ok" line with nothing after the time or the coverage, or with -json the
+# cargo bench counts its benchmarks as "measured". go names no count, so its positive form is an "ok" line with nothing
+# after the time or the coverage (behind a task runner's prefix with go's own two spaces after "ok"), or with -json the
 # pass event of a test. Jest and Vitest count the tests that a -t filter does not match as skipped, so a total of only
 # skipped and todo tests means nothing ran.
 # node --test marks its totals with "#" (tap reporter) or "ℹ" (spec reporter, on Node 24 also the default when the output
 # goes to a file). The mark is matched as any one word: grep counts "ℹ" as a letter in a UTF-8 locale and as three bytes
 # in the C locale.
 ZERO_TESTS_RE='^([^[:space:]]+[[:space:]])?tests 0$|Tests:[[:space:]]+0 total|^Ran 0 tests|collected 0 items|no tests? (found|ran|are available|is available|match(es|ed) the (given testcase )?filter)|no test files found|\[no tests to run]|\[no test files]|(^|[^0-9.])0 (tests? )?(passing|passed)|^[[:space:]]*Tests:?[[:space:]]+([0-9]+ (skipped|todo)(, | [|] )?)+( ?[(][0-9]+[)]|[0-9]+ total)$'
-POSITIVE_PASS_RE='^([^[:space:]]+[[:space:]])?pass [1-9]|(^|[^0-9.])[1-9][0-9]* (tests? )?(passing|passed)|Passed:[[:space:]]+[1-9]|^ok[[:space:]]+[^[:space:]]+[[:space:]]+([0-9]+([.][0-9]+)?s|[(]cached[)])([[:space:]]+coverage: ([0-9]+([.][0-9]+)?% of statements( in [^[]+)?|\[no statements]))?[[:space:]]*$|"Action":"pass".*"Test":'
+POSITIVE_PASS_RE='^([^[:space:]]+[[:space:]])?pass [1-9]|(^|[^0-9.])[1-9][0-9]* (tests? )?(passing|passed)|Passed:[[:space:]]+[1-9]|(^|[^0-9.])[1-9][0-9]* measured;|(^ok[[:space:]]+|[[:space:]]ok[[:space:]]{2,})[^[:space:]]+[[:space:]]+([0-9]+([.][0-9]+)?s|[(]cached[)])([[:space:]]+coverage: ([0-9]+([.][0-9]+)?% of statements( in [^[]+)?|\[no statements]))?[[:space:]]*$|"Action":"pass".*"Test":'
 usage() { echo "usage: verdict.sh [-t s] [-e re] [-p re] [-l log] [-z] -- cmd..." >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case $1 in

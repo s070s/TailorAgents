@@ -1320,6 +1320,8 @@ describeEachClient(ALL_CLIENTS, target => {
       ['ok  \texample.com/a\t0.002s\tcoverage: 0.0% of statements [no tests to run]'],
       ['ok  \texample.com/a\t(cached) [no tests to run]'],
       ['?   \texample.com/a\t[no test files]'],
+      // prose that ends like a go "ok" line is none: after a prefix go's own two spaces are needed
+      ['cache ok after 3s', '?   \texample.com/a\t[no test files]'],
     ];
     for (const lines of noTest) {
       const result = judge(lines);
@@ -1337,6 +1339,14 @@ describeEachClient(ALL_CLIENTS, target => {
     for (const line of ran) {
       const result = judge(['?   \texample.com/a\t[no test files]', 'ok  \texample.com/c\t0.002s [no tests to run]', line]);
       assert.equal(result.status, 0, `${line}: ${result.stdout}`);
+    }
+    // cargo counts benchmarks as "measured", and a task runner puts its prefix in front of go's lines
+    for (const lines of [
+      ['running 1 test', 'test result: ok. 0 passed; 0 failed; 0 ignored; 1 measured; 0 filtered out; finished in 0.00s'],
+      ['api:test: ?   \texample.com/a\t[no test files]', 'api:test: ok  \texample.com/b\t1.234s'],
+    ]) {
+      const result = judge(lines);
+      assert.equal(result.status, 0, `${lines}: ${result.stdout}`);
     }
     // go test -json wraps the same lines in events: a passed test is its positive form
     const noFiles = '{"Action":"output","Package":"example.com/a","Output":"?   \\texample.com/a\\t[no test files]\\n"}';
