@@ -12,6 +12,8 @@ const OUTCOME_LIMIT = 200;
 describeEachClient(ALL_CLIENTS, (target) => {
   const SKILL_DIR = path.join(target.treeDir, 'skills', 'model-fit');
   const SCRIPT = path.join(SKILL_DIR, 'scripts', 'model-fit.mjs');
+  // Codex keeps its config dir read-only but for projects/, so its record lies there
+  const RECORD_DIR = target.id === 'codex' ? 'projects' : '';
 
   function withRecord(body) {
     return () => {
@@ -23,7 +25,7 @@ describeEachClient(ALL_CLIENTS, (target) => {
         return result.stdout;
       };
       const pick = (...args) => ok('pick', ...args).match(/^pick: (\S+)/)[1];
-      body({ run, ok, pick, recordFile: path.join(configDir, 'model-fit.json') });
+      body({ run, ok, pick, configDir, recordFile: path.join(configDir, RECORD_DIR, 'model-fit.json') });
     };
   }
   const SMALL = ['--kind', 'implement', '--size', 's', '--spec', 'clear', '--check', 'auto', '--risk', 'low'];
@@ -42,7 +44,7 @@ describeEachClient(ALL_CLIENTS, (target) => {
     delete env.AGENTS_CONFIG_DIR;
     const result = spawnSync(process.execPath, [script, 'record', ...SMALL, '--pair', 'haiku/medium', '--outcome', 'first'], { encoding: 'utf8', env });
     assert.equal(result.status, 0, result.stderr);
-    assert.ok(fs.existsSync(path.join(configDir, 'model-fit.json')));
+    assert.ok(fs.existsSync(path.join(configDir, RECORD_DIR, 'model-fit.json')));
     // the shell guard refuses a command that names the config folder
     assert.doesNotMatch(fs.readFileSync(path.join(SKILL_DIR, 'SKILL.md'), 'utf8'), /--config-dir/);
   });
@@ -135,6 +137,13 @@ describeEachClient(ALL_CLIENTS, (target) => {
     assert.equal(pick(...SMALL), 'haiku/medium');
   }));
 
+  test('record: writes only where the client may write, and pick reads it back', withRecord(({ ok, pick, configDir, recordFile }) => {
+    for (let index = 0; index < 2; index += 1) ok('record', ...SMALL, '--pair', 'haiku/medium', '--outcome', 'failed');
+    assert.deepEqual(fs.readdirSync(configDir), [RECORD_DIR || 'model-fit.json']);
+    assert.ok(fs.existsSync(recordFile));
+    assert.equal(pick(...SMALL), 'haiku/high');
+  }));
+
   test('the record holds signals, pair, outcome and day only, and stays short; stats sums it up', withRecord(({ ok, recordFile }) => {
     ok('record', ...SMALL, '--pair', 'haiku/medium', '--outcome', 'first');
     const entries = JSON.parse(fs.readFileSync(recordFile, 'utf8')).outcomes;
@@ -149,6 +158,7 @@ describeEachClient(ALL_CLIENTS, (target) => {
   }));
 
   test('a damaged record is named, not overwritten, and pick goes on without it', withRecord(({ run, recordFile }) => {
+    fs.mkdirSync(path.dirname(recordFile), { recursive: true });
     fs.writeFileSync(recordFile, '{ broken');
     const pick = run('pick', ...SMALL);
     assert.equal(pick.status, 0);
@@ -173,5 +183,6 @@ describeEachClient(ALL_CLIENTS, (target) => {
     assert.match(skill, /every acceptance criterion/);
     assert.match(skill, /no pair can promise/);
     assert.match(skill, /prompt cache/);
+    assert.match(skill, /only a hint/);
   });
 });

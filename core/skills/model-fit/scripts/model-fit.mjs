@@ -5,7 +5,8 @@
 //   node model-fit.mjs record --kind <kind> [same signals as pick] --pair <model>/<effort> --outcome first|fixed|failed
 //   node model-fit.mjs stats
 // All take --config-dir <dir>, else env AGENTS_CONFIG_DIR, else the config dir this skill is installed for (the skill
-// passes none: the shell guard refuses a command that names it). The record <config dir>/model-fit.json holds the signals, the
+// passes none: the shell guard refuses a command that names it). The record model-fit.json lies in the config dir, or in the
+// folder below it that the render names for a client that keeps the rest of that dir read-only. It holds the signals, the
 // pair, the outcome and the day of the last 200 tasks: no project name, path or text.
 // Exit: 0 ok, 1 the record cannot be read or written, 2 usage, 3 no stronger pair left.
 import fs from 'node:fs';
@@ -46,6 +47,7 @@ const OUTCOMES = ['first', 'fixed', 'failed'];
 
 const WORKFLOW_SCRIPT = path.join('scripts', 'workflow.mjs');
 const RECORD_FILE_NAME = 'model-fit.json';
+const RECORD_FOLDER = '{{agents:model-fit-record-folder}}';
 const RECORD_LIMIT = 200;
 const RECENT_TASKS = 5;
 const FAILURES_TO_START_HIGHER = 2;
@@ -126,7 +128,7 @@ function recordPath(options) {
   if (!configDir) throw new UsageError('no config dir: pass --config-dir <dir> or set AGENTS_CONFIG_DIR');
   // A quoted "~/..." is not expanded by the shell.
   const expanded = /^~(?=$|[\\/])/.test(configDir) ? os.homedir() + configDir.slice(1) : configDir;
-  return path.join(path.resolve(expanded), RECORD_FILE_NAME);
+  return path.join(path.resolve(expanded), RECORD_FOLDER, RECORD_FILE_NAME);
 }
 
 function readRecord(filePath) {
@@ -145,6 +147,7 @@ function readRecord(filePath) {
 function writeRecord(filePath, outcomes) {
   const temporaryPath = `${filePath}.${process.pid}.tmp`;
   try {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
     fs.writeFileSync(temporaryPath, `${JSON.stringify({ outcomes }, null, 1)}\n`);
     fs.renameSync(temporaryPath, filePath);
   } catch (error) {

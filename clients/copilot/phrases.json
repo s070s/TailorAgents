@@ -279,6 +279,7 @@
   ],
   "model-fit-names": " `haiku`, `sonnet`, `opus` and `fable` are steps here: skill `workflow`, `references/models.md` says which model each one means.",
   "model-fit-prices": "The steps go from cheap to dear; what each costs here is in the client's own model list.",
+  "model-fit-record-folder": "",
   "workflow-session-switches": "no",
   "models-session": "The agent cannot switch its own session here. Name the way: in the app the model picker below the message box (the choice also becomes the default for new sessions), in a terminal `/model` or `copilot --model <id>`.",
   "models-helpers": "- The helper call takes a model and an effort, where this session's tool shows such parameters; they win over the settings and the helper's file.\n- For good: `subagents.agents.<helper>` with `model` and `effortLevel` in `~/.copilot/settings.json`."

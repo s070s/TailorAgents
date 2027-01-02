@@ -28,7 +28,7 @@ Script: `node "{{agents:skills-dir}}/model-fit/scripts/model-fit.mjs" <pick|next
 3. **Say it in one line** before the work: pair, ultracode state, why. No question.
 4. **Do it with that pair** (next section).
 5. **Check**: run the check of every acceptance criterion and read the diff. The `reviewer` pass follows the `review` setting; with `review=off` the main session does this check itself. A helper's "done" is no evidence.
-6. **Correct**: `record ... --pair <pair> --outcome first`. **Not correct**: next section but one.
+6. **Correct**: `record ... --pair <pair> --outcome first`. A record that fails: say it once and go on, it is only a hint. **Not correct**: next section but one.
 
 ## How a pair does the work
 - **A helper** (normal case): its call carries the pair (how: skill `workflow`, `references/models.md`): `searcher` for search, `implementer` for changes, `reviewer` for reviews. The brief holds the criteria and their checks, since a small model does what the brief says and little more.
@@ -48,7 +48,7 @@ Script: `node "{{agents:skills-dir}}/model-fit/scripts/model-fit.mjs" <pick|next
 ## Why these pairs
 {{agents:model-fit-prices}} At `low` a model skips checks more often, so only search and spelled-out edits run there. `max` is left out: much more usage, often for no gain.
 
-The record (`model-fit.json` in the config dir) moves the start: two failures in the last five tasks of the same signals start one pair higher, three clean first tries in a row try one pair lower. `stats` prints it. A new model generation: check the prices and the documented start levels, then delete the record.
+The record (`model-fit.json`) moves the start: two failures in the last five tasks of the same signals start one pair higher, three clean first tries in a row try one pair lower. `stats` prints it. A new model generation: check the prices and the documented start levels, then delete the record.
 
 ## Mistakes
 | Mistake | Instead |

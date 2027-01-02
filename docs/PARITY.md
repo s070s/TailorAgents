@@ -353,6 +353,7 @@ The gap reasons are those of `file:plugins.json`: OpenCode loads only its own pl
 | `heavy-background` | text: "or run it in the background" (Claude's background shell) | gap: the shell tool takes `background` (OPENCODE-FACTS §9); not used, the stop guard cannot track it | text: "here: how long you wait" (the shell call has no timeout: CLIENT-FACTS Codex "Long shell calls") | gap: the rules use the powershell tool's `mode: "async"`, not probed |
 | `heavy-shell` | wording only: Claude Code's Bash tool is Git Bash | wording only: OpenCode's `shell` is Git Bash (OPENCODE-FACTS §2) | text: (Git Bash; `--pwsh` for PowerShell) | text: same as Codex |
 | `model-fit-names` | gap: not needed: the names are Claude's own models | text: the four names are steps, explained in `references/models.md` | text: same | text: same |
+| `model-fit-record-folder` | gap: not needed: the record lies in the config dir | gap: same | text: `projects`, the only part of the config dir its sandbox may write (CLIENT-FACTS Codex "Sandbox write roots") | gap: same |
 | `parallel-helpers-4` | text: "SendMessage, or" (message a running helper) | text: `subagent` with the helper's `sessionID` (OPENCODE-FACTS §9) | text: `followup_task`, or `send_input` | gap: no tool to message a running subagent recorded |
 | `rule-powershell-2` | text: "no hook noise," | wording only: the rule is the same | wording only | wording only |
 | `session-closeout-1` | text: `.claude/launch.json` (the desktop app's preview servers) | gap: no launch file | gap: no launch file | gap: no launch file |

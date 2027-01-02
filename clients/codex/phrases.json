@@ -186,6 +186,7 @@
   ],
   "model-fit-names": " `haiku`, `sonnet`, `opus` and `fable` are steps here: skill `workflow`, `references/models.md` says which model each one means.",
   "model-fit-prices": "The steps go from cheap to dear; what each costs here is in the client's own model list.",
+  "model-fit-record-folder": "projects",
   "workflow-session-switches": "no",
   "models-session": "The agent cannot switch its own session here. Name the way: in the app the model and effort control below the message box, in a terminal `/model`; for every new session `model` and `model_reasoning_effort` in `~/.codex/config.toml`.",
   "models-helpers": "- The `spawn_agent` call takes `model` and `reasoning_effort`, where this session's tool shows them.\n- The role's own file wins over the call, and the installed role files set the effort: a call of a role changes its model only (and not even that when the file has a `model` line). For another effort start a helper without a role and put the role's task and limits into its brief; never for the work of `reviewer`, `security-reviewer` or `releaser`.\n- For good: `model` in `~/.codex/agents/<role>.toml` (install.ps1 `-CodexAgentModel <role>=<model id>`)."
