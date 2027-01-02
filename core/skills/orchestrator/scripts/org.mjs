@@ -38,8 +38,8 @@ const SKILL_LINE = /^- ([a-z0-9][a-z0-9-]*)(?: \([a-z ]+\))?: /;
 // What a search word counts by the best place of a card that holds it. The department name counts little: every card
 // of a department holds it.
 const WEIGHTS = { name: 6, purpose: 3, skill: 2, department: 1.5, body: 1 };
-// Words of a request that say nothing about the work.
-const STOP_WORDS = new Set(['an', 'the', 'to', 'of', 'for', 'on', 'in', 'up', 'and', 'or', 'with', 'my', 'our', 'your', 'new', 'how', 'is', 'it', 'this', 'that', 'some']);
+// Words of a request that say nothing about the work. "it" is not one: IT is a field with its own roles.
+const STOP_WORDS = new Set(['an', 'the', 'to', 'of', 'for', 'on', 'in', 'up', 'and', 'or', 'with', 'my', 'our', 'your', 'new', 'how', 'is', 'this', 'that', 'some']);
 // Single letters that name a language.
 const ONE_LETTER_WORDS = new Set(['c', 'r']);
 

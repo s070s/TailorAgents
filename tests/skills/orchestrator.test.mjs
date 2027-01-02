@@ -66,6 +66,7 @@ const PLAIN_REQUESTS = {
   'build a react component': 'react-specialist', 'next.js app': 'nextjs-specialist', 'android apps': 'android-engineer',
   'android app': 'android-engineer', 'write release notes': 'release-notes-specialist', 'migrate a database': 'database-migration-specialist',
   'check the apis': 'api-engineer', 'write documentation': 'technical-writer', c: 'c-specialist', r: 'r-specialist',
+  'IT manager': 'it-manager', 'IT director': 'it-director', 'IT support': 'it-support-engineer',
 };
 
 test('find puts the role for a plain request among the first three, also for plurals and the languages C and R', () => {
