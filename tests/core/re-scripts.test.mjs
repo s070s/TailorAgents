@@ -1027,14 +1027,17 @@ test('re_workspace.py init makes the Ghidra project folder in the scratch folder
     const target = writeFile(directory, 'app.exe', makePe());
     const repo = path.join(directory, 'repo');
     fs.mkdirSync(repo);
+    // the source script, so its temp name is given: the default is a slot that a render fills, and its colon makes no folder on Windows
     const script = path.join(SKILLS_DIR, 'reverse-engineer', 'scripts', 're_workspace.py');
-    const init = () => spawnSync('uv', ['run', '--no-project', 'python', '-I', script, 'init', target, '--repo', repo, '--json'], {
+    const init = () => spawnSync('uv', ['run', '--no-project', 'python', '-I', script, 'init', target, '--repo', repo, '--temp-name', 're-test', '--json'], {
       encoding: 'utf8', timeout: SCRIPT_TIMEOUT_MS, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', TEMP: directory, TMP: directory, TMPDIR: directory },
     });
     for (const run of ['first', 'second']) {
       const result = init();
       assert.equal(result.status, 0, `${run} run: ${result.stderr}`);
-      assert.ok(fs.statSync(path.join(JSON.parse(result.stdout).scratch, 'ghidra')).isDirectory(), `${run} run`);
+      const { scratch } = JSON.parse(result.stdout);
+      assert.deepEqual(scratch.split(/[\\/]/).slice(-3), ['re-test', 're', 'app.exe'], `${run} run`);
+      assert.ok(fs.statSync(path.join(scratch, 'ghidra')).isDirectory(), `${run} run`);
     }
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
