@@ -41,13 +41,14 @@ Remove a junction before deleting the worktree: `scripts/remove-folder.mjs --pat
 
 ## Deleting folders
 1. `node "{{agents:skills-dir}}/windows-dev-env/scripts/remove-folder.mjs" --path <folder>`. Exit 0 = gone; 1 = a
-   `refused` (drive root, home or above, main repo checkout, `.git` folder, folder holding the cwd or git repos) or
-   `locked` line. `it holds <n> git repositories: …` = nothing was deleted; check each one for unpushed work
+   `refused` or `locked` line (what is refused: below). `it holds <n> git repositories: …` = nothing was deleted; check each one for unpushed work
    (`git -C <repo> log HEAD --branches --not --remotes --oneline`, `git status`, `git stash list`) before `--allow-repos`.
    A `locked … (could not check or unlink: <links>; nothing deleted …)` line = a junction or symlink inside could not be removed and nothing was deleted: remove that link with `[System.IO.Directory]::Delete("<link>")` (never `$true`), then rerun.
    A `--path` that is itself a junction is unlinked only (target untouched); junctions inside are unlinked before the
    delete; long paths are emptied by mirroring; locks are reported with the likely holder. It refuses a drive root, the
-   home folder (and the Users folder), the Windows, Program Files and ProgramData folders, a main repo checkout, a `.git`
+   home folder (and the Users folder), the Windows, Program Files and ProgramData folders, `%TEMP%` and this client's
+   folder in it, Desktop, Documents, Downloads, Pictures, Music, Videos, AppData (Local, Roaming), OneDrive and those
+   folders in it, `.ssh`, `.gnupg` and the config dir (folders inside all of these may go), a main repo checkout, a `.git`
    folder and a folder holding the cwd; exit 1 = something refused or still there. It also refuses a folder with git repos
    anywhere in it and names them (not inside `%TEMP%`, where clones are throw-away). A single file goes only inside
    `%TEMP%`; elsewhere `rm` / `Remove-Item` with its ask.

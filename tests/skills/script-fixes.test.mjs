@@ -273,6 +273,35 @@ syncBuiltinESMExports();
     }
   });
 
+  test('remove-folder.mjs refuses the temp folder, this client\'s folder in it and the user\'s main folders, not what is inside', () => {
+    const home = makeFolder(path.join('rf-keep', 'home'));
+    const temp = makeFolder(path.join('rf-keep', 'temp'));
+    const cloud = makeFolder(path.join('rf-keep', 'cloud'));
+    const moved = makeFolder(path.join('rf-keep', 'moved-config'));
+    const configDir = path.join(home, ...target.client.configDirDefault.at(-1).replace(/^~\//, '').split('/'));
+    const names = ['Desktop', 'Documents', 'Downloads', 'Pictures', 'Music', 'Videos', 'AppData', 'AppData/Local', 'AppData/Roaming', '.ssh', '.gnupg'];
+    const kept = [temp, path.join(temp, target.tempName), ...names.map(name => path.join(home, name)), configDir, cloud,
+      path.join(cloud, 'Documents'), moved];
+    const env = { [target.configDirEnv]: moved, XDG_CONFIG_HOME: undefined, OneDrive: cloud, OneDriveConsumer: undefined, OneDriveCommercial: undefined };
+    for (const folder of kept) {
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, 'keep.txt'), 'keep');
+    }
+    for (const folder of kept) {
+      const refused = runRemoveFolder(folder, undefined, { home, temp, env });
+      assert.equal(refused.code, 1, `${folder}: ${refused.output}`);
+      assert.match(refused.output, /^refused /m);
+      assert.ok(fs.existsSync(path.join(folder, 'keep.txt')), `${folder} lost its files`);
+    }
+    for (const parent of [path.join(temp, target.tempName), path.join(home, 'Documents'), path.join(home, 'AppData', 'Local'), configDir]) {
+      const inside = path.join(parent, 'own');
+      fs.mkdirSync(inside);
+      const allowed = runRemoveFolder(inside, undefined, { home, temp, env });
+      assert.equal(allowed.code, 0, `${inside}: ${allowed.output}`);
+      assert.ok(!fs.existsSync(inside), `${inside} is still there`);
+    }
+  });
+
   // Asked of the exported refusal(), never of a run that could delete: the only --path given is a folder that is gone.
   test('remove-folder.mjs refuses a drive root', () => {
     const roots = [path.parse(testDir).root, ...(process.platform === 'win32' ? ['Q:\\'] : [])]; // Q: holds neither the home nor a system folder

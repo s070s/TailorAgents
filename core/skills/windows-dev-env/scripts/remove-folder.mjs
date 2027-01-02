@@ -5,7 +5,8 @@
 // A --path that is a single file goes only inside the temp folder (a session's logs): elsewhere rm and Remove-Item,
 // which ask first, are the way.
 // Refuses a drive root, the home folder or any folder above it (the Users folder), the Windows, Program Files and
-// ProgramData folders, a folder holding the current directory, a main repo checkout (a folder with a .git
+// ProgramData folders, the temp folder and this client's folder in it, the user's main folders (MAIN_FOLDER_NAMES, also
+// below OneDrive, and the config dir; folders inside these may go), a folder holding the current directory, a main repo checkout (a folder with a .git
 // directory; worktrees have a .git file and stay removable) and a .git folder itself, also when the path reaches it
 // through a link, a short (8.3) name or a subst drive. Refuses a folder with a git repository (a main checkout or a
 // bare one) anywhere in it too, before it unlinks anything, and names them; only --allow-repos lets those go, or a
@@ -16,6 +17,13 @@ import { spawnSync } from "node:child_process";
 import { lstatSync, mkdtempSync, readdirSync, realpathSync, rmdirSync, rmSync, unlinkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
+
+const TEMP_NAME = "{{agents:temp-name}}";
+const CONFIG_DIR_ENV = "{{agents:config-dir-env}}";
+const CONFIG_DIR_DEFAULTS = "{{agents:config-dir-defaults}}".split("|");
+// Directly below the home folder or a OneDrive folder, and never throw-away: the user's files, app data and keys.
+const MAIN_FOLDER_NAMES = ["Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos", "AppData", "AppData/Local", "AppData/Roaming", ".ssh", ".gnupg"];
+const ONEDRIVE_VARIABLES = ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"];
 
 const USAGE = "usage: --path <folder> [--allow-repos]";
 const paths = [];
@@ -131,12 +139,31 @@ function fileRefusal(full) {
   return null;
 }
 
+// The config dir of this client: the one its variable names and the default places.
+function configFolders() {
+  const defaults = CONFIG_DIR_DEFAULTS.map((place) => place
+    .replace(/^~(?=\/|$)/, homedir()).replace(/^\$XDG_CONFIG_HOME(?=\/)/, () => process.env.XDG_CONFIG_HOME || "$"))
+    .filter((place) => !place.startsWith("$"));
+  return [process.env[CONFIG_DIR_ENV], ...defaults].filter(Boolean);
+}
+
+// The user's main folders (the folder itself or one above it; a folder inside may go).
+function mainFolderRefusal(full) {
+  const clouds = ONEDRIVE_VARIABLES.map((name) => process.env[name]).filter(Boolean);
+  const named = [homedir(), ...clouds].flatMap((base) => MAIN_FOLDER_NAMES.map((name) => join(base, name)));
+  const held = [...clouds, ...named, ...configFolders()].find((folder) => isAtOrAbove(full, folder));
+  if (held) return `a folder that is never thrown away (${resolve(held)}) or one above it; name the folder inside it`;
+  return isAtOrAbove(full, join(tmpdir(), TEMP_NAME)) ? "the temp folder, this client's folder in it or a folder above them; name your own folder inside" : null;
+}
+
 // Exported for the tests: a drive root is never tried with a real run.
 export function refusal(full) {
   if (full === parse(full).root) return "a drive root";
   if (isAtOrAbove(full, homedir())) return "the home folder or a folder above it (the Users folder too)";
   const systemRefusal = systemFolderRefusal(full);
   if (systemRefusal) return systemRefusal;
+  const mainRefusal = mainFolderRefusal(full);
+  if (mainRefusal) return mainRefusal;
   if (isAtOrAbove(full, process.cwd())) return "it holds the current directory; cd out first";
   if (isDotGit(full) || isDotGit(realPath(full))) return "the .git folder of a repo";
   try { if (lstatSync(join(full, ".git")).isDirectory()) return "a main repo checkout (.git directory)"; } catch { /* no .git */ }
