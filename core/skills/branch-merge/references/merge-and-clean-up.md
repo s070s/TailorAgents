@@ -25,8 +25,8 @@ Only branches the plan names for deletion and that read `merged` in the overview
 1. With a worktree: `worktree.mjs remove --repo <repo> --name <folder> --branch <branch> --base <target>`. It refuses unsaved
    files; report its reason and never add `--force` on your own.
 2. Local without one: `git branch -d <branch>`. `-D` only for a branch that reads `squash-merged` and that the plan names.
-3. Remote: `git push <remote> --delete <branch>`, only when `git merge-base --is-ancestor <remote>/<branch> <target>` succeeds
-   after a fresh fetch: someone may have pushed to it meanwhile.
+3. Remote: `git push <remote> --delete <branch>`, only when `git merge-base --is-ancestor <remote>/<branch> <remote>/<target>`
+   succeeds after a fresh fetch: someone may have pushed to it meanwhile. Target not pushed: the remote branches stay.
 4. A branch that was not merged stays, local and remote.
 
 ## 7. Report and stop

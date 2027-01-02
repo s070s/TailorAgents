@@ -186,6 +186,13 @@ describeEachClient(ALL_CLIENTS, target => {
     for (const skill of ['git-history-ops', 'git-gh', 'worktree-item-pipeline']) assert.match(textOf(skill), /branch-merge/, skill);
   });
 
+  // The local target may hold merges that were not pushed: only the remote's target shows that a remote branch is safe to delete.
+  everyClientTest('the clean-up compares a remote branch with the remote\'s target, never with the local one', () => {
+    const steps = fs.readFileSync(path.join(target.treeDir, 'skills', 'branch-merge', 'references', 'merge-and-clean-up.md'), 'utf8');
+    const checks = [...steps.matchAll(/merge-base --is-ancestor <remote>\/<branch> (\S+?)`/g)].map(match => match[1]);
+    assert.deepEqual(checks, ['<remote>/<target>']);
+  });
+
   test('facts: author, date, counts, commits, files, worktree, and how the local and the remote branch differ', () => {
     const result = plain();
     assert.equal(result.target.name, 'main');
