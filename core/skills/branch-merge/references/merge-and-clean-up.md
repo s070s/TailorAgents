@@ -4,7 +4,7 @@ Steps 1-3 (overview, choice, plan and the user's yes) are in `SKILL.md`.
 
 ## 4. Merge
 The target gets only a checked result: merge on a branch of its own first.
-1. `node "{{agents:skills-dir}}/parallel-helpers/scripts/worktree.mjs" add --repo <repo> --name <repo>-wt-merge --branch merge/<yyyy-mm-dd> --base <target>`.
+1. `node "{{agents:skills-dir}}/parallel-helpers/scripts/worktree.mjs" add --repo <repo> --name <repo>-wt-merge --branch merge/<yyyy-mm-dd> --base <target>`, adding `--node-modules copy` when `<repo>/node_modules` exists; else install the dependencies there as the project's docs or profile say. Then run the build and the related tests once, before the first merge: red here is the target's own state, not a branch's.
 2. For each branch, in the plan's order: `git merge --no-ff --no-commit <branch>` in that worktree (`origin/<name>` when it is only remote).
 3. A conflict: read `references/conflicts.md` and follow the way the user chose. Not sure: ask, and leave the files as they are.
 4. Before each commit run the build and the related tests: those of the branch's files and of the code it touches. (Two
