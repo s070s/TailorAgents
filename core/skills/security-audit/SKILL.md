@@ -1,6 +1,6 @@
 ---
 name: security-audit
-description: "Scan for vulnerable dependencies, leaked secrets, insecure code; fix the findings. Use for a security check or audit."
+description: "Security check: vulnerable dependencies, leaked secrets, insecure code; fix when asked. Not for an audit by areas (audit)."
 ---
 
 Every build, test and tool run below is a heavy job: `node "{{agents:config-dir-home}}/scripts/heavy.mjs" -- <cmd>`. Notes go to
@@ -11,6 +11,9 @@ Every build, test and tool run below is a heavy job: `node "{{agents:config-dir-
 2. Read the tech guides the plan prints (Security sections) before changing code.
 3. Tests must pass first (skill code-health step 3). Run every scanner the plan prints and record the finding count per
    tool in `<temp>/security-audit/before.md`.
+   The request asks only to check, audit or list → change no file: after this step report the counts and the findings
+   by `path:line` and stop (an audit by areas with a registry: skill audit). A secret is still noted as step 5 says (kind
+   and "rotate" under "Steps only I can do", the code left as it is), and the trufflehog report deleted as step 6 says.
 4. Vulnerable dependency → upgrade it by the rules of skill dependency-upgrades. Insecure code → patch the cause, not
    the symptom. Never silence a finding (no ignore entries, no disable comments, no lowered severities).
 5. A found secret is never printed, quoted or copied: note only `path:line` and its kind. Remove it from the code
