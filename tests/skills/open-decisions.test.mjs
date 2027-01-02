@@ -217,14 +217,17 @@ describeEachClient([FULL_RUN_CLIENT], target => {
         '| P-7 | ../shop-p-7 | p-7 | implementer a1 | blocked (owner) | ask |',
         '| P-8 | ../shop-p-8 | p-8 | implementer a2 | building | review |', '',
         '## Entries', '',
+        '- 2026-12-12 09:00 local. P-11 blocked, owner reminded; P-12 blocked by the owner decision on the host.',
+        '  OWNER (08:00, verbatim): "I want P-10 done this week" -> interpreted as: P-10 first.', '  RESUME: P-13 todo once the owner answered.',
         '- 2026-12-11 09:00 local. The owner answered P-3. Decisions: D-12. P-3 in-progress.', '  RESUME: P-3.',
         '- 2026-12-10 10:00 local. P-3 blocked (owner): which host gets the files? P-4 blocked (owner): which price?', '  RESUME: P-4.',
         '- 2026-12-09 10:00 local. P-4 todo; P-5 MERGED abc1234; P-6 blocked (owner): which name? Decisions: D-11. P-9 blocked (owner): which day?', '  RESUME: P-6.',
-        '- 2026-12-08 10:00 local. P-5 blocked (owner): which logo?', '  RESUME: P-5.', '',
+        '- 2026-12-08 10:00 local. P-5 blocked (owner): which logo?', '  RESUME: P-5.',
+        '- 2026-12-07 10:00 local. P-10 blocked (owner): which disk? P-11 blocked (owner): which key? P-12 blocked (owner): which port? P-13 blocked (owner): which user?', '',
       ].join('\n'),
     });
     const decisions = gather(project, ['--file', path.join(project.root, 'plans', 'shop.ledger.md')]);
-    assert.deepEqual(idsOf(decisions), ['P-4', 'P-6', 'P-7', 'P-9']);
+    assert.deepEqual(idsOf(decisions), ['P-10', 'P-11', 'P-12', 'P-13', 'P-4', 'P-6', 'P-7', 'P-9']);
     assert.match(decisions.find(item => item.id === 'P-4').text, /^P-4 blocked \(owner\): which price\?$/);
   });
 

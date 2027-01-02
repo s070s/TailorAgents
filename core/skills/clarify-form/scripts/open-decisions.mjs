@@ -193,12 +193,16 @@ function decisionFromBlock(block, source) {
 function ledgerEntry(block, source) {
   // inline code is blanked at the same length, so the places stay those of the text
   const masked = block.text.replace(/`[^`]*`/g, code => ' '.repeat(code.length));
-  const found = [...masked.matchAll(ITEM_STATE)].map(match => ({ id: match[1], at: match.index, isBlocked: BLOCKED_BY_OWNER.test(match[2]) }));
+  // a "blocked" that does not say by whom is no status of the ledger list: it tells nothing new about the item
+  const found = [...masked.matchAll(ITEM_STATE)].map(match => ({
+    id: match[1], at: match.index, isBlocked: BLOCKED_BY_OWNER.test(match[2]), isBare: match[2].toLowerCase() === 'blocked',
+  }));
   // "is the re-run done?" names no item
   const named = found.filter(item => item.isBlocked || /\d/.test(item.id));
   const told = QUOTE_OR_PLAN.exec(masked)?.index ?? Infinity;
-  const states = new Map(named.filter(item => item.at < told).map(item => [item.id, item.isBlocked]));
-  for (const item of named) if (!states.has(item.id)) states.set(item.id, item.isBlocked);
+  const states = new Map(named.filter(item => item.at < told && !item.isBare).map(item => [item.id, item.isBlocked]));
+  // from a quote or the resume line on, only a block by the owner counts
+  for (const item of named) if (item.isBlocked && !states.has(item.id)) states.set(item.id, true);
   const ends = [...named.map(item => item.at), ...[...masked.matchAll(ENTRY_LABEL)].map(match => match.index)];
   const items = named.filter(item => item.isBlocked && states.get(item.id)).map(item => {
     const text = block.text.slice(item.at, Math.min(block.text.length, ...ends.filter(end => end > item.at))).replace(/[\s;,]+$/, '');

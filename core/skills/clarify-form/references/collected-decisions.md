@@ -28,7 +28,8 @@ A collected decision also names in the question what waits for it, and ends with
    |---|---|
    | Task `blocked_owner` | `tasks.mjs set <id> todo --note "Owner <date>: <answer>"` (skill project-tasks). A tasks folder outside `.agents/project/`: the same fields, in the way that folder is kept |
    | `Q-###` or an entry marked open in a document | add `Answered <date>: <answer>` to the entry, then change the requirement or design line it decides (skill project-requirements or project-spec) |
-   | Ledger or `wip.md` | a decision row `D-nn` and a new entry that names the item's new status, such as `P-3 todo` (skill program-ledger) |
+   | Ledger | a decision row `D-nn` and a new entry that names the item's new status, such as `P-3 todo` (skill program-ledger) |
+   | `wip.md` | it is edited in place: change or remove the item's `blocked (owner)` line and add the answer under Decisions |
    | Audit registry | the row's route: `now`, or `dropped <date>: <reason>` |
    | Only this conversation | the document that holds the project's decisions; none → the `wip.md` of this project |
 
