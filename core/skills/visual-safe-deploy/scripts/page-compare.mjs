@@ -8,6 +8,8 @@
 // in on scroll and lazy pictures are compared too. Script timers of 2 s and more wait for this script (holdLongTimers), so a slow
 // live site and a fast local build are read in the same state. It is not a pixel compare (SKILL.md step 4 lists what it cannot see): look
 // at the page itself for layout changes.
+// The pages are those of the build's sitemap (or --paths). Unless --paths chose them, the live sitemap of the same name is
+// read too, and a page only it lists is named (ONLY LIVE): the build no longer makes it.
 // Pages load with GET only, from the site's own host and the --allow-hosts, and with no trackers (nothing is sent anywhere);
 // successful live grabs are cached per job (a failed one is never cached, and the older cache of its page is deleted). The local build
 // never loads a file of the live site, also not with --allow-hosts: its old CSS would hide what the build changes.
@@ -22,12 +24,13 @@
 // Prints one line per page×width and "N/N identical". Exit 0 only when every page loaded on both sides and is
 // identical; exit 1 on any difference, a page that did not load (status 0 or 4xx/5xx) or whose content could not be read,
 // CSS of another host that was not loaded (MISSING CSS names it), CSS the local build links from the live site (LIVE CSS),
-// or an empty page list.
+// a page only the live sitemap lists (ONLY LIVE), or an empty page list. A live sitemap that cannot be read is said, and
+// does not change the exit code.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { compare, safeName } from "./compare.mjs";
-import { allowedHosts, countByHost, guardContext, launchBrowser, pagePaths, readArguments, reportBlocked, siteOf, visit } from "./browser.mjs";
+import { allowedHosts, countByHost, guardContext, launchBrowser, pagePaths, readArguments, reportBlocked, siteOf, sitemapPaths, visit } from "./browser.mjs";
 
 const SETTLE_MS = 1200; // most a page may take to settle (carousels, font swaps) after network idle
 const SETTLE_MIN_MS = 300; // always wait this long after the fonts are ready: a late swap must not be missed
@@ -56,6 +59,7 @@ const imageBytes = !options["no-image-bytes"];
 const ownHosts = [new URL(live).host, new URL(local).host];
 const allowHosts = allowedHosts(options);
 const paths = await pagePaths(options, local);
+const onlyLive = await pagesOnlyLive(); // { pages } or { pages: [], failure }
 const widths = String(options.widths ?? "1280,390").split(",").map(Number);
 const shotPaths = options["shot-paths"] === undefined ? [] : [].concat(options["shot-paths"]).flatMap((list) => String(list).split(","));
 if (shotPaths.length && !options.shots) { console.error("--shot-paths needs --shots <folder>"); process.exit(2); }
@@ -64,6 +68,18 @@ if (unknownShotPaths.length) { console.error(`--shot-paths: ${unknownShotPaths.j
 mkdirSync(join(out, "livecache"), { recursive: true });
 if (options.shots) mkdirSync(String(options.shots), { recursive: true });
 const loaded = (status) => status >= 200 && status < 400;
+
+// The query passes an edge cache that would answer with an older sitemap. A slash at the end makes no other page.
+async function pagesOnlyLive() {
+  if (options.paths) return { pages: [] };
+  const name = String(options.sitemap ?? "sitemap.xml").split(/[\\/]/).pop().split("?")[0];
+  const withoutSlash = (path) => path.replace(/(?<=.)\/$/, "");
+  const built = new Set(paths.map(withoutSlash));
+  try {
+    const listed = await sitemapPaths(`${live}/${name}?x=${Date.now()}`, options.prefixes);
+    return { pages: listed.filter((path) => !built.has(withoutSlash(path))) };
+  } catch (error) { return { pages: [], failure: error.message }; }
+}
 
 // Runs in the page. ownHosts: the live and the local host, left out of every address, so both builds of one page match;
 // stamp: the value of the x=<time> cache-buster this script put into the live address.
@@ -388,12 +404,14 @@ try {
   const notLoaded = report.filter((result) => !result.loaded).length;
   const detailFile = join(out, `${options.label ?? `compare-${scheme}`}.json`);
   writeFileSync(detailFile, JSON.stringify(report, null, 1));
-  console.log(`${identical}/${report.length} identical${notLoaded ? `, ${notLoaded} NOT LOADED (not a pass)` : ""} (${paths.length} pages × ${widths.length} widths, ${scheme}${layout ? "" : ", layout not compared"}${imageBytes ? "" : ", picture bytes not compared"}); details: ${detailFile}`);
+  console.log(`${identical}/${report.length} identical${notLoaded ? `, ${notLoaded} NOT LOADED (not a pass)` : ""}${onlyLive.pages.length ? `, ${onlyLive.pages.length} only on the live site (not a pass)` : ""} (${paths.length} pages × ${widths.length} widths, ${scheme}${layout ? "" : ", layout not compared"}${imageBytes ? "" : ", picture bytes not compared"}); details: ${detailFile}`);
   const missingCss = reportBlocked(blockedFiles, allowHosts);
   const liveCss = [...liveFiles.values()].includes("stylesheet");
   if (liveCss) console.log(`LIVE CSS (not a pass): the local build links files of the live site, which it never loads here: ${countByHost(liveFiles)}. Its own CSS was not read. Build it with the local address (or relative links) and compare again`);
   else if (liveFiles.size) console.log(`blocked, files of the live site that the local build links: ${countByHost(liveFiles)}`);
-  process.exitCode = report.length > 0 && identical === report.length && !missingCss && !liveCss ? 0 : 1;
+  if (onlyLive.pages.length) console.log(`ONLY LIVE: ${onlyLive.pages.join(", ")} (not in the build's sitemap)`);
+  if (onlyLive.failure) console.log(`live sitemap not read (${onlyLive.failure}): a page that only the live site has is not named`);
+  process.exitCode = report.length > 0 && identical === report.length && !missingCss && !liveCss && !onlyLive.pages.length ? 0 : 1;
 } finally {
   await browser.close();
 }

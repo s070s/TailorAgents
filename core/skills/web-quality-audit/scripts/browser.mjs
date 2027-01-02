@@ -195,8 +195,8 @@ async function readSitemapText(source) {
 const MAX_SITEMAP_INDEX_DEPTH = 3;
 
 // Page paths of one sitemap. A sitemap index (<sitemapindex>) lists child sitemaps, not pages: each child is read the
-// same way (path only, from the index's own host or folder, like the pages) and its pages are merged; an unreadable
-// child throws.
+// same way (path only, from the index's own host or folder, with the index's query, like the pages) and its pages are
+// merged; an unreadable child throws.
 async function sitemapLocPaths(source, depth = 0) {
   const text = await readSitemapText(source);
   const locs = [...text.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)].map((match) => new URL(match[1], "http://x").pathname);
@@ -204,7 +204,7 @@ async function sitemapLocPaths(source, depth = 0) {
   if (depth >= MAX_SITEMAP_INDEX_DEPTH) throw new Error(`sitemap ${source}: sitemap indexes nested more than ${MAX_SITEMAP_INDEX_DEPTH} deep`);
   const pages = [];
   for (const childPath of locs) {
-    const child = /^https?:/.test(source) ? new URL(childPath, source).href : join(dirname(source), ...childPath.split("/").filter(Boolean));
+    const child = /^https?:/.test(source) ? new URL(childPath + new URL(source).search, source).href : join(dirname(source), ...childPath.split("/").filter(Boolean));
     pages.push(...await sitemapLocPaths(child, depth + 1));
   }
   return pages;

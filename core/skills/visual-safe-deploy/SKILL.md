@@ -30,8 +30,8 @@ profile's deploy-method script (e.g. the read-tree upgrade) is missing, stop and
    node "{{agents:config-dir-home}}/scripts/heavy.mjs" -- node "{{agents:skills-dir}}/visual-safe-deploy/scripts/page-compare.mjs" --live <live url> --local http://127.0.0.1:<port> --out <scratch>/compare --shots <plan folder>/shots [--prefixes /el,/en] [--refresh-live] [--allow-hosts <cdn host>]
    ```
    Pages come from the build's `sitemap.xml` (only the path of each `<loc>`, so locs naming the live host still compare
-   the local build; a sitemap index is followed). Use `--refresh-live` on the first run of a job (the live cache may be
-   from an older version). Run it a second time with `--color-scheme dark` when the profile's colour guard covers dark,
+   the local build; a sitemap index is followed), and the live sitemap of the same name is read for pages the build lost.
+   Use `--refresh-live` on the first run of a job (the live cache may be from an older version). Run it a second time with `--color-scheme dark` when the profile's colour guard covers dark,
    the site has a dark theme, or the change touches colours. In Git Bash prefix the command with `MSYS_NO_PATHCONV=1`.
    The script sets its own `TEMP`/`TMP` for the browser. heavy.mjs prints only the last 10 lines (20 on failure): with
    more pages and widths than that, read the `DIFF` and `FAIL` lines in the log it names.
@@ -44,7 +44,10 @@ profile's deploy-method script (e.g. the read-tree upgrade) is missing, stop and
    allowed, iframe, video, canvas and SVG drawings, corner radius, shadows, filters, picture crop, masks, `clip-path`,
    stacking, transforms, letter spacing, list markers, one-time or scroll-tied animations, script motion and long timers.
    When the change may touch one of these, read `references/compare-coverage.md`, look at it yourself and say so.
-   Exit 1 = a difference, `FAIL … NOT LOADED`, `MISSING CSS`, `LIVE CSS`, or no pages (sitemap missing or empty).
+   Exit 1 = a difference, `FAIL … NOT LOADED`, `MISSING CSS`, `LIVE CSS`, `ONLY LIVE`, or no pages (sitemap missing or empty).
+   `ONLY LIVE` = pages of the live sitemap that the build's does not list: a removed page is a content change and needs
+   the explicit OK like any other (step 6). `live sitemap not read` = dropped pages were not looked for: compare the two
+   page lists yourself and say what you found.
    `MISSING CSS` = another host's stylesheet was blocked, so both sides were read without it: even `N/N identical` is no
    pass; rerun with the `--allow-hosts` it prints, also in every later run of this job. `LIVE CSS` = the build links its
    CSS by the live address, so its own CSS was not read and no option loads it: build with the local address or relative

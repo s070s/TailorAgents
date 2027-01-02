@@ -9,6 +9,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -182,6 +183,23 @@ describeEachClient(ALL_CLIENTS, target => {
       await assert.rejects(sitemapPaths(path.join(folder, 'broken.xml')), /file not found/);
       fs.writeFileSync(path.join(folder, 'plain.xml'), urlSet('/only'));
       assert.deepEqual(await sitemapPaths(path.join(folder, 'plain.xml')), ['/only'], 'a plain sitemap is unchanged');
+    });
+
+    test(`${skillName}: the child sitemaps of an index are read with the index's query, which passes an edge cache`, async () => {
+      const { sitemapPaths } = await import(pathToFileURL(path.join(scriptsDir, 'browser.mjs')).href);
+      const asked = [];
+      const server = http.createServer((request, response) => {
+        asked.push(request.url);
+        response.end(request.url.startsWith('/sitemap.xml') ? '<sitemapindex><sitemap><loc>https://live.example/child.xml</loc></sitemap></sitemapindex>' : '<urlset><url><loc>https://live.example/a</loc></url></urlset>');
+      });
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      try {
+        assert.deepEqual(await sitemapPaths(`http://127.0.0.1:${server.address().port}/sitemap.xml?x=7`), ['/a']);
+        assert.deepEqual(asked, ['/sitemap.xml?x=7', '/child.xml?x=7']);
+      } finally {
+        server.closeAllConnections();
+        server.close();
+      }
     });
 
     test(`${skillName}: --prefixes takes the pages of a section with or without a slash at the end`, async () => {
@@ -801,6 +819,33 @@ describeEachClient(ALL_CLIENTS, target => {
         assert.match(result.stdout, /^FAIL  \/gone@800  NOT LOADED: live=404/m);
         assert.match(result.stdout, /^1\/2 identical, 1 NOT LOADED/m);
       }
+    });
+  });
+
+  claudeRenderTest('page-compare: a page of the live sitemap that the build no longer lists is named and fails', async (t) => {
+    const pages = { 'a.html': plainPage('<p>Same text</p>'), 'b.html': plainPage('<p>Other text</p>') };
+    const sitemap = (...paths) => `<urlset>${paths.map((page) => `<url><loc>https://live.example${page}</loc></url>`).join('')}</urlset>`;
+    const sites = { live: { ...pages, 'sitemap.xml': sitemap('/a', '/b') }, local: { ...pages, 'sitemap.xml': sitemap('/a') } };
+    await withTwoSites('only-live', sites, async ({ roots, compareSites }) => {
+      const dropped = compareSites();
+      if (noBrowserHere(dropped)) return t.skip('no playwright-core or Chrome here');
+      for (const result of [dropped, compareSites('--sitemap', path.join(roots.local, 'sitemap.xml'))]) {
+        assert.equal(result.status, 1, result.stdout + result.stderr);
+        assert.match(result.stdout, /^1\/1 identical, 1 only on the live site \(not a pass\) /m);
+        assert.match(result.stdout, /^ONLY LIVE: \/b \(not in the build's sitemap\)$/m);
+      }
+      // a chosen list of pages is not held against the live site's
+      const chosen = compareSites('--paths', '/a');
+      assert.equal(chosen.status, 0, chosen.stdout + chosen.stderr);
+      assert.doesNotMatch(chosen.stdout, /ONLY LIVE|live sitemap/);
+      // a slash at the end is the same page
+      fs.writeFileSync(path.join(roots.live, 'sitemap.xml'), sitemap('/a/'));
+      const slash = compareSites();
+      assert.equal(slash.status, 0, slash.stdout + slash.stderr);
+      fs.rmSync(path.join(roots.live, 'sitemap.xml'));
+      const unread = compareSites();
+      assert.equal(unread.status, 0, unread.stdout + unread.stderr);
+      assert.match(unread.stdout, /^live sitemap not read \(sitemap \S+: HTTP 404\): a page that only the live site has is not named$/m);
     });
   });
 
