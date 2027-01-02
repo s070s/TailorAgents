@@ -230,11 +230,14 @@ function fileNameHasWord(wordList) {
   const words = new Set(wordList);
   return { test: (filePath) => fileNameWords(filePath).some((word) => words.has(word)) };
 }
+const GUARD_NAME_WORDS = ['guard', 'guards'];
+// what an independent security review is due for (skill orchestrator, references/authority.md)
 const SECURITY_NAME_WORDS = [
-  'guard', 'guards', 'permission', 'permissions', 'auth', 'authn', 'authz', 'oauth', 'oauth2', 'authentication', 'authorization',
+  'permission', 'permissions', 'auth', 'authn', 'authz', 'oauth', 'oauth2', 'authentication', 'authorization',
   'authorize', 'authorized', 'authorizer', 'authorizes', 'authenticate', 'authenticated', 'authenticator', 'authorizations',
   'unauthorized', 'unauthenticated', 'jwt', 'csrf', 'xsrf',
   'secret', 'secrets', 'credential', 'credentials', 'token', 'tokens', 'password', 'passwords', 'crypto', 'cryptography', 'security',
+  'payment', 'payments', 'billing', 'upload', 'uploads',
 ];
 // deploy.sh, release.config.js: a file whose name starts with the word; notes and docs about a release are no release step.
 const DEPLOY_NAME_WORDS = new Set(['deploy', 'deploys', 'deployment', 'deployments', 'release', 'releases', 'deployer', 'releaser']);
@@ -249,10 +252,14 @@ const RISKY_PATHS = [
     patterns: [
       guardHookPath,
       /(^|\/)policy\//i,
-      /(^|\/)(auth|security|secrets?|permissions?|guards?|\.husky|\.githooks)\//i,
-      fileNameHasWord(SECURITY_NAME_WORDS),
+      /(^|\/)(guards?|\.husky|\.githooks)\//i,
+      fileNameHasWord(GUARD_NAME_WORDS),
       /(^|\/)[^/]*hooks?[^/]*\.(json|ya?ml|toml)$/i,
     ],
+  },
+  {
+    label: 'login, secrets and payments',
+    patterns: [/(^|\/)(auth|security|secrets?|permissions?|payments?|billing|uploads?)\//i, fileNameHasWord(SECURITY_NAME_WORDS)],
   },
   {
     label: 'agent and permission config',
