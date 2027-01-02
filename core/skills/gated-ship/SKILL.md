@@ -40,11 +40,11 @@ whether you may push after green checks; known flaky CI errors (or none). Write 
    and ask (it may be the user's unsaved work, which exists nowhere else). Land branches with `git merge --no-ff` (busy
    main checkout: a detached temp worktree, parallel-helpers step 4.2). Don't run a build in a checkout whose dev server
    is running. Route: a reviewed worktree branch with a gate command lands with `land.mjs` (options, result fields,
-   failure states: `reference.md` "land.mjs"); a profile with an e2e command or a server uses `gated-push.mjs` (step 4). A
-   target that takes only pull requests: push the feature branch instead and open one (skill git-gh,
-   `references/pull-requests.md`).
+   failure states: `reference.md` "land.mjs"); a profile with an e2e command or a server uses `gated-push.mjs` (step 4).
    Both: pass the profile's chain as land's `--gate`. Write the gate as
    `node "{{agents:config-dir-home}}/scripts/heavy.mjs" --gate --cache -- <suite>` and `--timeout` above 30 plus the suite's minutes.
+   A target that takes only pull requests: push the feature branch instead and open one (skill git-gh,
+   `references/pull-requests.md`).
 3. **Prepare the e2e environment** the profile describes (server on a free port, temp data folders, temp secrets file
    that does not exist). The e2e server never runs in `--repo` (the chain's build would break it or give false e2e
    failures). Start it from a second, detached checkout of the tested commit:
