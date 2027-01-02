@@ -6,9 +6,10 @@ description: "Rules per tech (databases, data science, .NET, Python, web, low le
 Read only the guides for the techs the task touches. In a tech guide read Correctness, Errors and causes, Bad practices
 and Edge cases, plus Performance for speed work and Security for input, auth, network or data handling; a guide's
 "Related" links are optional: open a cross-cutting guide only for the topic the task touches (security for input or
-auth, concurrency for shared state, and so on). After the change read Verify and run those of its commands the project
-or PC already has (install nothing). The build, compiler and analyzer settings of an existing project are never changed
-because a guide names them. Each rule is objective
+auth, concurrency for shared state, and so on). `rg -n "^## " <guide> <guide>` lists where each section starts: read
+the ranges you need, and the link lines at the end only to quote a source. After the change read Verify and run those of
+its commands the project or PC already has (install nothing). The build, compiler and analyzer settings of an existing
+project are never changed because a guide names them. Each rule is objective
 (a spec, official documentation or a measurable effect, with its source); taste, trade-off choices and hardware limits
 are left to the task. A rule that conflicts with the project's own conventions or pinned versions: the project wins,
 say so in the report. Severity in the error tables: Critical = data loss, security breach or crash; High = wrong

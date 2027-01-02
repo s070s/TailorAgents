@@ -148,6 +148,10 @@ describeEachClient(ALL_CLIENTS, target => {
     assert.match(guideIntro(), /After the change read Verify and run those of its commands the project or PC already has \(install nothing\)/);
   });
 
+  test('tech-guides: SKILL.md gives the command that lists where the sections of the guides start', () => {
+    assert.ok(guideIntro().includes('`rg -n "^## " <guide> <guide>`'));
+  });
+
   test('tech-guides: testing.md says where TZ sets the zone, names .NET and the C runtime on Windows, and asks for a zone check inside the run', () => {
     const text = readGuide(path.join('cross-cutting', 'testing.md'));
     const verify = text.slice(text.indexOf('\n## Verify'));
