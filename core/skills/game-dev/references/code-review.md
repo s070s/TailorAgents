@@ -39,7 +39,8 @@ Engine rules and engine traps (delta time, fixed step, input, saves, pooling, fr
 - A 60 FPS GPU starting split of 16.6 ms: geometry 4-6, lighting 2-3, shadows 2-3, effects 1-2, post 1-2, UI under 1. Profile on the real renderer.
 
 ## Save data integrity
-An offline single-player game: review integrity, not netcode or anti-cheat; search for networking calls first, and any hit is a scope change to raise with the owner.
+When the project's documents say offline single-player: review integrity, not netcode or anti-cheat; search for networking calls first, and any hit is a scope change to raise with the owner.
+An online game: this file does not cover netcode. Check what the server decides, what a client may send and what a lost connection does, with audit areas 2.10 and 2.11 and the role card `multiplayer-programmer` (skill orchestrator; the workflow setting `companies` must include `game`, off by default).
 1. List every system that writes a save; check each changed one.
 2. A temporary override (sandbox, debug, challenge mode) must snapshot the persisted slice on entry and save that snapshot while active; otherwise a quit or autosave mid-override stores values no load can repair. Verify by reading the file on disk during the override, not memory after teardown.
 3. Corrupt, truncated, edited or older-version file → reject or fall back to a backup with no crash and no half-restored world.
