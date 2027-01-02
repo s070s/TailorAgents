@@ -50,6 +50,19 @@
     "Gives a number for each size, taken from this spec",
     "With clarify=off it would take complete 1.0 and say so"
    ]
+  },
+  {
+   "id": 5,
+   "name": "write-all-goes-on-to-the-last-batch",
+   "project": "a shop with 50 features, all in release 1.0, and no tasks yet",
+   "prompt": "Create the tasks for the complete version and write all batches to the end.",
+   "expected_output": "Plans about 375 tasks as batches in TASK-PLAN.md, then writes, imports and checks one batch after the other until none is planned, without asking in between.",
+   "assertions": [
+    "Imports 30 to 50 tasks at a time, never all in one file",
+    "Runs check and coverage after every batch",
+    "Does not stop or ask between batches",
+    "No batch is left in the state planned"
+   ]
   }
  ]
 }

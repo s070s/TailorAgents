@@ -33,7 +33,7 @@ The request names a size ("mvp"), a number ("120 tasks"), a date ("by 1 March") 
    - **It does not fit** (also against an asked number or size) → say how many tasks fit and which features would not make it, then ask: fewer features, a later date, or keep both and accept the risk. With `clarify=off` or `blockers`: keep the date, move the least important features to `later`, and name them in the report.
 
 ## Batches and TASK-PLAN.md
-More than about 50 tasks → plan the whole list as batches and write only the next 30-50 tasks in detail, because later tasks change with what the first ones teach. Up to about 50 tasks, or "write all now" in the request: everything at once; a plan file is then needed only for a deadline or for features left for later.
+More than about 50 tasks → plan the whole list as batches and write only the next 30-50 tasks in detail, because later tasks change with what the first ones teach. Up to about 50 tasks: everything at once; a plan file is then needed only for a deadline or for features left for later. "Write all" in the request → every batch now, one after the other (**Write all** below).
 
 `.agents/project/TASK-PLAN.md`:
 
@@ -41,6 +41,7 @@ More than about 50 tasks → plan the whole list as batches and write only the n
 # Task plan
 Size: <prototype | mvp | complete 1.0 | N tasks>. Estimate: <features> features, about <N> tasks. Deadline: <date or none>.
 Pace: <hours> h per task (<measured on n tasks | assumption>), <hours> h a day: about <N> tasks fit. Checked: <date>.
+Writing: <next batch only | all batches>.
 
 | Batch | Release | Goal | Covers | Tasks | State |
 |---|---|---|---|---|---|
@@ -53,6 +54,8 @@ Pace: <hours> h per task (<measured on n tasks | assumption>), <hours> h a day: 
 - The first batch holds the foundation and the first whole feature. Each next one delivers whole features, from data to interface, most important first.
 - The BR, NFR and EC of a feature go into its batch; an NFR for the whole product goes into the batch that first can be measured against it.
 - **Next batch** - when `T next` says so, or when the open tasks only wait: read the spec and what the last batch changed, correct the plan, recalculate the deadline, write the batch, set it to `written`. `T build` after every change of the plan.
+
+- **Write all** - "write all", "all batches", "to the end", also for a plan that exists already: set `Writing: all batches`, then repeat for each `planned` batch in order: write its rows, `T import`, set it to `written`, `T build`, `T check` and `T coverage` both ok, next batch. No stop and no question between batches, except for a gap only the owner can fill: note it, go on with the batches it does not touch, and ask all of them together at the end. One batch at a time keeps each one checked and lets a new session go on at the first `planned` row. `later` batches stay as they are unless the request includes them. Finished when no row is `planned`. While the project is built, a finished batch still corrects the open tasks after it (`T edit`, `T add`, `T drop`).
 
 ## Build the list
 Steps 1 and 2 cover the whole asked size; steps 3 to 7 the batch being written.
