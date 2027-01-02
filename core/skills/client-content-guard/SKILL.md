@@ -62,8 +62,8 @@ To show a proposal (a colour, spacing, font, hidden element) without touching th
    item; your reply names the file you updated. Line format: `reference.md` → "Approved-items record".
 2. Apply exactly the approved items in a branch/worktree; compare the build with live (visual-safe-deploy): only the
    approved pages may differ.
-3. Approving the wording is not a deploy go. Send the before/after shots and ask "put it live now?", unless the
-   Owner's approval already said so; then deploy by visual-safe-deploy.
+3. Approving the wording is not a deploy go, also when the answer says "put it live": send the before/after shots,
+   then ask the go question of visual-safe-deploy step 6.
 
 ## Hard rules
 - No content change without a field-by-field OK. No brand-colour change unless asked.
