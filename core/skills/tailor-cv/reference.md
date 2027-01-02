@@ -22,18 +22,18 @@
 6. Is it easy to say yes? (knockouts covered, CV easy to skim)
 
 ## Writing rules
-- **Bullet**: action verb + what + scope or how + result. "Cut monthly cloud cost 30% by moving batch jobs to spot
-  instances" beats "Responsible for cloud infrastructure". Results come from the master or the user only.
+- **Bullet**: action verb + what + scope or how + measurable result. "Cut monthly cloud cost 30% by moving batch jobs to
+  spot instances" beats "Responsible for cloud infrastructure". Results come from the master or the user only.
 - **Posting words**: when the master says "client" and the posting "customer", use "customer" if it is the same thing.
   Write an acronym and its full form once each ("Continuous Integration (CI)").
 - **Order inside a section**: most relevant to this posting first; relevance beats chronology inside a role, never
   across roles (roles keep their date order).
-- **Trim**: a bullet that answers none of the six questions above goes. An older role that is cut (which ones and how far:
-  SKILL.md step 6) keeps title, employer and dates.
-- **Summary as pitch**: the headline by the rule in SKILL.md step 6 (past job titles are never changed); then 2-3
-  proofs aimed at the must-haves; then what the user brings to the employer's problem. No "hard-working team player"
-  filler.
-- **Skills**: grouped as the master groups them; posting terms first; only skills with evidence in the CV.
+- **Trim**: a bullet that does not help this job (it answers none of the six questions above) goes. An older role that
+  is cut (which ones and how far: SKILL.md step 6) keeps title, employer and dates.
+- **Summary as pitch** to the employer's problem: the headline by the rule in SKILL.md step 6 (past job titles are
+  never changed); then the 2-3 strongest must-have proofs; then what the user brings to that problem. No
+  "hard-working team player" filler.
+- **Skills**: grouped as the master groups them (which ones: SKILL.md step 6).
 - **ATS**: real text (no text in pictures), no key facts only inside text boxes, headers or footers; dates in one
   format; file names with the user's name. If the master's layout itself is an ATS risk (two columns that read out of
   order, unusual headings), keep it (sections stay as they are) and name the risk in the job notes.
@@ -49,9 +49,8 @@
 | Missing must-have | Closest true evidence only; never claimed | Closest evidence + concrete plan to close it |
 | Title mismatch | Titles unchanged; bullets show the matching duties | What the work really was |
 | Dated tools | Current tools first; obsolete ones not in the posting dropped | Recent learning |
-| Age signals | Birth date and old graduation years out; old roles cut as SKILL.md step 6 says | Energy, current skills |
+| Age signals | Left out and cut as SKILL.md step 6 says | Energy, current skills |
 | Location / permit | City only; "open to relocation" or permit status only if the user confirms and the posting needs it | Logistics plan |
-Never in the CV: reasons for leaving, salary, health, family plans, politics or religion, references' details.
 
 ## Cover letter (in the job notes; at most ~300 words)
 1. Hook: the employer's problem in one or two sentences and that the user has solved it before.

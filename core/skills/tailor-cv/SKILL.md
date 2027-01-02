@@ -77,13 +77,11 @@ yet, dates that clash): ask once more, saying why, before using it. No gaps and 
 ## 6. Rewrite (reference.md "Writing rules")
 - Same sections, order and headings as the master (translated: step 0); no new section. A confirmed fact with no
   matching section goes into the closest one (course or certificate → Education, project → Experience).
-- Summary/profile (when the master has one) becomes the pitch to the employer's problem: 3-4 lines, a headline, the 2-3
-  strongest must-have proofs. Headline = the posting's title when every must-have is strong, else the user's closest
-  true title.
-- Bullets: the posting's words where true, action + scope + measurable result; most relevant first in each role; remove
-  those that do not help this job; cut roles older than ~15 years to a line or two (keep the line that is evidence for
-  the posting). Add a describing word only when the master already shows it ("shoe shop" for City Shoes is shown,
-  "luxury" is not), else ask.
+- Summary/profile (when the master has one): 3-4 lines. Headline = the posting's title when every must-have is strong,
+  else the user's closest true title.
+- Roles older than ~15 years: cut to a line or two (keep the line that is evidence for the posting).
+- Add a describing word only when the master already shows it ("shoe shop" for City Shoes is shown, "luxury" is not),
+  else ask.
 - Years of a skill: count only from the master's dated roles that show it, round down, and write "N+ years" only when N
   meets the posting's number.
 - Skills: posting terms first, in its wording; drop obsolete or irrelevant ones; no skill without evidence; keep the
@@ -143,4 +141,4 @@ before sending the CV.
 - No keyword stuffing, white or hidden text, or posting sentences pasted in as claims.
 - CV and personal data stay on this PC: no online CV tools, uploads or web forms; never apply or send on the user's
   behalf.
-- Never write reasons for leaving, salary, or references' contact details into the CV.
+- Never write reasons for leaving, salary, health, family plans, politics or religion, or references' details into the CV.
