@@ -4,7 +4,8 @@
 // Steps, stopping at the first failure: (1) merge the base branch into the branch, in its worktree; a conflict goes to
 // merge-keep-both.mjs (--theirs-first: the base's lines first) and, when that refuses or a conflicted file is new on both
 // sides (two whole files, not two additions to one), the merge is aborted; the generated task list (TASKS.md and
-// tasks/index.json) is built again by tasks.mjs instead, once nothing else is in conflict; (2) run --gate in the worktree; (3) merge --no-ff
+// tasks/index.json) is built again by tasks.mjs instead, once nothing else is in conflict, and also after a clean merge
+// whose two sides both changed the project folder; (2) run --gate in the worktree; (3) merge --no-ff
 // into the base branch of --repo under a short lock (<git common dir>/land.lock, holding the owner's pid; a dead owner's
 // lock is taken over; merge_item.sh of worktree-item-pipeline has a lock of its own there, and each waits for the other's), exactly the commit the gate ran on (a branch that moved during the gate stops the landing), only
 // when that commit still contains the base (else exit 12: main moved, redo the merge and the gate); (4) push that merge, never forced and never a later commit; (5) run --post in --repo;
@@ -19,7 +20,7 @@
 // --push-helper gh:<user> pushes with `gh auth token -u <user>` as the password (the helper list is reset first).
 // JSON fields: ok, failedStep, state (what the repo looks like now), detail, mergeSha, mergeShaFull (the full id: ci-check.mjs
 // needs it), gateExit, pushOk (null = not attempted, "unknown" = no answer in time), postExit (null = not run), cleanupOk (null = not reached); only when
-// there is something to tell: autoResolved (the files whose conflict merge-keep-both.mjs or tasks.mjs build resolved), unpushedBefore (older
+// there is something to tell: autoResolved (the files whose conflict merge-keep-both.mjs or tasks.mjs build resolved, and the task lists built again after a clean merge), unpushedBefore (older
 // commits of the base branch that the remote lacked: the push publishes them too), warnings (a leftover lock folder, files
 // ignored by git that were deleted with the worktree or are still in it after a failed removal). Exit: 0 landed, 1 refused or failed, 2 usage,
 // 12 main moved before the merge.
@@ -77,6 +78,8 @@ const TASKS_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'ta
 const TASK_FOLDER = '.agents/project';
 // the files tasks.mjs build writes, in a project at the root of the checkout or in a folder of it
 const TASK_LIST_PATTERN = /^(?:.*\/)?\.agents\/project\/(?:TASKS\.md|tasks\/index\.json)$/;
+// group 1: the root ('' or "folder/") of a file in a project folder
+const TASK_FOLDER_PATTERN = /^((?:.*\/)?)\.agents\/project\//;
 const USAGE_TEXT = 'usage: node land.mjs --repo <path> --branch <name> --gate "<cmd>" [--post "<cmd>"] [--message <text>] '
   + '[--push-helper gh:<user>] [--no-push] [--base main] [--remote origin] [--timeout <minutes>]';
 
@@ -316,18 +319,51 @@ function keepBothSides(worktree, conflicted) {
   return { resolved: conflicted.map((file, index) => `${file}: ${/\d+ blocks? resolved$/.exec(lines[index])?.[0] ?? 'resolved'}`) };
 }
 
+// Builds the task list of one root (a folder of the worktree that holds .agents/project); returns why it failed, or null.
+function buildTaskList(worktree, root) {
+  const build = spawnSync(process.execPath, [TASKS_SCRIPT, 'build', '--root', path.join(worktree, root)], { cwd: worktree, encoding: 'utf8', timeout: GIT_TIMEOUT_MS });
+  return build.status === 0 ? null : tail(build.stderr || build.stdout || String(build.error ?? ''));
+}
+
 // Builds the conflicted task lists again from their task files, whose own conflicts are resolved by now. Returns what was
 // done per file and the paths to stage (a build can bring older task files up to date too), or { problem }.
 function rebuildTaskLists(worktree, taskLists) {
   const roots = [...new Set(taskLists.map(file => file.slice(0, file.lastIndexOf(`${TASK_FOLDER}/`))))];
   for (const root of roots) {
-    const build = spawnSync(process.execPath, [TASKS_SCRIPT, 'build', '--root', path.join(worktree, root)], { cwd: worktree, encoding: 'utf8', timeout: GIT_TIMEOUT_MS });
-    if (build.status !== 0) {
-      return { problem: `conflict in ${taskLists.join(', ')}; tasks.mjs build could not write the task list again: ${tail(build.stderr || build.stdout || String(build.error ?? ''))}` };
-    }
+    const problem = buildTaskList(worktree, root);
+    if (problem) return { problem: `conflict in ${taskLists.join(', ')}; tasks.mjs build could not write the task list again: ${problem}` };
   }
   const staged = roots.flatMap(root => [`${root}${TASK_FOLDER}/TASKS.md`, `${root}${TASK_FOLDER}/tasks`]);
   return { resolved: taskLists.map(file => `${file}: built again`), staged };
+}
+
+// The generated files of a task list can be wrong after a merge of their text without any conflict (two sides change the
+// count line alike), so a merge commit whose two sides both changed a task folder builds the list again, as part of that
+// commit. A build that fails leaves the merge as Git made it and says so: the gate decides. Returns what was done per file.
+function rebuildAfterMerge(options, worktree, tipBefore) {
+  const parent = number => git(worktree, ['rev-parse', '--verify', '--quiet', `HEAD^${number}`]).out;
+  // a fast-forward is no merge commit of ours
+  if (parent(1) !== tipBefore || parent(2) !== git(worktree, ['rev-parse', options.baseBranch]).out) return [];
+  const mergeBase = git(worktree, ['merge-base', 'HEAD^1', 'HEAD^2']).out;
+  const changedRoots = side => new Set(git(worktree, ['diff', '--name-only', '-z', mergeBase, side]).out.split('\0')
+    .map(file => TASK_FOLDER_PATTERN.exec(file)?.[1]).filter(root => root !== undefined));
+  const theirs = changedRoots('HEAD^2');
+  const done = [];
+  for (const root of changedRoots('HEAD^1')) {
+    const folder = `${root}${TASK_FOLDER}`;
+    const generated = [`${folder}/TASKS.md`, `${folder}/tasks`];
+    if (!theirs.has(root) || git(worktree, ['ls-files', '--', generated[0]]).out === '') continue;
+    const problem = buildTaskList(worktree, root);
+    const changed = problem ? [] : git(worktree, ['ls-files', '-z', '--modified', '--others', '--exclude-standard', '--', ...generated]).out.split('\0').filter(Boolean);
+    const add = changed.length > 0 ? git(worktree, ['add', '--', ...changed]) : null;
+    const commit = add && add.status === 0 ? git(worktree, ['commit', '--amend', '--no-edit', '-q']) : add;
+    if (commit?.status === 0) done.push(...changed.map(file => `${file}: built again`));
+    if (problem || (commit && commit.status !== 0)) {
+      git(worktree, ['checkout', '-q', 'HEAD', '--', folder]);
+      addWarning(`tasks.mjs build failed after the merge, so the task list in ${folder} may be wrong: ${problem ?? commit.err}`);
+    }
+  }
+  return done;
 }
 
 // Step 1: the branch gets the base branch merged in; append-only conflicts are resolved by keeping both sides, and the
@@ -337,7 +373,14 @@ function mergeBaseIntoBranch(options, worktree) {
   const tipBefore = gitOrStop('merge-main', 'nothing changed', worktree, ['rev-parse', 'HEAD']);
   // --ff: with merge.ff=only in the user's git settings a moved base could never be merged
   const merge = git(worktree, ['-c', 'merge.conflictStyle=diff3', 'merge', '--ff', '--no-edit', '--no-stat', baseBranch]);
-  if (merge.status === 0) return;
+  const resolved = merge.status === 0 ? [] : resolveConflicts(options, worktree, tipBefore, merge);
+  const built = rebuildAfterMerge(options, worktree, tipBefore);
+  if (resolved.length + built.length > 0) result.autoResolved = [...new Set([...resolved, ...built])];
+}
+
+// Finishes a merge that Git stopped with conflicts, or stops the landing with the merge aborted. Returns what was done.
+function resolveConflicts(options, worktree, tipBefore, merge) {
+  const { baseBranch, branch } = options;
   const conflicted = git(worktree, ['-c', 'core.quotePath=false', 'diff', '--name-only', '-z', '--diff-filter=U']).out.split('\0').filter(Boolean);
   if (conflicted.length === 0) {
     throw new Stop('merge-main', abortMerge(options, worktree, tipBefore), `merging ${baseBranch} into ${branch} failed: ${merge.err}`);
@@ -357,7 +400,7 @@ function mergeBaseIntoBranch(options, worktree) {
   if (commit.status !== 0) {
     throw new Stop('merge-main', abortMerge(options, worktree, tipBefore), `could not finish the resolved merge: ${commit.err}`);
   }
-  result.autoResolved = [...kept.resolved, ...rebuilt.resolved];
+  return [...kept.resolved, ...rebuilt.resolved];
 }
 
 // Git's bash on Windows (a bare "bash" there can be the WSL launcher); "bash" elsewhere.

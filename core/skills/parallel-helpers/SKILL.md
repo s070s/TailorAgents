@@ -100,7 +100,9 @@ For each finished helper, in the plan's merge order (none given: producers befor
    ({{agents:parallel-helpers-4}}a fresh helper in the same worktree) to run `git merge main` **in its own
    branch**, resolve keeping both sides and rerun its checks; then merge again `--no-ff`. Never rebase a helper's branch
    or merge it into main with conflicts resolved blind. Only `.agents/project/TASKS.md` and `tasks/index.json` left in
-   conflict: `node "{{agents:config-dir-home}}/scripts/tasks.mjs" build` in that worktree, then add both.
+   conflict: `node "{{agents:config-dir-home}}/scripts/tasks.mjs" build` in that worktree, then add both. Also after a
+   clean merge when both sides changed `.agents/project`: run that `build` in the merged checkout and commit what it
+   changes (the generated list can merge wrong without a conflict).
 4. **Push only through gated-ship**, after the full check chain + e2e pass on the merged commit. "Merge and push when
    done" (or the profile's standing go for this repo and branch) is the go to push without asking again, not a waiver of
    the gate. With neither, ask once.

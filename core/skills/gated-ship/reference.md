@@ -38,7 +38,7 @@
 ## land.mjs
 A reviewed worktree branch lands in one call with
 `node "{{agents:config-dir-home}}/scripts/land.mjs" --repo <main checkout> --branch <name> --gate "<cmd>" [--post "<cmd>"] [--message <text>] [--push-helper gh:<user>] [--no-push] [--base main] [--remote origin] [--timeout <minutes>]`:
-it merges main in (append-only conflicts via merge-keep-both.mjs, the generated task list built again with `tasks.mjs build`, anything else, also a file that is new on both sides, aborts), runs the gate in the
+it merges main in (append-only conflicts via merge-keep-both.mjs, the generated task list built again with `tasks.mjs build`, also after a clean merge in which both sides changed the project folder, anything else, also a file that is new on both sides, aborts), runs the gate in the
 worktree, merges exactly the commit the gate ran on `--no-ff` under a lock (exit 12 = main moved: rerun; a commit added to the branch during the gate stops it with "moved during the gate": land again), pushes without force, runs `--post`, removes
 the worktree and deletes the branch locally and on origin (only when origin's tip is already merged). `--gate` and
 `--post` run through bash (Git Bash on Windows), so `$HOME`, `~` and single quotes work there, with `pipefail`: a failing suite before a pipe fails the gate. Pipe nothing to shorten the output (`detail` holds only its end): a passing gate that ends in `| head` or `| grep -q` can fail with 141. `--timeout` (default 30 minutes) kills the gate's or post's whole process tree; `gateExit`/`postExit` is then 124. When the program that started land.mjs has ended (a stopped task or a closed shell), a running gate or post is killed the same way (129) and nothing more is merged or pushed; `state` says how far it got. Run it from a folder
@@ -48,7 +48,7 @@ gate also give `failedStep: "cleanup"`: the worktree and the branch are kept. Af
 ahead": `state` lists the commands to finish by hand. A push that timed out has `pushOk: "unknown"` unless the remote already shows the merge: look with `git ls-remote` before anything is undone. A run that was killed after its merge printed nothing:
 start it again, and `state` says whether the push is missing and what is left to do. It prints one JSON line (`ok`, `failedStep`, `state`,
 `detail`, `mergeSha`, `mergeShaFull` (for ci-check's `--sha`), `gateExit`, `pushOk`, `postExit`, `cleanupOk`); report from it. Also tell the user what these three
-hold when they are there: `autoResolved`, the files whose conflict land.mjs resolved by keeping both sides or by building the task list again, which no reviewer saw (look
+hold when they are there: `autoResolved`, the files whose conflict land.mjs resolved by keeping both sides and the task lists it built again, which no reviewer saw (look
 at those places yourself; a later run does not name them again), `unpushedBefore`, older commits of main that origin lacked and that the push publishes too, and `warnings`, such as
 ignored files (a local settings file) that were deleted with the worktree, or are still there after a failed removal.{{agents:gated-ship-push}} It does not
 replace this skill's gate for a project with a profile: pass that gate's chain as `--gate`. Write the gate as

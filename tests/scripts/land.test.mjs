@@ -332,6 +332,49 @@ describeEachClient(ALL_CLIENTS, target => {
     });
   }
 
+  // makeTaskFixture with twelve tasks: two that lie far apart merge without a conflict, and both change the count line
+  // of TASKS.md to the same text
+  function makeLongTaskFixture() {
+    const fixture = makeTaskFixture();
+    for (let number = 3; number <= 12; number++) tasks(fixture.main, 'add', `T-${number}`, '--title', `Title ${number}`, '--objective', `Objective ${number}`);
+    git(fixture.main, 'add', TASK_FILES);
+    git(fixture.main, 'commit', '-q', '-m', 'more tasks');
+    git(fixture.main, 'push', '-q', 'origin', 'main');
+    git(fixture.worktree, 'merge', '-q', '--no-edit', 'main');
+    return fixture;
+  }
+
+  const drop = (cwd, id) => changeTasks(cwd, 'drop', id, '--reason', 'not needed');
+
+  fullTest('the generated task list is built again after a clean merge that changed it on both sides', () => {
+    const fixture = makeLongTaskFixture();
+    drop(fixture.main, 'T-3');
+    drop(fixture.worktree, 'T-10');
+    const { status, json } = land(fixture, ['--gate', `node "${slash(TASKS_SCRIPT)}" check`]);
+    assert.equal(status, 0, JSON.stringify(json));
+    assert.deepEqual(json.autoResolved, [`${TASK_FILES}/TASKS.md: built again`]);
+    assert.match(fs.readFileSync(path.join(fixture.main, TASK_FILES, 'TASKS.md'), 'utf8'), /Dropped: 2$/m);
+    assert.equal(git(fixture.main, 'status', '--porcelain'), '');
+  });
+
+  fullTest('a clean merge with task changes on one side only is left as it is; a build that fails after it warns and the gate decides', () => {
+    const oneSide = makeLongTaskFixture();
+    drop(oneSide.worktree, 'T-10');
+    commitFile(oneSide.main, 'other.txt', 'main\n', 'main adds a file');
+    const plain = land(oneSide, ['--gate', gatePass]);
+    assert.equal(plain.status, 0, JSON.stringify(plain.json));
+    assert.equal(plain.json.autoResolved, undefined);
+    assert.equal(plain.json.warnings, undefined);
+
+    const broken = makeLongTaskFixture();
+    commitFile(broken.main, `${TASK_FILES}/tasks/T-5.json`, 'not json\n', 'main breaks a task file');
+    drop(broken.worktree, 'T-10');
+    const { status, json } = land(broken, ['--gate', gatePass]);
+    assert.equal(status, 0, JSON.stringify(json));
+    assert.match(json.warnings.join(' '), /tasks\.mjs build failed after the merge/);
+    assert.equal(git(broken.main, 'status', '--porcelain'), '');
+  });
+
   fullTest('a conflict in a task file itself, or a task list that cannot be built, still stops the landing with the merge aborted', () => {
     const sameTask = makeTaskFixture();
     addTask(sameTask.main, 'T-7');

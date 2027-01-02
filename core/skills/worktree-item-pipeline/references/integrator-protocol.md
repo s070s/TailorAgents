@@ -10,6 +10,8 @@ Inputs: branch `<br>`, worktree `<wt>`, main checkout `<MAIN>`, implementer's te
    - test expectations (child order, row counts, class lists): merge so both additions are present;
    - generated or binary files (translation binaries, lockfiles, import caches): take either side, then regenerate with the project's tool and verify both sides' keys are present; `.agents/project/TASKS.md` and `tasks/index.json`: once they are the only files left in conflict, run `node "{{agents:config-dir-home}}/scripts/tasks.mjs" build` in `<wt>` and add both;
    - genuine design collision you cannot judge: `git rebase --abort`, return `needs_owner` with the question.
+
+   Also after a clean rebase, when the branch and main both changed `.agents/project`: run that `build` and commit what it changes (the generated list can merge wrong without a conflict).
 3. Rebuild caches in `<wt>` (adapter command). Tolerated exit codes per adapter.
 4. Choose tests:
    - NEW = tests added by the branch: `git diff --name-only --diff-filter=A main...HEAD -- <test dirs>` -> every mode;
