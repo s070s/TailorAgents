@@ -652,23 +652,6 @@ fs.lstatSync = (file, ...rest) => { if (String(file).endsWith('placeholder')) th
     assert.equal(git(repo, 'worktree', 'list').split('\n').length, 1);
   });
 
-  // A helper's worktree lies beside the project, where the file-type rules of the client may not load by themselves.
-  test('the helper rules tell a helper to take the rules for tests and PowerShell before it edits such a file', () => {
-    const reference = fs.readFileSync(path.join(SKILLS_DIR, 'parallel-helpers', 'reference.md'), 'utf8');
-    const rulesFile = /^## Rules file \(template\)\n[\s\S]*?(?=^## )/m.exec(reference)[0].replace(/\s+/g, ' ');
-    const step = /- File-type rules, [^:]*: (.+?) - /.exec(rulesFile)?.[1] ?? '';
-    const folder = { claude: '/rules/', copilot: '/instructions/' }[target.id];
-    const names = folder ? ['tests', 'powershell', 'csharp', 'justfile'] : ['rules-tests', 'rules-powershell'];
-    for (const name of names) {
-      assert.ok(step.includes(name), `${name} is missing: ${step}`);
-      const file = folder ? path.join(folder, `${name}${target.id === 'copilot' ? '.instructions' : ''}.md`) : path.join('skills', name, 'SKILL.md');
-      assert.ok(fs.existsSync(path.join(target.treeDir, file)), `${file} is not installed`);
-    }
-    if (folder) assert.ok(step.includes(folder), step);
-    const skill = fs.readFileSync(path.join(SKILLS_DIR, 'parallel-helpers', 'SKILL.md'), 'utf8');
-    assert.match(skill, /- \[ \] the file-type rules line/);
-  });
-
   // The arguments of the first `worktree.mjs" add …` command of a text, its placeholders filled.
   function worktreeAddArguments(text, values) {
     const command = /\/parallel-helpers\/scripts\/worktree\.mjs" (add [^`]+)`/.exec(text)?.[1];
@@ -685,6 +668,54 @@ fs.lstatSync = (file, ...rest) => { if (String(file).endsWith('placeholder')) th
   }
 
   const loadsPackage = folder => spawnSync(process.execPath, ['-e', "require('dep')"], { cwd: folder, timeout: RUN_TIMEOUT_MS }).status === 0;
+
+  // The gate runs in the temp worktree: without the repo's packages every check there fails on a good branch.
+  test('the temp worktree command of parallel-helpers step 4.2 makes a detached worktree in which the gate runs', () => {
+    const skill = fs.readFileSync(path.join(SKILLS_DIR, 'parallel-helpers', 'SKILL.md'), 'utf8');
+    const merge = /^## 4\. Review and merge[\s\S]*?(?=^## )/m.exec(skill)[0].replace(/\s+/g, ' ');
+    const busy = /- busy → .*?merge --ff-only origin\/main/.exec(merge)?.[0] ?? '';
+    assert.match(busy, /`--node-modules copy` when `<repo>\/node_modules` exists/);
+    assert.doesNotMatch(merge, /git -C <repo> worktree add/);
+
+    const repo = makeRepoWithPackage('gate-repo');
+    const temporary = path.join(testDir, 'gate-tmp');
+    const added = runWorktree(...worktreeAddArguments(busy, { '<repo>': repo, '<tmp>': temporary }), '--node-modules', 'copy');
+    assert.equal(added.code, 0, added.stdout);
+    assert.ok(loadsPackage(temporary), 'the packages of the repo do not load in the temp worktree');
+    assert.equal(git(temporary, 'rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD', 'detached');
+    assert.equal(git(temporary, 'rev-parse', 'HEAD'), git(repo, 'rev-parse', 'main'));
+    assert.equal(git(repo, 'branch', '--list', '--format=%(refname:short)'), 'main', 'no branch is made');
+    const removed = runWorktree('remove', '--repo', repo, '--name', temporary);
+    assert.equal(removed.code, 0, removed.stdout);
+    assert.ok(loadsPackage(repo), 'the packages of the repo are left');
+  });
+
+  test('worktree add --detach with a branch or a value exits 2 and makes nothing', () => {
+    const repo = makeRepo('detach-repo');
+    const folder = path.join(testDir, 'detach-wt');
+    for (const extra of [['--detach', '--branch', 'feat/x'], ['--detach', 'main']]) {
+      const result = runWorktree('add', '--repo', repo, '--name', folder, ...extra);
+      assert.equal(result.code, 2, result.stdout);
+      assert.ok(!fs.existsSync(folder), extra.join(' '));
+    }
+  });
+
+  // A helper's worktree lies beside the project, where the file-type rules of the client may not load by themselves.
+  test('the helper rules tell a helper to take the rules for tests and PowerShell before it edits such a file', () => {
+    const reference = fs.readFileSync(path.join(SKILLS_DIR, 'parallel-helpers', 'reference.md'), 'utf8');
+    const rulesFile = /^## Rules file \(template\)\n[\s\S]*?(?=^## )/m.exec(reference)[0].replace(/\s+/g, ' ');
+    const step = /- File-type rules, [^:]*: (.+?) - /.exec(rulesFile)?.[1] ?? '';
+    const folder = { claude: '/rules/', copilot: '/instructions/' }[target.id];
+    const names = folder ? ['tests', 'powershell', 'csharp', 'justfile'] : ['rules-tests', 'rules-powershell'];
+    for (const name of names) {
+      assert.ok(step.includes(name), `${name} is missing: ${step}`);
+      const file = folder ? path.join(folder, `${name}${target.id === 'copilot' ? '.instructions' : ''}.md`) : path.join('skills', name, 'SKILL.md');
+      assert.ok(fs.existsSync(path.join(target.treeDir, file)), `${file} is not installed`);
+    }
+    if (folder) assert.ok(step.includes(folder), step);
+    const skill = fs.readFileSync(path.join(SKILLS_DIR, 'parallel-helpers', 'SKILL.md'), 'utf8');
+    assert.match(skill, /- \[ \] the file-type rules line/);
+  });
 
   // A helper reads only the rules file: what the lead checks it for has to stand there.
   test('the rules file template of parallel-helpers makes the worktree with worktree.mjs and asks for the evidence table', () => {

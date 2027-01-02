@@ -2,6 +2,7 @@
 // Usage:
 //   node worktree.mjs add    --repo <repo> --name <folder|abs path> --branch <branch> [--base <branch>] [--node-modules copy|junction|none]
 //                            [--node-modules-from <other repo whose node_modules to use>]
+//     --detach in place of --branch makes no branch: HEAD stands on the base's commit (a temporary merge or gate worktree).
 //     node_modules links to the repo's own packages (workspaces) lead to the checkout it comes from: copy points them at
 //     the worktree; junction cannot, and warns. "notThisWorktree" names the ones that load other code.
 //   node worktree.mjs remove --repo <repo> --name <folder|abs path> [--branch <branch>] [--base <branch>] [--force]
@@ -168,7 +169,9 @@ function pointLinksToWorktree(nodeModules, worktree, workspaceLinks) {
 }
 
 function addWorktree(options) {
-  needText(options, "repo", "name", "branch");
+  const detach = options.detach !== undefined;
+  if (detach && (options.detach !== true || options.branch !== undefined)) fail("--detach takes no value and no --branch", 2);
+  needText(options, "repo", "name", ...(detach ? [] : ["branch"]));
   const repo = options.repo;
   const path = worktreePath(repo, options.name);
   if (existsSync(path)) throw new Error(`folder already exists: ${path}`);
@@ -180,14 +183,16 @@ function addWorktree(options) {
   if (mode !== "none" && !existsSync(source)) throw new Error(`no node_modules in ${source}; pass --node-modules-from <repo with the same packages>`);
   // a --repo git cannot read ends here with git's reason: readBase would take it for a missing base branch
   git(repo, ["rev-parse", "--git-dir"]);
-  const branchExists = git(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${options.branch}`], true).ok;
-  const args = branchExists ? ["worktree", "add", path, options.branch] : ["worktree", "add", path, "-b", options.branch, readBase(options)];
-  git(repo, args);
-  const result = { added: path, branch: options.branch, reusedBranch: branchExists, nodeModules: mode };
+  const branchExists = !detach && git(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${options.branch}`], true).ok;
+  const startAt = branchExists ? [path, options.branch]
+    : detach ? ["--detach", path, readBase(options)] : [path, "-b", options.branch, readBase(options)];
+  git(repo, ["worktree", "add", ...startAt]);
+  const made = detach ? { detached: true } : { branch: options.branch, reusedBranch: branchExists };
+  const result = { added: path, ...made, nodeModules: mode };
   try { addNodeModules(mode, source, path, result); }
   catch (error) {
     // remove --branch needs the same base; one that add found itself, remove finds too
-    const branchArguments = branchExists ? "" : ` --branch ${options.branch}${options.base ? ` --base ${options.base}` : ""}`;
+    const branchArguments = detach || branchExists ? "" : ` --branch ${options.branch}${options.base ? ` --base ${options.base}` : ""}`;
     const remove = `remove --repo "${repo}" --name "${path}"${branchArguments}`;
     console.log(JSON.stringify({ error: error.message, ...result, next: `the worktree was created without a usable node_modules; run ${remove}, then add again` }));
     process.exit(1);

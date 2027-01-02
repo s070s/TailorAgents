@@ -82,8 +82,8 @@ each line before launching:
 
 ## 4. Review and merge (lead only)
 In a job run by skill orchestrator the job's branch takes the place of `main` (part worktrees: `add --base <job branch>`)
-and you merge the parts into it; with the main checkout on another branch, merge in `git -C <repo> worktree add <tmp>
-<job branch>`, not detached. The landing merge and push go to the `releaser`.
+and you merge the parts into it; with the main checkout on another branch, merge in a temp worktree made as in step 4.2,
+with `--branch <job branch>` in place of `--detach --base main`. The landing merge and push go to the `releaser`.
 
 For each finished helper, in the plan's merge order (none given: producers before consumers, `reference.md`):
 1. Read the report. Check `git -C <wt> log main..<branch> --oneline` and `git -C <wt> status --porcelain` (stray files
@@ -92,9 +92,11 @@ For each finished helper, in the plan's merge order (none given: producers befor
 2. **Merge where it cannot disturb other work.** A branch can be checked out in only one worktree, and the main checkout
    usually has `main`, so never create a second worktree "on main":
    - main checkout idle (clean `git status`, no dev server or editor in it) → `git -C <repo> merge --no-ff <branch>`;
-   - busy → a detached temp worktree: `git -C <repo> worktree add --detach <tmp> main`,
-     `git -C <tmp> merge --no-ff <branch>`, gate and push from there with gated-ship (`--repo <tmp> --branch main`);
-     later, when the main checkout is idle, `git -C <repo> merge --ff-only origin/main`.
+   - busy → a detached temp worktree:
+     `node "{{agents:skills-dir}}/parallel-helpers/scripts/worktree.mjs" add --repo <repo> --name <tmp> --detach --base main`,
+     adding `--node-modules copy` when `<repo>/node_modules` exists; else install the dependencies there as the project's
+     docs or profile say. Then `git -C <tmp> merge --no-ff <branch>`, gate and push from there with gated-ship
+     (`--repo <tmp> --branch main`); later, when the main checkout is idle, `git -C <repo> merge --ff-only origin/main`.
 3. **Conflicts and drift** (the plan's Drift line): hand-resolve only about 10 lines in files you understand where both
    sides clearly add. More than that, or a branch that fell behind main: `git merge --abort` and ask the helper
    ({{agents:parallel-helpers-4}}a fresh helper in the same worktree) to run `git merge main` **in its own
