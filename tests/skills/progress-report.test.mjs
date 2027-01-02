@@ -306,9 +306,12 @@ describeEachClient(ALL_CLIENTS, target => {
   fullTest('a ledger state counts for every ID of a list; a condition and the RESUME line state nothing', () => {
     const project = makeProject();
     const plans = path.join(project.base, 'plans');
-    writeText(path.join(plans, 'app.md'), ['# Plan', ...Array.from({ length: 9 }, (_, index) => `#### P-${index + 1} Item`), ''].join('\n'));
+    writeText(path.join(plans, 'app.md'), ['# Plan', ...Array.from({ length: 14 }, (_, index) => `#### P-${index + 1} Item`), ''].join('\n'));
     writeText(path.join(plans, 'app.ledger.md'), [
       '- 2026-12-10 11:00 local. P-1, P-2 and P-3 merged abc1234. Merged P-4 (bbb2222). RESUME: once P-5 merged, rebase P-6.',
+      '- 2026-12-10 10:30 local. Not yet merged: P-10, P-11. To be merged: P-10. When it is merged P-11 rebases. Still to be',
+      '  merged: P-11. Gate waits until both P-10 and P-11 merged; P-12 starts as soon as P-10 merged, it waits on P-11 merged.',
+      'Merged P-13 (ccc3333), merged P-14.',
       '- 2026-12-10 10:00 local. Gate after P-5 merged. P-6 is not merged yet: not merged P-6.',
       '  Done: P-7 abc1234, 2 rounds; P-8 def5678 (unblocks P-9)',
       '  RESUME: run the gate, then record',
@@ -318,8 +321,9 @@ describeEachClient(ALL_CLIENTS, target => {
     ].join('\r\n'));
     const ledger = path.join(plans, 'app.ledger.md');
     const { progress } = report(project, ['--ledger', ledger]);
-    assert.deepEqual([progress.done, progress.total, progress.unstated], [6, 9, 1]);
-    assert.match(run(project, ['--ledger', ledger]).stdout, /no state in the ledger: 1 plan item/);
+    // stated nothing: P-9 (named only in a RESUME part) and P-10 to P-12 (only awaited)
+    assert.deepEqual([progress.done, progress.total, progress.unstated], [8, 14, 4]);
+    assert.match(run(project, ['--ledger', ledger]).stdout, /no state in the ledger: 4 plan items/);
   });
 
   fullTest('it changes nothing and refuses a wrong option in one line', () => {

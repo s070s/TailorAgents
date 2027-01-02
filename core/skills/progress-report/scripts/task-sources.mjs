@@ -24,15 +24,18 @@ const ITEM_ID = String.raw`[A-Za-z][\w.]*(?:-[\w.]*\w)+`;
 const ID_LIST = String.raw`${ITEM_ID}(?:\s*(?:,(?:\s*and\b)?|&|\+|\band\b)\s*${ITEM_ID})*`;
 const STATE_WORD = 'merged->|merged|done|dropped|stale|wrong|blocked|todo|in-progress|in-review';
 const STATE_AFTER_IDS = new RegExp(String.raw`\b(${ID_LIST}):?\s+(${STATE_WORD})`, 'gi');
+// "merged P-1" states a fact only where a sentence part begins, not in "not yet merged: P-1" or "to be merged P-1";
 // "merged P-3 blocked" names the state of P-3 after it
-const MERGED_BEFORE_IDS = new RegExp(String.raw`\bmerged:?\s+(${ID_LIST})(?![\w-]|\.\w)(?!:?\s+(?:${STATE_WORD}))`, 'gi');
+const MERGED_BEFORE_IDS = new RegExp(String.raw`(?:^|[.;,(])[ \t]*(?:[-*+][ \t]+)?\**merged:?\s+(${ID_LIST})(?![\w-]|\.\w)(?!:?\s+(?:${STATE_WORD}))`, 'gim');
+// at a line start, a lowercase "merged" goes on with the sentence of the line above
+const WRAPPED_MERGED = /^[ \t]*\**m/;
 const DONE_LINE = /(?:\bDone:|^[ \t]*(?:[-*+][ \t]+)?Done\b)\**(.*)$/gm;
 // on a Done line: the IDs it begins with, and each ID followed by a commit
 const DONE_IDS = new RegExp(String.raw`^[ \t:]*(${ID_LIST})|\b(${ITEM_ID})(?=[ \t]+[0-9a-f]{7,40}\b)`, 'g');
 const STATED_AFTER = new RegExp(String.raw`^:?\s+(?:${STATE_WORD})`, 'i');
-// what is still to happen, not what is: "once P-1 merged", "not merged P-1"
-const CONDITION_BEFORE = /\b(?:not|once|after|when|until|unless|if|before|needs|waits for|waiting for)\s+$/i;
-const CONDITION_MAX_CHARS = 20;
+// what is still to happen, not what is: "once P-1 merged", "until both P-1 and P-2 merged", "waits on P-1 merged"
+const CONDITION_BEFORE = /\b(?:not|once|after|when|as soon as|until|unless|if|before|needs|wait(?:s|ing)? (?:for|on))(?:\s+(?:both|all(?:\s+of)?))?\s+$/i;
+const CONDITION_MAX_CHARS = 30;
 // the RESUME line says what comes next; its indented lines belong to it
 const RESUME_PART = /\bRESUME:.*(?:\n[ \t]+(?!OWNER|Done\b)\S.*)*/g;
 const LEDGER_STATUS = { merged: 'done', done: 'done', 'merged->': 'dropped', dropped: 'dropped', stale: 'dropped', wrong: 'dropped', blocked: 'owner' };
@@ -149,7 +152,8 @@ function ledgerStates(text) {
   const told = text.replace(/\r\n/g, '\n').replace(RESUME_PART, '');
   const claims = [
     ...[...told.matchAll(STATE_AFTER_IDS)].map(match => ({ at: match.index, ids: idsIn(match[1]), word: match[2] })),
-    ...[...told.matchAll(MERGED_BEFORE_IDS)].map(match => ({ at: match.index, ids: idsIn(match[1]), word: 'merged' })),
+    ...[...told.matchAll(MERGED_BEFORE_IDS)].filter(match => !WRAPPED_MERGED.test(match[0]))
+      .map(match => ({ at: match.index, ids: idsIn(match[1]), word: 'merged' })),
     ...[...told.matchAll(DONE_LINE)].map(match => ({ at: match.index, ids: doneLineIds(match[1]), word: 'done' })),
   ];
   const states = new Map();
