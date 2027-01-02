@@ -8523,7 +8523,7 @@
     {
       "task_id": "OAP-AUD6-B-H01",
       "execution_order": 7010,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [],
       "title": "Audit 6 fix batch H01: 2 High findings (round 1)"
@@ -8531,7 +8531,7 @@
     {
       "task_id": "OAP-AUD6-B-H02",
       "execution_order": 7020,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [],
       "title": "Audit 6 fix batch H02: 3 High findings (round 1)"
@@ -8547,7 +8547,7 @@
     {
       "task_id": "OAP-AUD6-B-M01",
       "execution_order": 7040,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [],
       "title": "Audit 6 fix batch M01: 5 Medium findings (round 1)"
@@ -8571,7 +8571,7 @@
     {
       "task_id": "OAP-AUD6-B-M04",
       "execution_order": 7070,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [],
       "title": "Audit 6 fix batch M04: 7 Medium findings (round 1)"
@@ -8579,7 +8579,7 @@
     {
       "task_id": "OAP-AUD6-B-M05",
       "execution_order": 7080,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [],
       "title": "Audit 6 fix batch M05: 4 Medium findings (round 1)"
@@ -8587,7 +8587,7 @@
     {
       "task_id": "OAP-AUD6-B-M06",
       "execution_order": 7090,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [],
       "title": "Audit 6 fix batch M06: 7 Medium findings (round 1)"
@@ -8595,7 +8595,7 @@
     {
       "task_id": "OAP-AUD6-B-M07",
       "execution_order": 7100,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [],
       "title": "Audit 6 fix batch M07: 4 Medium findings (round 1)"
@@ -8611,7 +8611,7 @@
     {
       "task_id": "OAP-AUD6-B-M09",
       "execution_order": 7120,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [],
       "title": "Audit 6 fix batch M09: 5 Medium findings (round 1)"
@@ -8619,7 +8619,7 @@
     {
       "task_id": "OAP-AUD6-B-M10",
       "execution_order": 7130,
-      "status": "todo",
+      "status": "done",
       "owner_required": false,
       "depends_on": [],
       "title": "Audit 6 fix batch M10: 3 Medium findings (round 1)"

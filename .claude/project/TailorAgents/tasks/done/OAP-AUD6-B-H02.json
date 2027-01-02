@@ -1,10 +1,10 @@
 {
   "schema_version": "2.0",
-  "task_id": "OAP-AUD6-B-M07",
+  "task_id": "OAP-AUD6-B-H02",
   "tracking": {
     "project_id": "TailorAgents",
-    "execution_order": 7100,
-    "status": "todo",
+    "execution_order": 7020,
+    "status": "done",
     "owner_required": false,
     "depends_on": [],
     "blocked_by": [],
@@ -23,23 +23,23 @@
     },
     "git": {
       "base_commit": null,
-      "completion_commit": null,
+      "completion_commit": "5f7dc22",
       "branch": null
     },
     "timestamps": {
       "created_at": "2027-01-02T12:06:43Z",
-      "updated_at": "2027-01-02T12:06:43Z",
-      "completed_at": null
+      "updated_at": "2027-01-02T14:15:01Z",
+      "completed_at": "2027-01-02"
     },
-    "done_date": null,
-    "done_commit": null
+    "done_date": "2027-01-02",
+    "done_commit": "5f7dc22"
   },
   "task": {
-    "title": "Audit 6 fix batch M07: 4 Medium findings (round 1)",
-    "objective": "Fix the registry rows R6-114, R6-115, R6-120, R6-121 of docs/audit6/registry.md at their root cause, one commit per row, each with its test or guard case where one can run; a row that is wrong is closed with the evidence.",
+    "title": "Audit 6 fix batch H02: 3 High findings (round 1)",
+    "objective": "Fix the registry rows R6-001, R6-002, R6-003 of docs/audit6/registry.md at their root cause, one commit per row, each with its test or guard case where one can run; a row that is wrong is closed with the evidence.",
     "source": {
       "type": "other",
-      "reference": ".claude/project/TailorAgents/docs/audit6/registry.md rows R6-114 to R6-121 (batch M07)"
+      "reference": ".claude/project/TailorAgents/docs/audit6/registry.md rows R6-001 to R6-003 (batch H02)"
     }
   },
   "context": {
@@ -59,39 +59,11 @@
     "background": "GitHub repo s070s/TailorAgents (branch main, public; renamed from OptimizeAgentsForPc 2026-12-20). One core (rules, skills, guard hooks, scripts, toolkit) is rendered per client by tools/render.mjs and installed by install.ps1 into each client's own config folder, with no path shared between clients. Audits 1 to 3 are done (their files: git history, commit 2594715d). Audit 4 (base 7616908, 2026-12-26) runs in docs/audit4: STATUS.md is its resume point. Commits after 7616908 are checked on Linux only until task OAP-AUD4-WIN has passed on the Windows PCs.",
     "relevant_files": [
       {
-        "path": "core/skills/licensed-asset-sourcing/SKILL.md",
+        "path": "core/hooks/cc/pre-bash.js",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "core/skills/licensed-asset-sourcing/evals/evals.json",
-        "purpose": "named by a finding of this batch"
-      },
-      {
-        "path": "core/skills/skill-authoring/evals/evals.json",
-        "purpose": "named by a finding of this batch"
-      },
-      {
-        "path": "core/skills/skill-authoring/references/tailoragents.md",
-        "purpose": "named by a finding of this batch"
-      },
-      {
-        "path": "core/skills/windows-pc-diagnose/SKILL.md",
-        "purpose": "named by a finding of this batch"
-      },
-      {
-        "path": "core/skills/windows-pc-diagnose/evals/evals.json",
-        "purpose": "named by a finding of this batch"
-      },
-      {
-        "path": "core/skills/windows-pc-diagnose/references/owner-steps.md",
-        "purpose": "named by a finding of this batch"
-      },
-      {
-        "path": "core/skills/windows-pc-diagnose/scripts/collect.ps1",
-        "purpose": "named by a finding of this batch"
-      },
-      {
-        "path": "tests/skills/windows-pc-diagnose.test.mjs",
+        "path": "tests/core/pre-bash.cases.json",
         "purpose": "named by a finding of this batch"
       }
     ],
@@ -101,19 +73,15 @@
     "functional": [
       {
         "id": "FR-001",
-        "description": "R6-114 (Medium, gap): licensed-asset-sourcing offers to \"build a credits list\" but has no step for it, and never says that attribution must ship"
+        "description": "R6-001 (High, defect): The credential guard lets \"docker exec web env | grep DB_\" and \"docker inspect web | grep -A20 Env\" through"
       },
       {
         "id": "FR-002",
-        "description": "R6-115 (Medium, defect): The TailorAgents page of skill-authoring is out of date: a limit two clients already exceed, and no word on the packs for cloud sessions"
+        "description": "R6-002 (High, defect): A JSON formatter behind a credential command counts as \"shows nothing\": ConvertFrom-Json and python -m json.tool print every secret"
       },
       {
         "id": "FR-003",
-        "description": "R6-120 (Medium, gap): windows-pc-diagnose collects nothing about boot time, although it is the skill for a slow boot"
-      },
-      {
-        "id": "FR-004",
-        "description": "R6-121 (Medium, gap): windows-pc-diagnose has no step from a blue screen to its driver, nor a check for a hardware fault"
+        "description": "R6-003 (High, defect): A path to the parent of the secrets counts as harmless: docker compose config | yq .services.web, kubectl get secrets -o json | jq '.items[0]', docker inspect --format json web"
       }
     ],
     "non_functional": [],
@@ -131,7 +99,7 @@
   "constraints": {
     "scope": {
       "in_scope": [
-        "Fix the registry rows R6-114, R6-115, R6-120, R6-121 of docs/audit6/registry.md at their root cause, one commit per row, each with its test or guard case where one can run; a row that is wrong is closed with the evidence."
+        "Fix the registry rows R6-001, R6-002, R6-003 of docs/audit6/registry.md at their root cause, one commit per row, each with its test or guard case where one can run; a row that is wrong is closed with the evidence."
       ],
       "out_of_scope": []
     },
@@ -181,7 +149,7 @@
   },
   "implementation": {
     "guidance": [
-      "Fix wave Medium, round 1: batches of one round share no code file.",
+      "Fix wave High, round 1: batches of one round share no code file.",
       "Touches guards, adapters, the repo launcher or PowerShell: two reviewers."
     ],
     "rules": [

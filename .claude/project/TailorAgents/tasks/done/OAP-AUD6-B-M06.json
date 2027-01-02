@@ -1,10 +1,10 @@
 {
   "schema_version": "2.0",
-  "task_id": "OAP-AUD6-B-H02",
+  "task_id": "OAP-AUD6-B-M06",
   "tracking": {
     "project_id": "TailorAgents",
-    "execution_order": 7020,
-    "status": "todo",
+    "execution_order": 7090,
+    "status": "done",
     "owner_required": false,
     "depends_on": [],
     "blocked_by": [],
@@ -23,23 +23,23 @@
     },
     "git": {
       "base_commit": null,
-      "completion_commit": null,
+      "completion_commit": "1bebe46",
       "branch": null
     },
     "timestamps": {
       "created_at": "2027-01-02T12:06:43Z",
-      "updated_at": "2027-01-02T12:06:43Z",
-      "completed_at": null
+      "updated_at": "2027-01-02T14:15:02Z",
+      "completed_at": "2027-01-02"
     },
-    "done_date": null,
-    "done_commit": null
+    "done_date": "2027-01-02",
+    "done_commit": "1bebe46"
   },
   "task": {
-    "title": "Audit 6 fix batch H02: 3 High findings (round 1)",
-    "objective": "Fix the registry rows R6-001, R6-002, R6-003 of docs/audit6/registry.md at their root cause, one commit per row, each with its test or guard case where one can run; a row that is wrong is closed with the evidence.",
+    "title": "Audit 6 fix batch M06: 7 Medium findings (round 1)",
+    "objective": "Fix the registry rows R6-096, R6-101, R6-102, R6-097, R6-117, R6-118, R6-122 of docs/audit6/registry.md at their root cause, one commit per row, each with its test or guard case where one can run; a row that is wrong is closed with the evidence.",
     "source": {
       "type": "other",
-      "reference": ".claude/project/TailorAgents/docs/audit6/registry.md rows R6-001 to R6-003 (batch H02)"
+      "reference": ".claude/project/TailorAgents/docs/audit6/registry.md rows R6-096 to R6-122 (batch M06)"
     }
   },
   "context": {
@@ -59,11 +59,43 @@
     "background": "GitHub repo s070s/TailorAgents (branch main, public; renamed from OptimizeAgentsForPc 2026-12-20). One core (rules, skills, guard hooks, scripts, toolkit) is rendered per client by tools/render.mjs and installed by install.ps1 into each client's own config folder, with no path shared between clients. Audits 1 to 3 are done (their files: git history, commit 2594715d). Audit 4 (base 7616908, 2026-12-26) runs in docs/audit4: STATUS.md is its resume point. Commits after 7616908 are checked on Linux only until task OAP-AUD4-WIN has passed on the Windows PCs.",
     "relevant_files": [
       {
-        "path": "core/hooks/cc/pre-bash.js",
+        "path": "core/skills/program-ledger/SKILL.md",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "tests/core/pre-bash.cases.json",
+        "path": "core/skills/progress-report/scripts/progress.mjs",
+        "purpose": "named by a finding of this batch"
+      },
+      {
+        "path": "core/skills/progress-report/scripts/task-sources.mjs",
+        "purpose": "named by a finding of this batch"
+      },
+      {
+        "path": "core/skills/project-tasks/SKILL.md",
+        "purpose": "named by a finding of this batch"
+      },
+      {
+        "path": "core/skills/session-closeout/SKILL.md",
+        "purpose": "named by a finding of this batch"
+      },
+      {
+        "path": "core/skills/windows-dev-env/SKILL.md",
+        "purpose": "named by a finding of this batch"
+      },
+      {
+        "path": "core/skills/windows-dev-env/reference.md",
+        "purpose": "named by a finding of this batch"
+      },
+      {
+        "path": "core/skills/windows-dev-env/scripts/remove-folder.mjs",
+        "purpose": "named by a finding of this batch"
+      },
+      {
+        "path": "tests/skills/progress-report.test.mjs",
+        "purpose": "named by a finding of this batch"
+      },
+      {
+        "path": "tests/skills/script-fixes.test.mjs",
         "purpose": "named by a finding of this batch"
       }
     ],
@@ -73,15 +105,31 @@
     "functional": [
       {
         "id": "FR-001",
-        "description": "R6-001 (High, defect): The credential guard lets \"docker exec web env | grep DB_\" and \"docker inspect web | grep -A20 Env\" through"
+        "description": "R6-096 (Medium, defect): progress-report counts only the last item when a ledger entry names several, and counts a condition in the RESUME line as done"
       },
       {
         "id": "FR-002",
-        "description": "R6-002 (High, defect): A JSON formatter behind a credential command counts as \"shows nothing\": ConvertFrom-Json and python -m json.tool print every secret"
+        "description": "R6-101 (Medium, separation): program-ledger and project-tasks both claim the state of the work, and neither names the other"
       },
       {
         "id": "FR-003",
-        "description": "R6-003 (High, defect): A path to the parent of the secrets counts as harmless: docker compose config | yq .services.web, kubectl get secrets -o json | jq '.items[0]', docker inspect --format json web"
+        "description": "R6-102 (Medium, gap): Nothing says where a ledger goes when no project profile names a folder, and in a cloud session \"outside the repo\" loses it"
+      },
+      {
+        "id": "FR-004",
+        "description": "R6-097 (Medium, defect): The step that deletes a session's log files cannot work: remove-folder.mjs refuses a file as \"locked\""
+      },
+      {
+        "id": "FR-005",
+        "description": "R6-117 (Medium, defect): remove-folder.mjs deletes the user's own main folders and the whole temp folder; only the home folder itself is refused"
+      },
+      {
+        "id": "FR-006",
+        "description": "R6-118 (Medium, defect): remove-folder.mjs refuses a throw-away clone in the temp folder when it is named directly, also with --allow-repos"
+      },
+      {
+        "id": "FR-007",
+        "description": "R6-122 (Medium, defect): remove-folder.mjs deletes a linked worktree with uncommitted work, or a folder that holds one, and says nothing"
       }
     ],
     "non_functional": [],
@@ -99,7 +147,7 @@
   "constraints": {
     "scope": {
       "in_scope": [
-        "Fix the registry rows R6-001, R6-002, R6-003 of docs/audit6/registry.md at their root cause, one commit per row, each with its test or guard case where one can run; a row that is wrong is closed with the evidence."
+        "Fix the registry rows R6-096, R6-101, R6-102, R6-097, R6-117, R6-118, R6-122 of docs/audit6/registry.md at their root cause, one commit per row, each with its test or guard case where one can run; a row that is wrong is closed with the evidence."
       ],
       "out_of_scope": []
     },
@@ -149,8 +197,7 @@
   },
   "implementation": {
     "guidance": [
-      "Fix wave High, round 1: batches of one round share no code file.",
-      "Touches guards, adapters, the repo launcher or PowerShell: two reviewers."
+      "Fix wave Medium, round 1: batches of one round share no code file."
     ],
     "rules": [
       "Inspect the existing implementation before modifying files.",

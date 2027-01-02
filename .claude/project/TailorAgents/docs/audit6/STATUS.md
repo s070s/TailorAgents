@@ -9,7 +9,7 @@ Plan: `PLAN.md`. Task: `OAP-AUD6-AUDIT`. Base commit `e0fc6a5`, branch `claude/b
 | 1 Audit round 1 | done: 36 auditors, 36 verifiers, 4 second verifiers, 4 duplicate and conflict checkers |
 | 2 Registry and tasks | done: `registry.md` (431 rows), `proposal.md` (8 owner decisions), 67 batch tasks, the Windows task, 8 owner tasks |
 | Owner decisions | answered 2027-01-02 ("Apply recommended"): 1A, 2A, 3A, 4A, 5A, 6A, 7B, 8A. Items 1 and 2 are made in batch M02, item 7 (text fix only, strict check kept) in L13, item 8 (single editor, structure change) in L02, items 3 to 6 in the added batch O01, which starts after M02 has landed. Items 1, 2 and 6 need one check on Windows (`OAP-AUD6-WIN`). |
-| 3 Fixes and improvements | next: wave High (3 batches), then Medium (26), then Low (38) |
+| 3 Fixes and improvements | running: 9 of 68 batches landed (H01, H02, M01, M04, M05, M06, M07, M09, M10; 40 of 431 rows fixed). What landed, the intended guard verdict changes, the Windows checks and the accepted check lines are in `fixes.md`. |
 | 4 Further rounds | not started |
 | Close-out | not started |
 

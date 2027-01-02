@@ -1,10 +1,10 @@
 {
   "schema_version": "2.0",
-  "task_id": "OAP-AUD6-B-M01",
+  "task_id": "OAP-AUD6-B-M07",
   "tracking": {
     "project_id": "TailorAgents",
-    "execution_order": 7040,
-    "status": "todo",
+    "execution_order": 7100,
+    "status": "done",
     "owner_required": false,
     "depends_on": [],
     "blocked_by": [],
@@ -23,23 +23,23 @@
     },
     "git": {
       "base_commit": null,
-      "completion_commit": null,
+      "completion_commit": "65afc64",
       "branch": null
     },
     "timestamps": {
       "created_at": "2027-01-02T12:06:43Z",
-      "updated_at": "2027-01-02T12:06:43Z",
-      "completed_at": null
+      "updated_at": "2027-01-02T14:15:02Z",
+      "completed_at": "2027-01-02"
     },
-    "done_date": null,
-    "done_commit": null
+    "done_date": "2027-01-02",
+    "done_commit": "65afc64"
   },
   "task": {
-    "title": "Audit 6 fix batch M01: 5 Medium findings (round 1)",
-    "objective": "Fix the registry rows R6-023, R6-025, R6-026, R6-046, R6-105 of docs/audit6/registry.md at their root cause, one commit per row, each with its test or guard case where one can run; a row that is wrong is closed with the evidence.",
+    "title": "Audit 6 fix batch M07: 4 Medium findings (round 1)",
+    "objective": "Fix the registry rows R6-114, R6-115, R6-120, R6-121 of docs/audit6/registry.md at their root cause, one commit per row, each with its test or guard case where one can run; a row that is wrong is closed with the evidence.",
     "source": {
       "type": "other",
-      "reference": ".claude/project/TailorAgents/docs/audit6/registry.md rows R6-023 to R6-105 (batch M01)"
+      "reference": ".claude/project/TailorAgents/docs/audit6/registry.md rows R6-114 to R6-121 (batch M07)"
     }
   },
   "context": {
@@ -59,59 +59,39 @@
     "background": "GitHub repo s070s/TailorAgents (branch main, public; renamed from OptimizeAgentsForPc 2026-12-20). One core (rules, skills, guard hooks, scripts, toolkit) is rendered per client by tools/render.mjs and installed by install.ps1 into each client's own config folder, with no path shared between clients. Audits 1 to 3 are done (their files: git history, commit 2594715d). Audit 4 (base 7616908, 2026-12-26) runs in docs/audit4: STATUS.md is its resume point. Commits after 7616908 are checked on Linux only until task OAP-AUD4-WIN has passed on the Windows PCs.",
     "relevant_files": [
       {
-        "path": "core/agents/releaser.md",
+        "path": "core/skills/licensed-asset-sourcing/SKILL.md",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "core/skills/orchestrator/SKILL.md",
+        "path": "core/skills/licensed-asset-sourcing/evals/evals.json",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "core/skills/orchestrator/org/investing/l-taxes-regulations-and-compliance.md",
+        "path": "core/skills/skill-authoring/evals/evals.json",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "core/skills/orchestrator/org/marketing/10-seo-and-website-marketing.md",
+        "path": "core/skills/skill-authoring/references/tailoragents.md",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "core/skills/orchestrator/org/marketing/13-analytics-reporting-and-optimization.md",
+        "path": "core/skills/windows-pc-diagnose/SKILL.md",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "core/skills/orchestrator/org/marketing/15-sales-enablement-and-conversion.md",
+        "path": "core/skills/windows-pc-diagnose/evals/evals.json",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "core/skills/orchestrator/org/music/10-business-research-technology-and-library.md",
+        "path": "core/skills/windows-pc-diagnose/references/owner-steps.md",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "core/skills/orchestrator/org/software/09-database-and-data-engineering-data-engineering.md",
+        "path": "core/skills/windows-pc-diagnose/scripts/collect.ps1",
         "purpose": "named by a finding of this batch"
       },
       {
-        "path": "core/skills/orchestrator/org/software/16-software-documentation-and-developer-relations.md",
-        "purpose": "named by a finding of this batch"
-      },
-      {
-        "path": "core/skills/orchestrator/org/software/19-sales-marketing-and-customer-success-customer-success.md",
-        "purpose": "named by a finding of this batch"
-      },
-      {
-        "path": "core/skills/orchestrator/org/software/20-industry-specific-software-divisions-part-1.md",
-        "purpose": "named by a finding of this batch"
-      },
-      {
-        "path": "core/skills/orchestrator/org/software/20-industry-specific-software-divisions-part-2.md",
-        "purpose": "named by a finding of this batch"
-      },
-      {
-        "path": "core/skills/orchestrator/org/software/20-industry-specific-software-divisions-part-3.md",
-        "purpose": "named by a finding of this batch"
-      },
-      {
-        "path": "core/skills/orchestrator/org/software/21-specialized-technology-divisions-blockchain-and-web3.md",
+        "path": "tests/skills/windows-pc-diagnose.test.mjs",
         "purpose": "named by a finding of this batch"
       }
     ],
@@ -121,23 +101,19 @@
     "functional": [
       {
         "id": "FR-001",
-        "description": "R6-023 (Medium, defect): Many role cards run as a helper that has no right to do what the card delivers"
+        "description": "R6-114 (Medium, gap): licensed-asset-sourcing offers to \"build a credits list\" but has no step for it, and never says that attribution must ship"
       },
       {
         "id": "FR-002",
-        "description": "R6-025 (Medium, defect): The release brief leaves out two things without which the releaser does nothing"
+        "description": "R6-115 (Medium, defect): The TailorAgents page of skill-authoring is out of date: a limit two clients already exceed, and no word on the packs for cloud sessions"
       },
       {
         "id": "FR-003",
-        "description": "R6-026 (Medium, separation): Orchestrator starts parts side by side in one checkout, which parallel-helpers forbids"
+        "description": "R6-120 (Medium, gap): windows-pc-diagnose collects nothing about boot time, although it is the skill for a slow boot"
       },
       {
         "id": "FR-004",
-        "description": "R6-046 (Medium, effectiveness): The releaser is sent to two skills whose steps it may not or cannot do"
-      },
-      {
-        "id": "FR-005",
-        "description": "R6-105 (Medium, separation): persona-roles and orchestrator both claim \"a role for my app\", and neither says when the other one is right"
+        "description": "R6-121 (Medium, gap): windows-pc-diagnose has no step from a blue screen to its driver, nor a check for a hardware fault"
       }
     ],
     "non_functional": [],
@@ -155,7 +131,7 @@
   "constraints": {
     "scope": {
       "in_scope": [
-        "Fix the registry rows R6-023, R6-025, R6-026, R6-046, R6-105 of docs/audit6/registry.md at their root cause, one commit per row, each with its test or guard case where one can run; a row that is wrong is closed with the evidence."
+        "Fix the registry rows R6-114, R6-115, R6-120, R6-121 of docs/audit6/registry.md at their root cause, one commit per row, each with its test or guard case where one can run; a row that is wrong is closed with the evidence."
       ],
       "out_of_scope": []
     },
@@ -205,7 +181,8 @@
   },
   "implementation": {
     "guidance": [
-      "Fix wave Medium, round 1: batches of one round share no code file."
+      "Fix wave Medium, round 1: batches of one round share no code file.",
+      "Touches guards, adapters, the repo launcher or PowerShell: two reviewers."
     ],
     "rules": [
       "Inspect the existing implementation before modifying files.",
