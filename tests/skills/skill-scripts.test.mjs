@@ -484,6 +484,29 @@ describeEachClient(ALL_CLIENTS, target => {
 
   const auditScript = (script, ...args) => run(process.execPath, [path.join(QUALITY_AUDIT_SCRIPTS, script), ...args], { env: { ...process.env, TEMP: scratchDir, TMP: scratchDir } });
 
+  test('contrast-scan --pair gives the ratio on every background and the nearest colour of the same hue that passes on all, without a browser', () => {
+    const pair = (...args) => auditScript('contrast-scan.mjs', '--pair', ...args);
+    const output = (...args) => { const result = pair(...args); assert.equal(result.status, 0, result.stdout + result.stderr); return result.stdout.trim().split(/\r?\n/); };
+    assert.deepEqual(output('777,fff', '--target', '7'), [
+      '#777777 on #ffffff 4.48:1: target 7:1 fails',
+      'nearest passing colour of the same hue: #595959 on #ffffff 7:1',
+    ]);
+    assert.match(output('#5a5a5a,#fff', '--target', '7')[0], /target 7:1 fails$/, 'one step lighter than the answer does not pass');
+    assert.deepEqual(output('#595959,#fff'), ['#595959 on #ffffff 7:1: target 4.5:1 passes']);
+    const both = output('#777,#fff,#eee', '--target', '7')[1];
+    const ratios = [...both.matchAll(/ on #[0-9a-f]{6} ([\d.]+):1/g)].map(([, ratio]) => Number(ratio));
+    assert.equal(ratios.length, 2, both);
+    assert.ok(ratios.every((ratio) => ratio >= 7), both);
+    const hueOf = (colour) => { const [r, g, b] = [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16)); const max = Math.max(r, g, b); const span = max - Math.min(r, g, b); return 60 * (max === r ? ((g - b) / span + 6) % 6 : max === g ? (b - r) / span + 2 : (r - g) / span + 4); };
+    const blue = output('#6699ff,#ffffff')[1].match(/#[0-9a-f]{6}/)[0];
+    assert.ok(Math.abs(hueOf(blue) - hueOf('#6699ff')) <= 2, `${blue} keeps the hue`);
+    assert.equal(output('#777,#fff,#000', '--target', '7')[1], 'no colour of this hue reaches 7:1 on all of them: change a background or the hue');
+    for (const wrong of [['#777'], ['red,#fff'], ['#777,#fff', '--target', 'high']]) {
+      const result = pair(...wrong);
+      assert.equal(result.status, 2, `${wrong.join(' ')}: ${result.stdout}${result.stderr}`);
+    }
+  });
+
   claudeRenderTest('compare-sheet shows a page below the first screen, down to --max-height', async (t) => {
     const root = makeFolder('sheet-site');
     fs.writeFileSync(path.join(root, 'long.html'), plainPage('<div style="height:900px;background:#c00"></div><div style="height:900px;background:#0c0"></div>'));

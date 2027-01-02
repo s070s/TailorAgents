@@ -10,13 +10,40 @@
 // Usage: node contrast-scan.mjs --base <url> [--sitemap <url|file>] [--prefixes /el,/en] [--paths /a,/b]
 //        [--widths 390,1280] [--light-weight 300 [--light-target 7]] [--color-scheme light|dark] [--json <file>]
 //        [--allow-hosts cdn.example.com]
+//    or: node contrast-scan.mjs --pair "<text>,<background>[,<background>…]" [--target 4.5]   (hex colours, no browser)
+//        the ratio of a proposed text colour on each background, and the nearest colour of its hue that passes on all.
 // Loads pages GET-only from their own host and the --allow-hosts, with no trackers. Exit 0 = every page was scanned (problems
 // or not); 1 = no page list, a page did not load (listed), or CSS of another host is missing (MISSING CSS names it).
 import { writeFileSync } from "node:fs";
 import { allowedHosts, guardContext, launchBrowser, pagePaths, readArguments, reportBlocked, visit } from "./browser.mjs";
-import { colourTools } from "./colour.mjs";
+import { colourTools, nearestPassing } from "./colour.mjs";
 
-const options = readArguments(process.argv.slice(2), "base sitemap prefixes paths widths light-weight light-target color-scheme json allow-hosts");
+const options = readArguments(process.argv.slice(2), "base sitemap prefixes paths widths light-weight light-target color-scheme json allow-hosts pair target");
+
+// --pair: the colour maths alone, for a proposal that no page holds yet.
+function reportPair(pair, target) {
+  const parts = pair.split(",").map((part) => /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(part.trim())?.[1]);
+  if (parts.length < 2 || parts.includes(undefined) || !(target >= 1 && target <= 21)) {
+    console.error('--pair takes hex colours "<text>,<background>[,<background>…]", --target a ratio from 1 to 21');
+    return 2;
+  }
+  const [text, ...backgrounds] = parts.map((part) => {
+    const full = part.length === 3 ? [...part].map((digit) => digit + digit).join("") : part;
+    return { r: parseInt(full.slice(0, 2), 16), g: parseInt(full.slice(2, 4), 16), b: parseInt(full.slice(4), 16) };
+  });
+  const { ratio, hex } = colourTools();
+  // Rounded as in the scan, but never up to the target it misses.
+  const shown = (value) => { const rounded = Number(value.toFixed(2)); return value < target && rounded >= target ? Math.floor(value * 100) / 100 : rounded; };
+  const against = (colour) => backgrounds.map((background) => `on ${hex(background)} ${shown(ratio(colour, background))}:1`).join(", ");
+  const passes = backgrounds.every((background) => ratio(text, background) >= target);
+  console.log(`${hex(text)} ${against(text)}: target ${target}:1 ${passes ? "passes" : "fails"}`);
+  if (passes) return 0;
+  const nearest = nearestPassing(text, backgrounds, target);
+  console.log(nearest ? `nearest passing colour of the same hue: ${hex(nearest)} ${against(nearest)}` : `no colour of this hue reaches ${target}:1 on all of them: change a background or the hue`);
+  return 0;
+}
+if (options.pair !== undefined) process.exit(reportPair(String(options.pair), Number(options.target ?? 4.5)));
+
 if (!options.base) { console.error("missing --base"); process.exit(2); }
 const base = String(options.base).replace(/\/$/, "");
 const paths = await pagePaths(options, base);

@@ -24,6 +24,7 @@ fonts are listed first, so read the whole log whenever the output is longer.
 | need | command |
 |---|---|
 | contrast of all text | `node "$S/contrast-scan.mjs" --base <url> [--prefixes /el,/en] [--widths 390,1280] [--light-weight 300] [--color-scheme dark] [--allow-hosts <cdn host>] [--json f]` |
+| ratio of a proposed colour, and the nearest of its hue that passes (no browser, no heavy.mjs) | `node "$S/contrast-scan.mjs" --pair "<text>,<background>[,<background2>]" [--target 7]` |
 | heading outline | `node "$S/heading-outline.mjs" --base <url> [--prefixes …] [--show-all] [--allow-hosts <cdn host>]` |
 | fonts really drawn | `node "$S/fonts-drawn.mjs" --url <url> [--url <url2>] [--shot <folder>]` |
 
@@ -71,8 +72,9 @@ Third-party sites ("compare with X") get the same read-only treatment.
    `[best practice] Greek letters drawn in Arial — /el (all pages) — load the web font's Greek subset — one font in both languages`
    Every number is copied from this run's output (none written before the run). Every finding has one recommended fix;
    when it has options (two colours, three fonts), the recommended one comes first with why, as in owner-report.
-6. **Fix proposals:** for a colour, keep the hue and darken/lighten only until the target passes (state old → new and
-   the new ratio on each background it sits on). For a client site, brand colours and fonts are the client's: propose,
+6. **Fix proposals:** for a colour, keep the hue and darken/lighten only until the target passes: `--pair` computes
+   this for all the backgrounds it sits on (state old → new and each ratio it prints; for faded text the scan's pair is
+   the painted colour, `css` is what the code sets). For a client site, brand colours and fonts are the client's: propose,
    preview (client-content-guard skill: inject CSS in the browser), and change only after an OK.
    Adopting a font (or any third-party asset): record its license with licensed-asset-sourcing.
 

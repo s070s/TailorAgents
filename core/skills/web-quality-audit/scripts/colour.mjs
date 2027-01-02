@@ -1,5 +1,5 @@
 // Colour helpers that run inside the page (install with context.addInitScript(colourTools)); shared by
-// contrast-scan and preview-css so both report the same ratio for the same text.
+// contrast-scan and preview-css so both report the same ratio for the same text. nearestPassing runs in Node.
 // Any CSS colour Chrome can paint (#hex, rgb(), named, oklch(), oklab(), color(), color-mix()) is converted by
 // painting it on a 2-pixel canvas over white and over black and reading the pixels back: Chrome's computed styles
 // return modern colours as written (e.g. "oklch(0.55 0.02 260)"), so parsing the string as rgb() would be wrong.
@@ -59,5 +59,44 @@ export function colourTools() {
     }
     return { text, background: known ? background : null };
   };
-  window.__colour = { toRgb, blend, luminance, ratio, hex, opacityOf, paintOf };
+  const tools = { toRgb, blend, luminance, ratio, hex, opacityOf, paintOf };
+  if (typeof window !== "undefined") window.__colour = tools; // in Node only the maths is used
+  return tools;
+}
+
+const LIGHTNESS_STEPS = 1000; // fine enough that every one of the 256 greys is tried
+
+// Hue in sixths of a turn, saturation and lightness 0..1, and back to whole 8-bit channels.
+function toHsl({ r, g, b }) {
+  const [red, green, blue] = [r / 255, g / 255, b / 255];
+  const max = Math.max(red, green, blue); const span = max - Math.min(red, green, blue);
+  const lightness = max - span / 2;
+  if (!span) return [0, 0, lightness];
+  const hue = max === red ? ((green - blue) / span + 6) % 6 : max === green ? (blue - red) / span + 2 : (red - green) / span + 4;
+  return [hue, span / (1 - Math.abs(2 * lightness - 1)), lightness];
+}
+
+function fromHsl(hue, saturation, lightness) {
+  const chroma = saturation * (1 - Math.abs(2 * lightness - 1));
+  const channel = (offset) => {
+    const place = (offset + hue) % 6;
+    return Math.round(255 * (lightness - chroma / 2 + chroma * Math.max(0, Math.min(1, Math.abs(place - 3) - 1))));
+  };
+  return { r: channel(0), g: channel(4), b: channel(2) };
+}
+
+// The colour with the hue and saturation of `text`, darker or lighter by as little as possible, that reaches `target`
+// on every background ({ r, g, b }); null when no lightness does.
+export function nearestPassing(text, backgrounds, target) {
+  const { ratio } = colourTools();
+  const [hue, saturation, lightness] = toHsl(text);
+  for (let step = 0; step <= LIGHTNESS_STEPS; step++) {
+    const delta = step / LIGHTNESS_STEPS;
+    const found = [lightness - delta, lightness + delta]
+      .filter((value) => value >= 0 && value <= 1)
+      .map((value) => fromHsl(hue, saturation, value))
+      .find((colour) => backgrounds.every((background) => ratio(colour, background) >= target));
+    if (found) return found;
+  }
+  return null;
 }
