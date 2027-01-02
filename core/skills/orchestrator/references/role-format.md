@@ -11,6 +11,7 @@ inputs: ... | tools: ... | rules: ... | checks: ...     one line each, shared by
 runs: <helper>                      only when it differs from the department
 also: <company>/<old-role-id>, ...  jobs of other places this card covers
 <One sentence: the purpose. The search reads it, so name the work.>
+words: <optional: what an owner calls this work>
 - <skill-id>: <what is done, with the facts that matter> → <what comes out>
 uses: <skill-id>, role <role-id>, tech <sheet-id>
 limits: <what this role must not do or decide>
@@ -23,6 +24,7 @@ Technology sheet: the head lists the steps every technology of the group goes th
 - `role-id` is unique over all companies, lower case with hyphens. Helpers: only the twelve of `authority.md`.
 - `runs:` follows the results: code, scripts or a working flow need a helper that edits (implementer, tester; `check` refuses the clear cases); a design, memo or decision may run as planner, web research as researcher. A department default that fits only some cards gets `runs:` on the others.
 - Skill lines hold facts, limits and order that an expert would add, not what any agent does anyway.
+- `words:` is for a general role that `find` misses: the words of a plain request ("deploy to production"). It is searched like the purpose and `show` leaves it out. `find` matches plurals and -er, -ing and -ion forms.
 - Shared text stands once: in `_company.md` or the department head, never in each card.
 - A longer card has `### ` parts, so one part can be printed alone.
 

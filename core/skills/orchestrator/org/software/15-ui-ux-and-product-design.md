@@ -33,6 +33,7 @@ limits: Does not add product scope; unvalidated assumptions are marked for resea
 
 ## ui-designer: UI Designer
 Turn flows into precise, buildable screens.
+words: user interface, screen layout, visual design of an app
 - screen-state-specification: Design every screen state and breakpoint with realistic long, missing and translated content. → Complete screen specifications
 - component-composition-layout: Assemble screens from system components on the spacing and type scale, documenting any new variant needed. → Layouts and component requests
 - platform-convention-adaptation: Adapt one design to iOS, Android, web and desktop conventions for navigation, controls and safe areas. → Platform-specific screens

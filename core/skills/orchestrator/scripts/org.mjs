@@ -35,8 +35,13 @@ const BUILT_RESULT = /\bcode with\b|\bresearch code\b|\bscripts?( (and|with)\b|$
 const ROLE_HEADING = /^## ([a-z0-9-]+): (.+)$/;
 const PART_HEADING = /^#{3,6} /;
 const SKILL_LINE = /^- ([a-z0-9][a-z0-9-]*)(?: \([a-z ]+\))?: /;
-// What a search word counts by the best place of a card that holds it.
-const WEIGHTS = { name: 6, purpose: 3, skill: 2, body: 1 };
+// What a search word counts by the best place of a card that holds it. The department name counts little: every card
+// of a department holds it.
+const WEIGHTS = { name: 6, purpose: 3, skill: 2, department: 1.5, body: 1 };
+// Words of a request that say nothing about the work.
+const STOP_WORDS = new Set(['an', 'the', 'to', 'of', 'for', 'on', 'in', 'up', 'and', 'or', 'with', 'my', 'our', 'your', 'new', 'how', 'is', 'it', 'this', 'that', 'some']);
+// Single letters that name a language.
+const ONE_LETTER_WORDS = new Set(['c', 'r']);
 
 class UsageError extends Error {}
 
@@ -140,20 +145,35 @@ function activeCompanies(options, companies) {
   return wanted;
 }
 
-const stem = (word) => word.replace(/(ing|ers|er|ors|or|ions|ion|ies|es|s|y)$/, '');
-const wordsOf = (text) => (text.toLowerCase().match(/[a-z0-9+#]+/g) ?? []).map(stem).filter((word) => word.length > 1);
+// Brings the forms of a word together: plural, -er, -or, -ing, -ion and a final e. Short words lose only a plural s,
+// so "user" and "unit" stay apart from "use" and "unity".
+function stem(word) {
+  let root = word.length > 4 ? word.replace(/ies$/, 'y') : word;
+  if (root.length > 3) root = root.replace(/(?<!s)s$/, '');
+  for (let shorter = root; ; root = shorter) {
+    shorter = root.replace(/(ing|er|or|ion)$/, '');
+    if (shorter === root || shorter.length < 4) break;
+  }
+  return root.length > 3 ? root.replace(/e$/, '') : root;
+}
+const tokensOf = (text) => text.toLowerCase().match(/[a-z0-9+#]+/g) ?? [];
+const isWord = (word) => word.length > 1 || ONE_LETTER_WORDS.has(word);
+const wordsOf = (text) => tokensOf(text).filter(isWord).map(stem);
+const queryWords = (text) => [...new Set(tokensOf(text).filter((word) => isWord(word) && !STOP_WORDS.has(word)).map(stem))];
 
 // A word counts by the best place that holds it, and more when few roles hold it.
 function rankRoles(roles, query) {
-  const wanted = [...new Set(wordsOf(query))];
+  const wanted = queryWords(query);
   const places = roles.map((role) => ({
-    name: new Set(wordsOf([role.id, role.name, role.department, ...role.aliases].join(' '))),
-    purpose: new Set(wordsOf(purposeOf(role))),
+    name: new Set(wordsOf([role.id, role.name, ...role.aliases].join(' '))),
+    // the card line `words:` holds what an owner would call the work of a general role
+    purpose: new Set(wordsOf(`${purposeOf(role)} ${fieldOf(role.lines, 'words') ?? ''}`)),
     skill: new Set(wordsOf(role.lines.map((line) => skillIdOf(line) ?? '').join(' '))),
+    department: new Set(wordsOf(role.department)),
     body: new Set(wordsOf(role.lines.join(' '))),
   }));
   const rarity = new Map(wanted.map((word) => {
-    const holders = places.filter((place) => place.name.has(word) || place.body.has(word)).length;
+    const holders = places.filter((place) => place.name.has(word) || place.department.has(word) || place.body.has(word)).length;
     return [word, Math.log(1 + roles.length / (1 + holders))];
   }));
   const scoreOf = (place) => wanted.reduce((sum, word) => {
@@ -189,7 +209,7 @@ function matchScore(wanted, heading, text) {
 // The part of a card that fits the words best: its heading down to the next heading of the same or a higher level.
 function matchingPart(role, query) {
   const levelOf = (line) => /^#+/.exec(line)[0].length;
-  const wanted = wordsOf(query);
+  const wanted = queryWords(query);
   const parts = role.lines.flatMap((line, start) => {
     if (!PART_HEADING.test(line)) return [];
     const length = role.lines.slice(start + 1).findIndex((next) => PART_HEADING.test(next) && levelOf(next) <= levelOf(line));
@@ -227,13 +247,13 @@ function showCommand(options, { orgDir, roles }) {
   if (partWords.length > 0) {
     return [...title, ...(matchingPart(role, partWords.join(' ')) ?? [`no part of ${role.id} fits these words; its outline:`, ...outline(role)])];
   }
-  const body = role.lines.filter((line) => !line.startsWith('runs: '));
+  const body = role.lines.filter((line) => !/^(runs|words): /.test(line));
   return [...title, ...(body.join('\n').length > WHOLE_CARD_CHARS ? outline(role) : body)];
 }
 
 function techCommand(options, { technologies }) {
   if (options.words.length === 0) throw new UsageError('tech needs the name of a technology');
-  const wanted = wordsOf(options.words.join(' '));
+  const wanted = queryWords(options.words.join(' '));
   const [best] = technologies
     .map((sheet) => ({ sheet, score: matchScore(wanted, `${sheet.id} ${sheet.name}`, sheet.lines.join(' ')) }))
     .sort((first, second) => second.score - first.score || first.sheet.id.localeCompare(second.sheet.id));

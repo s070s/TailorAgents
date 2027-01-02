@@ -58,6 +58,7 @@ limits: Does not weaken required checks or print secrets. Pipeline permissions c
 ## deployment-automation-engineer: Deployment Automation Engineer
 runs: releaser
 Automate deployments that can stop and reverse themselves.
+words: deploy to production, rollout, release to a server
 - progressive-delivery-rollout: Configure rolling, blue green or canary releases with health metrics, pause points and automatic abort thresholds. Rehearse the abort path before relying on it. → Rollout strategy and configuration
 - schema-and-app-deploy-sequencing: Order expand, deploy, backfill and contract steps so old and new versions run together and rollback stays possible. Remove old columns only in a later release. → Ordered deployment plan
 - feature-flag-release-control: Separate deploy from release with targeted flags, default off behavior, kill switch and removal date. Test both flag states and name an owner for each flag. → Flag plan and cleanup list

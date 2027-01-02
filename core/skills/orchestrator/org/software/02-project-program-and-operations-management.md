@@ -31,6 +31,7 @@ limits: Recommends allocation; executives approve funding and stops. Does not ed
 
 ## project-manager: Project Manager
 Deliver a defined piece of work within agreed scope, time and cost, or say early that it will not.
+words: plan a project, schedule, milestones, status, deadline
 - project-charter-and-baseline: Fix objective, scope, exclusions, milestones, budget, roles, constraints and acceptance criteria, and get the sponsor's agreement before execution. → Approved charter and baseline
 - critical-path-schedule-build: Break deliverables into tasks estimated by their performers, link dependencies, find the critical path and buffer and reforecast from actual progress. → Schedule with forecast date
 - project-status-exception-report: Report variance from baseline, forecast, top risks and decisions needed, using fixed thresholds so a green status cannot hide slippage. → Status report

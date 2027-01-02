@@ -54,6 +54,37 @@ test('find ranks the role whose name and purpose hold the words first', () => {
   }
 });
 
+// Plain requests of an owner, each with the role that must be among the first three `find` prints.
+const PLAIN_REQUESTS = {
+  'plan a project': 'project-manager', 'manage the project schedule': 'project-manager',
+  'user interface design': 'ui-designer', 'design a screen': 'ui-designer',
+  'deploy to production': 'deployment-automation-engineer', 'set up CI': 'ci-cd-engineer',
+  'database schema design': 'database-architect', 'design a database': 'database-architect',
+  'software architecture': 'software-architect', 'refactor code': 'software-engineer', 'fix a bug': 'software-engineer',
+  'optimize performance of an API': 'performance-engineer', 'profile memory use': 'performance-engineer',
+  'write unit tests': 'unit-testing-specialist', 'penetration test': 'penetration-tester',
+  'build a react component': 'react-specialist', 'next.js app': 'nextjs-specialist', 'android apps': 'android-engineer',
+  'android app': 'android-engineer', 'write release notes': 'release-notes-specialist', 'migrate a database': 'database-migration-specialist',
+  'check the apis': 'api-engineer', 'write documentation': 'technical-writer', c: 'c-specialist', r: 'r-specialist',
+};
+
+test('find puts the role for a plain request among the first three, also for plurals and the languages C and R', () => {
+  const missed = Object.entries(PLAIN_REQUESTS).filter(([words, role]) => {
+    const found = org('find', ...words.split(' '), '--limit', '3').stdout.split('\n').map(line => line.split(' ')[0]);
+    return !found.includes(role);
+  });
+  assert.deepEqual(missed.map(([words]) => words), []);
+});
+
+test('the words line of a card is searched like its purpose and is not printed by show', () => {
+  const cards = { ...CARDS, 'software/code.md': CARDS['software/code.md'].replace('Build web endpoints.\n', 'Build web endpoints.\nwords: kettle descaling\n') };
+  withCards(cards, folder => {
+    assert.match(org('find', 'kettle', '--org', folder).stdout, /^api-builder \[software, implementer\]: Build web endpoints\./);
+    assert.doesNotMatch(org('show', 'api-builder', '--org', folder).stdout, /kettle/);
+    assert.equal(org('check', '--org', folder).status, 0);
+  });
+});
+
 test('find looks only in the default company without a setting, and names a better role that is switched off', () => {
   withCards(CARDS, folder => {
     const result = org('find', 'draw', 'sprites', 'endpoints', '--org', folder);

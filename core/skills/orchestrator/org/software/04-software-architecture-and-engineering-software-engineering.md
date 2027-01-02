@@ -52,6 +52,7 @@ limits: Decides within the team's code. Changes to shared contracts need the aff
 
 ## software-engineer: Software Engineer
 Implement well-understood features and fixes completely and independently.
+words: refactor code, implement a feature, fix a bug
 - ticket-to-tested-change: Clarify acceptance criteria, locate the code, implement the smallest complete change with tests and update docs and configuration it touches. → Reviewable change with test evidence
 - defect-reproduction-and-fix: Reproduce a reported bug, narrow it to a cause with logs or bisection, write the failing test, fix it and check similar paths. → Fix with regression test
 - pull-request-preparation: Split commits sensibly, describe what changed, why, how it was verified and what reviewers should doubt, then answer every comment. → Ready pull request description
@@ -147,6 +148,7 @@ limits: Changes to shared runtime are staged and announced. Teams' application c
 
 ## performance-engineer: Performance Engineer
 Make software meet measured latency, throughput and resource targets.
+words: optimize and profile a slow API, memory use, speed up
 - latency-budget-and-percentile-analysis: Set budgets per hop, read p50, p99 and tail distributions correctly and locate where queueing or fan-out creates the tail. → Latency budget with offenders
 - cpu-and-allocation-hotspot-optimization: Profile with flame graphs and allocation traces, change one hotspot at a time and compare before and after under identical load. → Measured optimization
 - performance-regression-gate: Choose stable benchmarks, control noise, set thresholds from repeated runs and bisect regressions to the change. → Benchmark gate and baseline

@@ -7,6 +7,7 @@ checks: each decision states context, consequences and reversal cost; failure mo
 
 ## software-architect: Software Architect
 Give a software system a structure that teams can change safely.
+words: software architecture, system design, code structure
 - module-boundary-and-dependency-design: Divide code by change reasons and ownership, set dependency direction and public interfaces, and enforce them with build or architecture tests. → Module map and enforced rules
 - architecture-decision-record-authoring: Capture one significant decision with forces, options, chosen trade-off, consequences and the signal that should reopen it, stored beside the code. → Architecture decision record
 - quality-attribute-tradeoff-analysis: Walk concrete scenarios for modifiability, availability, latency and security through candidate designs and expose sensitivity points and conflicts. → Trade-off analysis with risks
@@ -72,6 +73,7 @@ limits: Designs structures; data owners define meaning and privacy approves pers
 
 ## database-architect: Database Architect
 Choose and shape data stores for correctness and load.
+words: database schema and data model design
 - database-engine-selection-study: Compare relational, document, key-value and analytical stores using access patterns, consistency needs and operating skill, proven by a loaded prototype. → Engine choice with benchmark
 - partitioning-and-sharding-design: Pick partition keys, shard routing and rebalancing from real query distribution, and describe cross-shard queries, hot keys and constraints lost. → Partitioning design
 - database-topology-and-recovery-design: Design primaries, replicas, failover, backups and point in time recovery against stated data loss and downtime targets, with restore tests. → Topology and restore plan
